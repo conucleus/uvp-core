@@ -164,14 +164,19 @@ struct Lander<'a> {
 impl<'a> Lander<'a> {
     fn land_all(&mut self, need: &[usize], avoid: &BTreeSet<usize>) -> bool {
         let snapshot = self.landed.clone();
-        let ok = self.land_all_inner(need, avoid);
+        let ok = self.land_all_then(need, avoid, &mut |_| true);
         if !ok {
             self.landed = snapshot;
         }
         ok
     }
 
-    fn land_all_inner(&mut self, need: &[usize], avoid: &BTreeSet<usize>) -> bool {
+    fn land_all_then(
+        &mut self,
+        need: &[usize],
+        avoid: &BTreeSet<usize>,
+        cont: &mut dyn FnMut(&mut Self) -> bool,
+    ) -> bool {
         self.nodes += 1;
         if self.nodes > DFS_NODE_BUDGET {
             self.exhausted = true;
@@ -186,11 +191,12 @@ impl<'a> Lander<'a> {
             .filter(|fact| !self.landed[*fact])
             .collect();
         if unlanded.is_empty() {
-            return true;
+            return cont(self);
         }
         let snapshot = self.landed.clone();
         for &fact in &unlanded {
-            if self.land_fact(fact, avoid) && self.land_all_inner(&unlanded, avoid) {
+            let mut next_cont = |this: &mut Self| this.land_all_then(&unlanded, avoid, cont);
+            if self.land_fact_then(fact, avoid, &mut next_cont) {
                 return true;
             }
             self.landed = snapshot.clone();
@@ -201,9 +207,14 @@ impl<'a> Lander<'a> {
         false
     }
 
-    fn land_fact(&mut self, fact: usize, avoid: &BTreeSet<usize>) -> bool {
+    fn land_fact_then(
+        &mut self,
+        fact: usize,
+        avoid: &BTreeSet<usize>,
+        cont: &mut dyn FnMut(&mut Self) -> bool,
+    ) -> bool {
         if self.landed[fact] {
-            return true;
+            return cont(self);
         }
         if avoid.contains(&fact) || self.chain.contains(&fact) {
             return false;
@@ -215,20 +226,40 @@ impl<'a> Lander<'a> {
             .get(&fact)
             .map_or(&unconditional, |v| v.as_slice());
         for admission in admissions {
+            if admission
+                .negatives
+                .iter()
+                .any(|blocked| self.landed[*blocked])
+            {
+                continue;
+            }
+            let mut child_avoid = avoid.clone();
+            child_avoid.extend(admission.negatives.iter().copied());
             self.chain.push(fact);
-            let ok = self.land_all_inner(&admission.positives, avoid)
-                && admission
+            let mut after_positives = |this: &mut Self| {
+                if admission
                     .negatives
                     .iter()
-                    .all(|blocked| !self.landed[*blocked]);
+                    .any(|blocked| this.landed[*blocked])
+                {
+                    return false;
+                }
+                this.landed[fact] = true;
+                let popped = this.chain.pop();
+                let ok = cont(this);
+                if let Some(entry) = popped {
+                    this.chain.push(entry);
+                }
+                ok
+            };
+            let ok = self.land_all_then(&admission.positives, &child_avoid, &mut after_positives);
             self.chain.pop();
             if ok {
-                self.landed[fact] = true;
                 return true;
             }
             self.landed = snapshot.clone();
             if self.exhausted {
-                return false;
+                return true;
             }
         }
         false
@@ -507,6 +538,78 @@ mod tests {
         assert!(
             !report.findings.iter().any(|f| f.conjunct.contains('+')),
             "delay gate `s.done + 1h` must not be flagged as REMOVABLE: {:?}",
+            report.findings
+        );
+    }
+
+    #[test]
+    fn disjunctive_admission_backtracks_to_find_witness_for_load_bearing_conjunct() {
+        let definition = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Zhixu",
+            "metadata": { "name": "backtrack-lint" },
+            "spec": {
+                "platform": { "type": "cloud" },
+                "nucleation": { "id": "n" },
+                "stages": [
+                    {
+                        "name": "s",
+                        "source": "s",
+                        "executor": { "supplierType": "individual", "supplierID": "s" },
+                        "sendSignals": [
+                            { "name": "a" },
+                            { "name": "b" },
+                            { "name": "x", "validWhen": ["s::s.a | s.b"] },
+                            { "name": "y", "validWhen": ["s::~s.a"] },
+                            { "name": "z" }
+                        ],
+                        "receiveSignals": {
+                            "g": "s::s.x & s.y & ~s.z"
+                        }
+                    }
+                ]
+            }
+        });
+        let report = lint_hooks(&definition).expect("lint_hooks must succeed");
+        assert!(
+            report.findings.is_empty(),
+            "all conjuncts are load-bearing via x's second branch (b -> x -> y -> z): {:?}",
+            report.findings
+        );
+    }
+
+    #[test]
+    fn admission_negatives_guide_transitive_dependency_avoidance() {
+        let definition = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Zhixu",
+            "metadata": { "name": "child-avoid-lint" },
+            "spec": {
+                "platform": { "type": "cloud" },
+                "nucleation": { "id": "n" },
+                "stages": [
+                    {
+                        "name": "s",
+                        "source": "s",
+                        "executor": { "supplierType": "individual", "supplierID": "s" },
+                        "sendSignals": [
+                            { "name": "k" },
+                            { "name": "j" },
+                            { "name": "m", "validWhen": ["s::s.k | s.j"] },
+                            { "name": "x", "validWhen": ["s::s.m & ~s.k"] },
+                            { "name": "z" }
+                        ],
+                        "receiveSignals": {
+                            "g": "s::s.x & ~s.z"
+                        }
+                    }
+                ]
+            }
+        });
+        let report = lint_hooks(&definition).expect("lint_hooks must succeed");
+        assert!(
+            report.findings.is_empty(),
+            "~s.z is load-bearing because x can land via j -> m -> x while avoiding k: {:?}",
             report.findings
         );
     }

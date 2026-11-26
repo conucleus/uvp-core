@@ -223,7 +223,6 @@ impl Vocabulary {
                 for atom in signal_atoms(&decoded.expr, &decoded.source) {
                     fact_set.insert(atom, ());
                 }
-                collect_delay_sites(&decoded, &mut delay_sites);
                 predicates.insert(raw.clone(), decoded);
             }
         }
@@ -348,6 +347,19 @@ impl Vocabulary {
 
     /// 意图的落地位阻断项：适格表达式里以负位出现的原子。事实不撤回，
     /// 阻断项一经落地该意图永久不适格——剪枝与死意图判定的依据。
+    pub fn delay_sites_for(&self, check: Option<&Check>) -> Vec<DelaySite> {
+        let mut sites = self.delay_sites.clone();
+        if let Some(check) = check {
+            for raw in [&check.when, &check.predicate] {
+                let Some(raw) = raw else { continue };
+                if let Some(decoded) = self.predicates.get(raw) {
+                    collect_delay_sites(decoded, &mut sites);
+                }
+            }
+        }
+        sites
+    }
+
     pub fn intent_blockers(&self, fact: usize) -> Vec<usize> {
         let Some(&intent) = self.intent_fact.get(&fact) else {
             return Vec::new();

@@ -68,6 +68,7 @@ impl<'v> Checker<'v> {
         let universe: Vec<usize> = vocab.positive_closure(&[fact]).into_iter().collect();
         let graph = explore_universe(
             vocab,
+            &vocab.delay_sites,
             &universe,
             self.max_states,
             Some(&|state| {
@@ -161,8 +162,10 @@ fn bad_state(vocab: &Vocabulary, max_states: u64, check: &Check) -> Result<Check
     };
     let prune: Option<&explore::PruneCondition<'_>> = (!must.is_empty()).then_some(&prune_fn);
 
+    let delay_sites = vocab.delay_sites_for(Some(check));
     let graph = explore_universe(
         vocab,
+        &delay_sites,
         &universe,
         max_states,
         Some(&|state| {
@@ -212,8 +215,10 @@ fn admission_closed(vocab: &Vocabulary, max_states: u64, check: &Check) -> Resul
                     .any(|&blocked| state.fact_epochs[blocked].is_some())
         };
 
+        let delay_sites = vocab.delay_sites_for(Some(check));
         let graph = explore_universe(
             vocab,
+            &delay_sites,
             &universe,
             max_states,
             Some(&|state| {
@@ -254,7 +259,8 @@ fn deadlock_free(vocab: &Vocabulary, max_states: u64, check: &Check) -> Result<C
     }
     let universe: Vec<usize> = vocab.dependency_closure(&seeds).into_iter().collect();
 
-    let graph = explore_universe(vocab, &universe, max_states, None, None)?;
+    let delay_sites = vocab.delay_sites_for(Some(check));
+    let graph = explore_universe(vocab, &delay_sites, &universe, max_states, None, None)?;
     let n = graph.states.len();
     let mut rev: Vec<Vec<usize>> = vec![Vec::new(); n];
     for (u, outs) in graph.edges.iter().enumerate() {

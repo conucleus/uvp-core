@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, TimeZone, Utc};
 use uvp_hook_dsl::{DecodedCompiledHook, EvalState};
 
-use crate::vocab::Vocabulary;
+use crate::vocab::{DelaySite, Vocabulary};
 use crate::{McError, Result};
 
 pub const EPOCH_BASE_SECS: i64 = 1735689600;
@@ -85,13 +85,22 @@ pub fn intent_admissible(
 }
 
 pub fn next_deadline_epoch(
-    vocab: &Vocabulary,
+    delay_sites: &[DelaySite],
     times: &SignalTimes,
     now: i64,
 ) -> Result<Option<i64>> {
+    Ok(delay_deadlines(delay_sites, times, now)?.0)
+}
+
+fn delay_deadlines(
+    delay_sites: &[DelaySite],
+    times: &SignalTimes,
+    now: i64,
+) -> Result<(Option<i64>, bool)> {
     let mut best: Option<i64> = None;
+    let mut matured_at_now = false;
     let now_dt = epoch_to_dt(now);
-    for site in &vocab.delay_sites {
+    for site in delay_sites {
         let operand = DecodedCompiledHook {
             source: site.source.clone(),
             expr: site.operand.clone(),
@@ -108,9 +117,11 @@ pub fn next_deadline_epoch(
         let candidate = dt_to_epoch(ready_at) + site.duration_seconds;
         if candidate > now {
             best = Some(best.map_or(candidate, |current: i64| current.min(candidate)));
+        } else if candidate == now {
+            matured_at_now = true;
         }
     }
-    Ok(best)
+    Ok((best, matured_at_now))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,6 +132,8 @@ pub enum Action {
 
 pub fn enabled_actions(
     vocab: &Vocabulary,
+    delay_sites: &[DelaySite],
+    relevant: &[bool],
     universe: &[bool],
     state: &McState,
     times: &SignalTimes,
@@ -139,7 +152,31 @@ pub fn enabled_actions(
             None => out.push(Action::Land { fact }),
         }
     }
-    if let Some(to_epoch) = next_deadline_epoch(vocab, times, state.now)? {
+    let (next_due, matured_at_now) = delay_deadlines(delay_sites, times, state.now)?;
+    if let Some(to_epoch) = next_due {
+        let at_boundary = matured_at_now
+            || state
+                .fact_epochs
+                .iter()
+                .enumerate()
+                .any(|(i, epoch)| relevant[i] && *epoch == Some(state.now));
+        let has_unlanded_relevant = state
+            .fact_epochs
+            .iter()
+            .enumerate()
+            .any(|(i, epoch)| universe[i] && relevant[i] && epoch.is_none());
+        if at_boundary && has_unlanded_relevant {
+            if to_epoch > state.now + 1 {
+                out.push(Action::Advance {
+                    to_epoch: state.now + 1,
+                });
+            }
+            if to_epoch - 1 > state.now + 1 {
+                out.push(Action::Advance {
+                    to_epoch: to_epoch - 1,
+                });
+            }
+        }
         out.push(Action::Advance { to_epoch });
     }
     Ok(out)

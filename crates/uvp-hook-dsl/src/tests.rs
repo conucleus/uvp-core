@@ -145,39 +145,124 @@ fn cloud_ast_preserves_delay_operand_and_source() {
 }
 
 #[test]
-fn cloud_normalization_parenthesizes_not_inside_delay() {
-    let parsed = parse_hook(ParseHookRequest {
+fn filter_gate_rejects_anchorless_and_partially_anchored_delay_operands() {
+    let bare_neg_err = parse_hook(ParseHookRequest {
         profile: Profile::CloudCompat,
         gate: Gate::Filter,
         hook_name: "ADMIT".to_string(),
         hook: "buyer::(~a.cmp)+5s".to_string(),
     })
-    .unwrap();
-    assert_eq!(parsed.runtime_condition, "(~a.cmp) + 5s");
+    .unwrap_err();
+    assert!(
+        bare_neg_err
+            .to_string()
+            .contains("delay requires a positive signal anchor"),
+        "unexpected error: {bare_neg_err}"
+    );
 
-    let reparsed = parse_hook(ParseHookRequest {
+    let or_unanchored_err = parse_hook(ParseHookRequest {
         profile: Profile::CloudCompat,
         gate: Gate::Filter,
         hook_name: "ADMIT".to_string(),
-        hook: format!("buyer::{}", parsed.runtime_condition),
+        hook: "buyer::(~a.cmp | b.cmp)+5s".to_string(),
     })
-    .unwrap();
-    assert_eq!(reparsed.cloud_ast, parsed.cloud_ast);
-    assert_eq!(reparsed.runtime_condition, parsed.runtime_condition);
+    .unwrap_err();
+    assert!(
+        or_unanchored_err
+            .to_string()
+            .contains("each OR branch must contain a positive signal anchor"),
+        "unexpected error: {or_unanchored_err}"
+    );
 
-    let evaluate = |ast: serde_json::Value| {
+    let nested_or_err = parse_hook(ParseHookRequest {
+        profile: Profile::CloudCompat,
+        gate: Gate::Filter,
+        hook_name: "ADMIT".to_string(),
+        hook: "buyer::(c.cmp & (~a.cmp | b.cmp))+5s".to_string(),
+    })
+    .unwrap_err();
+    assert!(
+        nested_or_err
+            .to_string()
+            .contains("each OR branch must contain a positive signal anchor"),
+        "unexpected error: {nested_or_err}"
+    );
+
+    assert!(parse_hook(ParseHookRequest {
+        profile: Profile::CloudCompat,
+        gate: Gate::Filter,
+        hook_name: "ADMIT".to_string(),
+        hook: "buyer::(a.cmp & ~b.cmp)+5s".to_string(),
+    })
+    .is_ok());
+    assert!(parse_hook(ParseHookRequest {
+        profile: Profile::CloudCompat,
+        gate: Gate::Filter,
+        hook_name: "ADMIT".to_string(),
+        hook: "buyer::~(a.cmp+5s)".to_string(),
+    })
+    .is_ok());
+}
+
+#[test]
+fn or_merges_expires_at_commutatively_across_ready_branches() {
+    let eval_case = |hook: &str| {
+        let parsed = parse_hook(ParseHookRequest {
+            profile: Profile::EvmStrict,
+            gate: Gate::Hook,
+            hook_name: "OR_VETO".to_string(),
+            hook: hook.to_string(),
+        })
+        .unwrap();
         eval_compiled_hook(EvalCompiledHookRequest {
-            profile: Profile::CloudCompat,
-            gate: Gate::Filter,
-            ast,
-            signals: vec![],
-            now: "2026-04-27T00:00:10.000Z".to_string(),
+            profile: Profile::EvmStrict,
+            gate: Gate::Hook,
+            ast: parsed.cloud_ast,
+            signals: vec![
+                SignalFact {
+                    source: "buyer".to_string(),
+                    signal_name: "a.cmp".to_string(),
+                    received_at: "2026-04-27T00:00:00.000Z".to_string(),
+                },
+                SignalFact {
+                    source: "buyer".to_string(),
+                    signal_name: "b.cmp".to_string(),
+                    received_at: "2026-04-27T00:00:01.000Z".to_string(),
+                },
+                SignalFact {
+                    source: "buyer".to_string(),
+                    signal_name: "v1.cmp".to_string(),
+                    received_at: "2026-04-27T00:00:00.000Z".to_string(),
+                },
+                SignalFact {
+                    source: "buyer".to_string(),
+                    signal_name: "v2.cmp".to_string(),
+                    received_at: "2026-04-27T00:00:00.000Z".to_string(),
+                },
+            ],
+            now: "2026-04-27T00:00:02.000Z".to_string(),
         })
         .unwrap()
-        .state
     };
-    assert_eq!(evaluate(parsed.cloud_ast), EvalState::NeedsMore);
-    assert_eq!(evaluate(reparsed.cloud_ast), EvalState::NeedsMore);
+
+    let lr = eval_case("buyer::(a.cmp & ~(v1.cmp +5s)) | (b.cmp & ~(v2.cmp +10s))");
+    let rl = eval_case("buyer::(b.cmp & ~(v2.cmp +10s)) | (a.cmp & ~(v1.cmp +5s))");
+    assert_eq!(lr.state, EvalState::Ready);
+    assert_eq!(lr.ready_at.as_deref(), Some("2026-04-27T00:00:00.000Z"));
+    assert_eq!(lr.expires_at.as_deref(), Some("2026-04-27T00:00:10.000Z"));
+    assert_eq!(lr.ready_at, rl.ready_at);
+    assert_eq!(lr.expires_at, rl.expires_at);
+
+    let with_unbounded_lr = eval_case("buyer::(a.cmp & ~(v1.cmp +5s)) | b.cmp");
+    let with_unbounded_rl = eval_case("buyer::b.cmp | (a.cmp & ~(v1.cmp +5s))");
+    assert_eq!(with_unbounded_lr.state, EvalState::Ready);
+    assert_eq!(
+        with_unbounded_lr.ready_at.as_deref(),
+        Some("2026-04-27T00:00:00.000Z")
+    );
+    assert_eq!(with_unbounded_lr.expires_at, None);
+    assert_eq!(with_unbounded_lr.ready_at, with_unbounded_rl.ready_at);
+    assert_eq!(with_unbounded_lr.expires_at, with_unbounded_rl.expires_at);
 }
 
 #[test]

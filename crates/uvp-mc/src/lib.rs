@@ -125,6 +125,7 @@ fn intent_coexistence(vocab: &Vocabulary, max_states: u64) -> Result<Vec<IntentP
             let universe: Vec<usize> = vocab.positive_closure(&[a, b]).into_iter().collect();
             let graph = explore::explore_universe(
                 vocab,
+                &vocab.delay_sites,
                 &universe,
                 max_states,
                 Some(&|state| {

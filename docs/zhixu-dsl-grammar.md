@@ -20,11 +20,10 @@
 
 ## 0. 版本、范围与阅读路径
 
-- 覆盖对象：`kind: Zhixu` 与 `kind: Dock`（独立文档，§7）。云轨另有运行时注册对象 `kind: Supplier`（形态与机制见 `uvp-cloud.md`）；链上轨道没有 `Supplier` 顶层对象——供应商档案、KYC/KYB、handler、能力标签与审核材料都是 Store 链下数据，链上只有 `UVPIdentityRegistry` 的 supplier 命名空间记录的 SID（UUID 编码的 `bytes32`）、其唯一 supplier account 与 `pending/active/suspended/revoked` 状态（见 `uvp-chain.md` 与 `docs/engineering/supplier-identity-model.md`）。
+- 覆盖对象：`kind: Zhixu`（Dock 已从协议内核移除，跨秩序协作由外围控制器承载，见 §7）。云轨另有运行时注册对象 `kind: Supplier`（形态与机制见 `uvp-cloud.md`）；链上轨道没有 `Supplier` 顶层对象——供应商档案、KYC/KYB、handler、能力标签与审核材料都是 Store 链下数据，链上只有 `UVPIdentityRegistry` 的 supplier 命名空间记录的 SID（UUID 编码的 `bytes32`）、其唯一 supplier account 与 `pending/active/suspended/revoked` 状态（见 `uvp-chain.md` 与 `docs/engineering/supplier-identity-model.md`）。
 - 编译器注册类型为：`apiVersion: uvp/v0` + `kind: Zhixu`（大小写敏感）。
-- Dock 是独立文档（`apiVersion: uvp/v0` + `kind: Dock`），与 `kind: Zhixu` 并列发布、由 `uvp-core analyzeDock` 单独编译；字段壳为 `apiVersion`/`kind`/`metadata`/`spec`，未知字段按响亮拒绝（uvp-core `deny_unknown_fields` 口径，各轨提交入口的枚举闭集见实现层文档）。
-- 产物版本：本册对应同一语义批的中性分析与产物面为 `uvp.zhixuAnalysis.v1`（定义级分析）、`uvp.cloudAst.v1`（云侧 hook AST）、`uvp.cloudArtifact.v1`（云侧编译产物）、`uvp.hookPlan.v1`（链侧 hook plan）与 `uvp.onchainHookPlan.v1`（链上注册产物），Dock 文档产物为 `uvp.dock.v1`、binding 读面为 `uvp.dockBinding.v1`；同一语义只存在当前版本。
-- 编译器请求面：默认 target 为 `analyze`（共享校验 + 完整 hook IR：stages/hooks 的 `rawExpression`、`normalizedExpression`、AST 与 `dependencies`，出生信号集，EvmStrict `signalCapabilities` 与 admissions 表达式/AST）；另有 `cloud`/`cloud_db`（云轨产物）。链侧 `hook_plan` lowering 归链轨 TS 编译器，本仓不再产出 legacy 产物；Dock 文档走 `analyzeDock` 请求（`{dock, published}`）。
+- 产物版本：本册对应同一语义批的中性分析与产物面为 `uvp.zhixuAnalysis.v1`（定义级分析）、`uvp.cloudAst.v1`（云侧 hook AST）、`uvp.cloudArtifact.v1`（云侧编译产物）、`uvp.hookPlan.v1`（链侧 hook plan）与 `uvp.onchainHookPlan.v1`（链上注册产物）；同一语义只存在当前版本。
+- 编译器请求面：默认 target 为 `analyze`（共享校验 + 完整 hook IR：stages/hooks 的 `rawExpression`、`normalizedExpression`、AST 与 `dependencies`，出生信号集，EvmStrict `signalCapabilities` 与 admissions 表达式/AST）；另有 `cloud`/`cloud_db`（云轨产物）。链侧 `hook_plan` lowering 归链轨 TS 编译器，本仓不再产出 legacy 产物。
 - 证据正文不进语言层裁决；各轨存储边界（链上只应保存状态、哈希、metadata URI、签名、权限和事件）见实现层文档。
 - 示例来源是冻结的中性示例域（白皮书四原型 + 水果加工演示域）；产品层词表不进入本册。
 
@@ -154,7 +153,7 @@ Dock 是独立文档，不在 `Zhixu.spec` 内：`apiVersion: uvp/v0` + `kind: D
 |---|---|---|---|
 | `name` | `string` | 是 | 秩序内不可重复。 |
 | `source` | `string` | 是 | 该阶段信号源标识（因果身份类，引用语义见 §5.2）。上限 36 字节、plain identifier——与 hook 标头 source 同限。 |
-| `executor` | `object` | 否 | 执行者配置：`supplierType`/`supplierID`/`selectableResource` 见下表；`supplierType: dock` 表示该阶段由 Dock 绑定的执行者承接（§7.3）。 |
+| `executor` | `object` | 否 | 执行者配置：`supplierType`/`supplierID`/`selectableResource` 见下表；省略 `executor` 块时为 dynamic 阶段，由运行期 selector 指派 supplierId。 |
 | `selectedStages` | `[]string` | 否 | 目标阶段引用列表，格式 `{stage}`，每项必须引用真实存在的阶段——当前阶段的执行者可代这些阶段做执行者选择/绑定（selector 语义）。 |
 | `sendSignals` | `[]object` | 否 | 本阶段发送信号声明，条目取 `{name, validWhen?, trigger?}` 三个键（loader 按闭集接收）。`name` 必填非空——裸局部名或 `stage.signal` 两段式自指全名，编译期归一为裸局部名，归一后不可重复。`trigger: true` 标记出生信号（§6）：出生信号的 `name` 须 ∈ 本阶段 `sendSignals`、同阶段内不重复；出生集编译期固定并进入 plan 承诺面。`validWhen` 可选：`[]string` 发射适格声明——每项是完整的 `{source}::{condition}`、全体项 header source 必须等于所属阶段的 `source`（禁止跨 source 的 `validWhen`），缺省即无条件发射（空数组/空项拒绝）；列表语义见 §5.6。信号名取裸局部名或 `{stage}.{signal}` 两段式。 |
 | `receiveSignals` | `map[string]string` | 否 | key 是通道名称（不可含 `.` 或 `#`、不含任何空白字符，长度 1-36 字节）；value 是同单 Hook DSL（§5）：只在本订单上下文求值，可引用本秩序内任意阶段已声明的信号；跨秩序事实由静态 Dock 的发射条件映射进本订单（§7）。投递的运行期语义见实现层文档（云轨 `uvp-cloud.md` §7）。 |
@@ -164,8 +163,8 @@ Dock 是独立文档，不在 `Zhixu.spec` 内：`apiVersion: uvp/v0` + `kind: D
 
 | 路径 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `executor.supplierType` | `string` | 是 | 枚举：`individual` / `organization` / `dock`。 |
-| `executor.supplierID` | `string` | 是（individual/organization） | 只要给出 executor 块且 supplierType 为二者之一即无条件必填，缺省或空白编译期硬拒绝；`selectedStages` 锚定不豁免存在性（缺 supplierID 的执行器即使被锚定也是"看似绑定"，产物里没有投递目标）。语义是 supplier 身份引用：链轨写标准 36 字符小写 UUID（链上注册表签发的 SID），编译期只做 UUID→bytes32 低位解码、不做 hash；云轨仍是业务键字符串（上限 36 字节）。`supplierType: dock` 时 `supplierID` 由运行期绑定确定，定义面只声明执行者类型。 |
+| `executor.supplierType` | `string` | 是 | 枚举：`individual` / `organization`（`dock` 已从协议内核移除）。 |
+| `executor.supplierID` | `string` | 是（individual/organization） | 只要给出 executor 块即无条件必填，缺省或空白编译期硬拒绝；`selectedStages` 锚定不豁免存在性（缺 supplierID 的执行器即使被锚定也是"看似绑定"，产物里没有投递目标）。语义是 supplier 身份引用：链轨写标准 36 字符小写 UUID（链上注册表签发的 SID），编译期只做 UUID→bytes32 低位解码、不做 hash；云轨仍是业务键字符串（上限 36 字节）。 |
 | `executor.selectableResource` | `map[string]FileResource` | 否 | 阶段对供应商可选资源描述；与 `fileResources` 同一 FileResource 口径（对象 + 非空 opaque `fileType`；其余 payload 原样保留，core 不解释）。 |
 
 **执行者拓扑约束**（uvp-core 裁决）：
@@ -296,7 +295,7 @@ buyer::b.cmp & ~((a.cmp +5s) +10s)      # 否决位操作数内禁止嵌套延�
 - A 在案未熟：`~(A+duration)` 此刻成立，放行，有效期至 `A+duration`——此后内层翻就绪、否决位翻 cxl；
 - A 已熟（成熟边界含端点）：否决成立，所在 `&` 判 cxl。
 
-求值输出的 `expiresAt`/链上求值格的 `dueAt` 承载上述有效期（仅就绪态携带，0=无期限）。它只是元数据，不进调度：`&` 组合对就绪成员取最紧有效期、`|` 获胜分支原样上浮，但调度只为"变真"设闹钟、衰减永不为"变假"唤醒；回放 oracle 与云轨求值器同形。
+求值输出的 `expiresAt`/链上求值格的 `dueAt` 承载上述有效期（仅就绪态携带，0=无期限）。它只是元数据，不进调度：`&` 组合对就绪成员取最紧有效期；`|` 存在多个就绪分支时，锚点仍按「有锚胜无锚、双有锚取早、平局取左」选择，而 `expiresAt` 按析取语义独立合并——任一就绪分支无期限（`None`/0）则整体无期限，否则取全部就绪分支有效期的最大值（可交换且不过早截断）。调度只为"变真"设闹钟、衰减永不为"变假"唤醒；回放 oracle 与云轨求值器同形。
 
 ### 5.6 两个消费位：钩子位与适格位
 
@@ -305,8 +304,8 @@ buyer::b.cmp & ~((a.cmp +5s) +10s)      # 否决位操作数内禁止嵌套延�
 | | 钩子位（receiveSignals 的 value） | 适格位（sendSignals 的 validWhen） |
 |---|---|---|
 | 语义 | 同单判决：事实到达/唤醒时求值，驱动推进 | 发射适格：外部提交到达时按 pre-state（不含本发）判定"此刻允不允许这一发" |
-| 正锚要求 | 根与 `\|` 分支必须含正向锚点 | 无此要求——裸衰减根（如 `buyer::~(validate.rejected + 14d)`）合法 |
-| 否决位合法位 | 仅 `&` 直接子项 | 否定无位置限制——根位、`\|` 分支、`&` 子项、延时操作数内均合法（过滤只在一拍求值、不进调度，`(~A)+5s`、`(A & ~B)+5s` 均接受）；仍拒两点：`~` 操作数词表与钩子位相同（裸信号或延时表达式——双重否定 `~(~A)`、组合否定 `~(A&B)` 拒），嵌套延时禁令两档同闸（延时操作数内不得再含延时节点，`(A & ~(B+14d))+5s` 按嵌套延时报错） |
+| 正锚要求 | 根与 `\|` 分支必须含正向锚点 | 根与顶层 `\|` 无正锚要求——裸否定（`~A`）、裸衰减根（`buyer::~(validate.rejected + 14d)`）合法；但每个 `Delay` 操作数子树必须具备确定正锚（`Delay` 内 `\|` 各分支均须含正信号锚点，拒绝 `(~A)+5s` 与 `(~A \| B)+5s`） |
+| 否决位合法位 | 仅 `&` 直接子项 | 否定无位置限制——根位、`\|` 分支、`&` 子项均合法；仍拒三点：`~` 操作数词表与钩子位相同（裸信号或延时表达式——双重否定 `~(~A)`、组合否定 `~(A&B)` 拒），`Delay` 操作数须全分支有正锚，嵌套延时禁令两档同闸（延时操作数内不得再含延时节点，`(A & ~(B+14d))+5s` 按嵌套延时报错） |
 | 相同项 | duration 字面量语法与 30 天上限、`~` 操作数词表、两段式寻址与身份闸、深度上限 | 同左 |
 
 **列表形态**：`validWhen` 是 `{source}::{condition}` 的完整表达式列表。逐项独立过筛（适格位是最宽容档，规则项内全覆盖）；**禁止跨 source 的 `validWhen`**——全体项 header source 必须等于所属阶段的 `source`（否则编译拒绝 `D032`）；编译期折叠为一棵 AND（N=1 形态不变），依赖取并集，`rawExpression` 逐项以数组保留进 admissions 供诊断。缺键=无条件发射；空数组/空项拒绝（提示删键）。
@@ -319,7 +318,7 @@ buyer::b.cmp & ~((a.cmp +5s) +10s)      # 否决位操作数内禁止嵌套延�
 
 **作用域**：外部提交在写入前按 pre-state 求值；内部 Dock 输出将目标信号的 `validWhen` 视为 B 侧发射窗口的组成部分（`Wait` 时正常等待不报错、`Impossible` 时干净终止、`Ready` 时发射）。出生信号也可以声明 `validWhen`：空订单号提交时按**空订单上下文**求值——该上下文没有既成 facts/files，否定条件为真、存在与延时成熟条件为假；仅含存在依赖的适格形态因此不会在出生时 Ready，能由否定条件判真的形态可以。空订单上下文的出生适格由各轨消费者在出生写入前执行（链轨 revert `SignalAdmissionRejected`，云轨为类型化非重试拒绝），本册只钉语言层求值语义。编译期拒绝：表达式引用本信号自身即自证无效；引用的每个 `stage.signal` 受引用存在性约束——目标信号须在目标 stage 的 `sendSignals` 中声明。适格族拒绝文案逐项带下标 `validWhen[i]` 定位（同族格式）。
 
-**链上双闸（见 `uvp-chain.md`）**：适格声明编为与钩子同款的 CompactHook 指令计划，以旗标位 8（`HOOK_FLAG_ADMISSION`）随 hooksHash 进 plan 承诺——适格声明不留未签名面。注册门 `_registerPlanAdmission`（`_validateInstructions` 的过滤档兄弟）在 `commitPlan` 时校验指令计划：与钩子档同源的保留闸是 NOT 操作数词表（裸 SIGNAL 或延时产出）、**延时操作数正向锚点**与嵌套延时禁令——过滤档书写层按共享词表接受 `(~A)+5s` 一类纯否定延时操作数（一拍求值下瞬时值良定义，云轨同词表），链轨对它的裁决是**注册期拒绝**（无锚延时在求值侧是恒未决死代码，commitPlan 挡下而非留死代码上链）。提交卡点 `_requireSignalAdmission`（`_submitSignal` 内、幂等吸收之后）按 `block.timestamp` 求值——无锚延时恒非 Ready（§5.4 anchored 语义，求值侧防御纵深）。无适格声明的 plan 由订单级 `admissionsDeclared` 位短路——零额外冷读。
+**链上双闸（见 `uvp-chain.md`）**：适格声明编为与钩子同款的 CompactHook 指令计划，以旗标位 8（`HOOK_FLAG_ADMISSION`）随 hooksHash 进 plan 承诺——适格声明不留未签名面。注册门 `_registerPlanAdmission`（`_validateInstructions` 的过滤档兄弟）在 `commitPlan` 时校验指令计划：与 `uvp-core` 过滤档同口径校验 NOT 操作数词表（裸 SIGNAL 或延时产出）、**延时操作数全分支正向锚点**与嵌套延时禁令（两轨在编译期即同拒 `(~A)+5s`、`(~A|B)+5s`，链上 `commitPlan` 同步作为手工 plan 防线）。提交卡点 `_requireSignalAdmission`（`_submitSignal` 内、幂等吸收之后）按 `block.timestamp` 求值——无锚延时恒非 Ready（§5.4 anchored 语义，求值侧防御纵深）。无适格声明的 plan 由订单级 `admissionsDeclared` 位短路——零额外冷读。
 
 ```yaml
 sendSignals:
@@ -398,87 +397,13 @@ sendSignals:
 
 ---
 
-## 7. 跨秩序：静态 Dock
+## 7. 跨秩序协作（外围控制器）
 
-本章是跨秩序发射条件的语言层正本（`kind: Dock` 文档的声明语义与编译校验，权威=uvp-core `crates/uvp-compiler/src/dock.rs`）。绑定、窗口与发射的运行期机制见两轨实现层文档（`uvp-cloud.md` / `uvp-chain.md` 附录 B）。
+Dock（`kind: Dock` 文档与 `supplierType: dock`）已从协议内核移除。协议内核只承载单秩序内的同单 hook、出生通道与常规执行者授权；跨秩序事实桥接由**外围控制器**承担：
 
-### 7.1 对接模型
-
-一条 Zhixu 的某个 stage 可以由另一条 Zhixu 的 dock 执行者承接——**B 侧以独立 Dock 文档声明静态 A→B 时间窗订阅**，双方是秩序对等关系：
-
-- Dock 只声明"B 的哪个 stage、哪条输出信号，在 A 的哪条 source 上满足什么事实条件时发射"；A/B 两定义通过内容派生 uid 引用，互为对等关系；
-- A 侧事实经 `signalMap` 表达式判定后驱动 B 侧输出信号发射；不搬运事实、不改变任何一方订单号；
-- binding 建立后才产生发射关系：每个（B 订单, 挂接 stage）至多一个当前 binding；尚无 binding 是"尚无关系"的正常态；
-- Dock 不创建订单：B 订单始终由 B 秩序按自身出生通道创建（§6）。
-
-### 7.2 B 侧声明：`kind: Dock` 文档
-
-Dock 是独立文档（与 `kind: Zhixu` 并列发布，不在 `Zhixu.spec` 内）。结构：
-
-```yaml
-apiVersion: uvp/v0
-kind: Dock
-metadata:
-  name: packing_service
-spec:
-  from:
-    zhixu: zx-9c41f0d27a3e5b86c4d1af0b7e285c36
-    source: seller
-  to:
-    zhixu: zx-2f7a1c9b4e6d8053a1c2b3d4e5f60718
-    stage: packing
-  signalMap:
-    # 示意：header source 固定为 spec.from.source，表达式不带 header，只写 <stage>.<signal>；
-    # atoms 必须已由 from 定义中 from.source 的阶段的 sendSignals 声明
-    cmp: "packing.str & ~packing.cmp"
-```
-
-| 路径 | 类型 | 必填 | 约束 |
-|---|---|---|---|
-| `spec.from.zhixu` / `.source` | `string` | 是 | 定义 uid（`zx-<32hex>`，内容派生，§2.1）与 A 侧 source 名（须由 `from.zhixu` 的某个 stage 声明）。 |
-| `spec.to.zhixu` / `.stage` | `string` | 是 | B 侧定义 uid 与目标阶段名（须存在，且该 stage 以 `executor.supplierType: dock` 承接、输出信号由 `sendSignals` 声明）。 |
-| `spec.signalMap` | `map[string]string` | 是 | 至少一条：key 是 B 侧输出信号名（1-100 字节，不含 `.`/`#`/空白），必须已在 `to.stage.sendSignals` 中声明；value 是 A 侧 `validWhen` 表达式（不带 header，只写 `<stage>.<signal>`；header source 由 `spec.from.source` 固定），按 Filter 档解析（与 §5.6 适格位同词表），atoms 必须落在 `from.source` 的阶段的 `sendSignals` 上。同一定义内（from.zhixu == to.zhixu）时表达式只引用该 output 之外的 A 侧事实。 |
-
-编译期校验（uvp-core `analyzeDock`；DK 族报错逐条定位到字段路径）：`apiVersion`/`kind`/`metadata.name` 形状按 §3；`from.zhixu`/`to.zhixu` 必须是已发布定义的内容派生 uid（编译请求 `analyze_dock_json({dock, published})` 携 `published` 定义集合，上限 256，uvp-core 校验 uid 与内容哈希一致）；`from.source` 存在性；`to.stage` 存在、为 dock 执行者阶段、其输出信号由 `sendSignals` 声明；`signalMap` 非空且 ≤64 条；output 名与声明集合的归一展开规则同 §4；表达式按 EvmStrict + Filter 档解析；atoms 必须 `<stage>.<signal>`、属 `from.source`、且已在其 stage `sendSignals` 中声明；单条表达式 atoms ≤64；同定义内表达式与正在发射的输出信号相互独立。
-
-产物为 `uvp.dock.v1`：`dkid`、`docHash`、from/to 身份与 sourceId/stageId、每个 output 的 rawExpression/AST/dependencies/atoms（atoms 的 `targetOrderRelation` 恒 0=当前订单关系）。Dock 身份内容派生：`docHash = keccak256("uvp:dock-uid:v1:" + canonical(剔除 metadata.name/annotations 后的文档))`，`dkid = zd-<32hex>`（同 §2.1 规则）；内容一变即新 dkid，重复发布幂等。
-
-### 7.3 A 侧声明：`executor.supplierType: dock`
-
-调用方的定义只声明**目标阶段由 dock 执行者承接**：
-
-| 路径 | 类型 | 必填 | 约束 |
-|---|---|---|---|
-| `executor.supplierType` | `string` | 是 | 固定 `dock`。 |
-| `executor.supplierID` | — | 不适用 | dock 执行者身份由运行期绑定选定，定义面只声明 `supplierType: dock`。 |
-| `receiveSignals` | map | 必须非空 | dock 阶段的接收 hook 是绑定声明面；其 hooks 编译时带 `HOOK_FLAG_DOCK_EXECUTOR` 标记。 |
-| `sendSignals[].trigger` | — | 不适用 | 出生权由 plain 执行者阶段承载；dock 阶段的输出信号可带 `validWhen`，作发射适格（§5.6）。 |
-
-dock 阶段不进 plan 级 supplier 路由与候选集；dock supplier 由订单在挂接 stage 一次性选定（两轨均经订单级 stage patch：选中后固定，换选在运行期响亮拒绝）。链轨选择记录携 `supplierId`（选中 SID 必须 active），该 SID 的 supplier account（`UVPIdentityRegistry.accountOf`）即该 stage 的发信账户——没有订单级授权行写入；SID↔account 永久绑定、无轮换，状态（suspend/revoke）变化即时生效。定义面只声明 dock 执行者类型，目标选择在运行期由 stage patch 完成。
-
-### 7.4 绑定、时间窗与发射（运行期语义）
-
-- **绑定身份**：B 订单的挂接 stage 至多一个 dock 执行者选择、至多一个当前 binding；binding 由 `dock_link` 文件项确定——其值是 A 订单号（canonical `0x`+64 hex），写入/改写即建立/切换 binding，同一 A 单回到同一 binding。链轨 `bindingId` 为 **7 个 32-byte word**：`keccak256(abi.encode("uvp.dock.binding_id.v1", dkid, toPlanId, toOrderId, toStageId, fromPlanId, fromOrderId))`，**不含 payload hash/generation**；`dock_link` 的 `contentHash` 只在 poke 时认证该 Dock payload 正文，不匹配即 `DockBindingContentHashMismatch`，不进入 bindingId、事件、view 或事实 provenance；它是 Dock 载荷摘要，与 §4.1 的文件资源写入无关。
-- **A 窗口**：每个 output 的 A 侧表达式在 A 订单事实上求值，锚点/延时语义同 §5.4（`~` 在事实到达时关闭、`+T` 从锚点起算）。窗口当前值由读面（`getStageDockBinding`/`dockOutputWindow` 或 `GET /v0/dock-bindings`）按当前时刻 live 求值，不持久化窗口历史。
-- **B 窗口**：B 侧输出信号的 `validWhen`（§5.6）在发射前按 pre-state 复核；只有 Ready 时发射，窗口未满足时该 output 保持待发射、发射事务照常完成。
-- **发射**：A/B 窗口交集时发射 B 输出信号；逐 output first-win（已存在的 B 事实不覆盖），发射事实的 provenance 携带 binding id。链轨 `pokeDockBinding` permissionless；发射事件（`DockBindingPoked`/`DockOutputSubmitted`）长期在链上。
-- **回放基线**：binding 状态由（dock 执行者选择记录、`dock_link` 文件项、poke/发射事实）重建，不依赖链下持久 binding 表；回放必须收敛到同一 binding 集合与同一 B 事实集合。
-
-### 7.5 单源原则与边界
-
-- **A/B 各自单源**：一条 Dock 只引用一个 `from.source` 下的 atoms；B 侧输出只属 `to.stage.source` 语境。
-- **订单身份**：订单由出生通道创建、订单号由运行期生成且调用方不可自报；Dock 在既有 B 订单上以 binding 承载发射，A 订单保持原身份；协议内不存在第二条建单或异常承接通道，与 dock 无关。
-- **终态归属**：终态只由本地阶段/订单结束驱动，输出本身不改变终态。
-- **逐 output first-win**：binding 建立后再 poke 时，已发射 output 保留首次事实（first-win），历史保持原样。
-- **静态声明**：Dock 文档是静态 A→B 订阅，双方对等；运行期错误面（选择冲突、载荷缺失、内容哈希不符等）见两轨实现层文档。
-
-### 7.6 字段闭集
-
-阶段与 Dock 按 §4/§7.2 的字段闭集书写：出生由 `sendSignals[].trigger: true` 显式声明；跨秩序发射条件由独立 Dock 文档的 `spec.signalMap` 表达；dock 执行者由阶段 `executor.supplierType: dock` 表达；`triggerHookId` 等接受态字段由入口按闭集裁决。loader / analyze 按闭集接收，字段级细节以 §4/§7.2 为准。
-
-### 7.7 外部事实与秩序间上下文传播
-
-外部事实只有一条建模路径：**执行器自发 signal 即入口**（§1）。静态 Dock 在这条路径上的角色是发射条件声明：外部事实先进入 A 侧 backend/executor，执行者明确发送的 canonical UVP signal（链上=source 阶段 assigned supplier 的 supplier account 按 EIP-712 签名提交，任意 relayer 可转发该签名）才进入 UVP 信号集合；Dock 只声明"A 订单事实 → B 输出信号"的发射条件；事实保持原位与归属。
+- 外围控制器以普通执行者（或被指派的 dynamic 阶段 supplier）身份观测源秩序（A）的已落定订单事实；
+- 当满足外围业务条件时，控制器向目标秩序（B）提交常规签名信号，照常经过目标轨道的请求级鉴权门、first-win 幂等吸收与 `validWhen` 发射适格校验；
+- 协议内核不再内建 `kind: Dock`、`supplierType: dock`、链上 Dock 注册表或内部 Dock 旁路。
 
 ---
 
@@ -568,7 +493,6 @@ spec:
       source: buyer
       receiveSignals:
         EXECUTE: "buyer::choose_executor.executor_selected"
-        # 本阶段由 dock 执行者承接（§7.3）：接收 hook 是绑定声明面。
         SETTLE_REQUEST: "buyer::main.settle_request"
         TIMEOUT: "buyer::(choose_executor.executor_selected + 30m) & ~main.cmp"
       sendSignals:
@@ -576,10 +500,8 @@ spec:
         - name: str
         - name: cmp
         - name: err
-      executor:
-        # dock 阶段（§7.3）：不写 supplierID、不写端口映射；
-        # dock 执行者由运行期在挂接 stage 一次性选定。
-        supplierType: dock
+      # dynamic 阶段（§4）：不写 executor 块，由 choose_executor 通过
+      # selectedStages 覆盖，运行期在首信号前由 selector 指派 supplierId。
       fileResources:
         cos_receipt:
           fileType: txcloud       # opaque 分派键；payload 由应用/存储解释
@@ -622,26 +544,7 @@ spec:
         supplierID: 4a8c2e60-1f3b-4d57-9a2e-6c8f0b2d4e70
 ```
 
-示例与编译边界逐条自洽：每个阶段都有物化路径（`choose_executor`/`main`/`deal` 的 EMIT_READY——`main` 为 dock 阶段，其 hooks 带 `HOOK_FLAG_DOCK_EXECUTOR`；`on_deal` 的出生 hook）；观察关系不要求唯一——同一事实可被任意数量/阶段的 hook 观察（依赖索引多对多、无阶段 owner，链上接受域不设单观察限制，见 §4 指针块与 `uvp-chain.md` §3）：本示例中 `executor_selected` 由 `main` 观察、`on_deal.str` 由 `deal` 观察、`on_deal.cmp` 由 `choose_executor` 观察，彼此独立；`on_deal.cmp` 演示订单内发射适格，`on_deal.closed` 演示出生信号。
-
-同一演示域的 Dock 文档（独立于 `Zhixu` 发布，§7.2；uid 为示例占位，实际取已发布定义的内容派生 uid）：
-
-```yaml
-apiVersion: uvp/v0
-kind: Dock
-metadata:
-  name: settlement_service
-spec:
-  from:
-    zhixu: zx-9c41f0d27a3e5b86c4d1af0b7e285c36
-    source: settlement
-  to:
-    zhixu: zx-9c41f0d27a3e5b86c4d1af0b7e285c36
-    stage: main
-  signalMap:
-    str: "on_deal.str"
-    cmp: "on_deal.str & ~on_deal.cmp"
-```
+示例与编译边界逐条自洽：每个阶段都有物化路径（`choose_executor`/`main`/`deal` 的 EMIT_READY——`main` 为 dynamic 阶段，由 `choose_executor.selectedStages` 覆盖，其 hooks 带 `HOOK_FLAG_DYNAMIC_EXECUTOR`；`on_deal` 的出生 hook）；观察关系不要求唯一——同一事实可被任意数量/阶段的 hook 观察（依赖索引多对多、无阶段 owner，链上接受域不设单观察限制，见 §4 指针块与 `uvp-chain.md` §3）：本示例中 `executor_selected` 由 `main` 观察、`on_deal.str` 由 `deal` 观察、`on_deal.cmp` 由 `choose_executor` 观察，彼此独立；`on_deal.cmp` 演示订单内发射适格，`on_deal.closed` 演示出生信号。
 
 ### 8.3 建模范式
 
@@ -682,7 +585,7 @@ spec:
 
 判定权归调用方：执行者按业务事务把外部事件写成 canonical signal，hook 只做订单内事实的条件判定，引擎不解读事实正文。
 
-**跨秩序协作**：同秩序内用同单 hook；跨秩序只有静态 Dock 一条通道——B 侧以独立 `kind: Dock` 文档声明 A→B 发射条件（§7.2），A 侧目标阶段声明 `executor.supplierType: dock`（§7.3），不新增 `parents`。
+**跨秩序协作**：同秩序内用同单 hook；跨秩序协作由外围控制器承担（§7），不新增 `parents` 或协议内 Dock 原语。
 
 ---
 
@@ -705,15 +608,9 @@ spec:
 | `stage.sendSignals[].validWhen` | []string | 否 | 发射适格（过滤档）；每项完整 `{source}::{condition}`，header source 必须等于所属阶段 `source`（禁止跨 source） | §5.6 |
 | `stage.sendSignals[].trigger` | bool | 否 | `true` = 出生信号；条目须 ∈ sendSignals、同阶段不重复、编译期固定 | §4/§6 |
 | `stage.receiveSignals` | map | 否 | key=通道名（1-36B，无 `.`/`#`/空白）；value=同单 hook | §4/§5/§6 |
-| `executor.supplierType` | string | 是 | individual/organization/dock | §4 |
-| `executor.supplierID` | string | 条件 | plain 执行者必填；链轨为链上签发的标准 36 字符小写 UUID（SID，编译期 UUID→bytes32 低位解码、不 hash），云轨为业务键（≤36B）；dock 阶段由运行期绑定确定；不写 `executor` 块 = dynamic 阶段，supplier 运行期按单指派 | §4 |
+| `executor.supplierType` | string | 是 | individual/organization（`dock` 已从协议内核移除） | §4 |
+| `executor.supplierID` | string | 条件 | plain 执行者必填；链轨为链上签发的标准 36 字符小写 UUID（SID，编译期 UUID→bytes32 低位解码、不 hash），云轨为业务键（≤36B）；不写 `executor` 块 = dynamic 阶段，supplier 运行期按单指派 | §4 |
 | `executor.selectableResource` | map | 否 | 可选资源描述 | §4 |
-| `Dock.apiVersion` / `kind` | string | 是 | `uvp/v0` / `Dock`（大小写敏感） | §7.2 |
-| `Dock.metadata.name` | string | 是 | slug，纯展示（不参与 dkid 派生） | §7.2 |
-| `Dock.spec.from.zhixu` / `.source` | string | 是 | 已发布定义 uid；A 侧 source 须由该定义某阶段声明 | §7.2 |
-| `Dock.spec.to.zhixu` / `.stage` | string | 是 | 已发布定义 uid；阶段以 dock 执行者承接、输出信号由 `sendSignals` 声明 | §7.2 |
-| `Dock.spec.signalMap` | map | 是 | ≥1 条：B 输出信号（≤100B，∈ to.stage.sendSignals）→ A 侧 Filter 表达式 | §7.2 |
-| `Dock` 产物 `dkid` / `docHash` | string | — | `zd-<32hex>` / `0x<64hex>`，内容派生（`uvp.dock.v1`） | §7.2 |
 | `fileResources.<key>.fileType` | string | 是 | 非空字符串，值域开放（应用自定义）；uvp-core 不解释、不做类型分派，也不校验 type-specific 字段 | §4.1 |
 | `fileResources.<key>.<payload>` | any | 否 | 除 `fileType` 外的所有键都是应用自定义 opaque payload，原样保留；core 不读取、不校验、不哈希 | §4.1 |
 

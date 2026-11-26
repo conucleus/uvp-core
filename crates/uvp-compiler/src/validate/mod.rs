@@ -201,7 +201,7 @@ fn file_resource_shape_issue(path: &str, key: &str, resource: &Value) -> Option<
         ));
     };
     match entry.get("fileType").and_then(Value::as_str) {
-        Some(file_type) if !file_type.is_empty() => None,
+        Some(file_type) if !file_type.trim().is_empty() => None,
         _ => Some(format!(
             "{path}[{key:?}].fileType is required and must be a non-empty string, found {:?}",
             entry.get("fileType")

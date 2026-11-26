@@ -410,16 +410,131 @@ fn irrelevant_epoch_is_invisible_to_evaluation() {
     with_late_noise.fact_epochs[approved] = Some(0);
     with_late_noise.now = 0;
 
+    let universe_key: std::collections::BTreeSet<usize> = (0..vocab.facts.len()).collect();
+    let relevant =
+        crate::explore::relevant_epoch_mask(&vocab, &vocab.delay_sites, &universe_key);
     let times_a = with_early_noise.signal_times(&vocab);
     let times_b = with_late_noise.signal_times(&vocab);
     assert_eq!(
-        crate::model::enabled_actions(&vocab, &universe, &with_early_noise, &times_a).unwrap(),
-        crate::model::enabled_actions(&vocab, &universe, &with_late_noise, &times_b).unwrap(),
+        crate::model::enabled_actions(
+            &vocab,
+            &vocab.delay_sites,
+            &relevant,
+            &universe,
+            &with_early_noise,
+            &times_a,
+        )
+        .unwrap(),
+        crate::model::enabled_actions(
+            &vocab,
+            &vocab.delay_sites,
+            &relevant,
+            &universe,
+            &with_late_noise,
+            &times_b,
+        )
+        .unwrap(),
         "held 的纪元无位点读取，落地时刻差异不得改变任何可行动作"
     );
     assert_eq!(
-        crate::model::next_deadline_epoch(&vocab, &times_a, with_early_noise.now).unwrap(),
-        crate::model::next_deadline_epoch(&vocab, &times_b, with_late_noise.now).unwrap(),
+        crate::model::next_deadline_epoch(&vocab.delay_sites, &times_a, with_early_noise.now)
+            .unwrap(),
+        crate::model::next_deadline_epoch(&vocab.delay_sites, &times_b, with_late_noise.now)
+            .unwrap(),
+    );
+}
+
+#[test]
+fn intermediate_epoch_allows_landing_between_zero_and_next_deadline() {
+    let definition = json!({
+        "apiVersion": "uvp/v0",
+        "kind": "Zhixu",
+        "metadata": {"name": "mc_intermediate_epoch"},
+        "spec": {
+            "platform": {"type": "cloud"},
+            "nucleation": {"id": "core_org"},
+            "stages": [{
+                "name": "lane",
+                "source": "buyer",
+                "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
+                "sendSignals": [
+                    {"name": "a"},
+                    {"name": "b"},
+                    {"name": "claim", "validWhen": [
+                        "buyer::lane.a + 10s",
+                        "buyer::lane.b",
+                        "buyer::~(lane.b + 10s)"
+                    ]}
+                ],
+                "receiveSignals": {"H": "buyer::lane.a"}
+            }]
+        }
+    });
+    let report = run(
+        definition,
+        vec![Check {
+            id: "reach-claim".to_string(),
+            kind: CheckKind::BadState,
+            description: None,
+            when: None,
+            predicate: Some("buyer::lane.claim".to_string()),
+            intents: vec![],
+        }],
+    );
+    assert_eq!(
+        report.checks[0].status,
+        Status::Fail,
+        "a@0 -> b@1 -> claim@10 must be reachable"
+    );
+}
+
+#[test]
+fn check_delay_sites_do_not_bleed_across_sibling_checks() {
+    let definition = json!({
+        "apiVersion": "uvp/v0",
+        "kind": "Zhixu",
+        "metadata": {"name": "mc_isolated_delays"},
+        "spec": {
+            "platform": {"type": "cloud"},
+            "nucleation": {"id": "core_org"},
+            "stages": [{
+                "name": "lane",
+                "source": "buyer",
+                "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
+                "sendSignals": [
+                    {"name": "a"},
+                    {"name": "b"}
+                ],
+                "receiveSignals": {"H": "buyer::lane.a"}
+            }]
+        }
+    });
+    let check_plain = Check {
+        id: "plain".to_string(),
+        kind: CheckKind::BadState,
+        description: None,
+        when: None,
+        predicate: Some("buyer::lane.a & lane.b".to_string()),
+        intents: vec![],
+    };
+    let check_delayed = Check {
+        id: "delayed".to_string(),
+        kind: CheckKind::BadState,
+        description: None,
+        when: None,
+        predicate: Some("buyer::(lane.a + 10s) & lane.b".to_string()),
+        intents: vec![],
+    };
+    let vocab = crate::vocab::Vocabulary::build(&definition, &[check_plain.clone(), check_delayed.clone()])
+        .expect("vocab builds");
+    assert!(
+        vocab.delay_sites_for(Some(&check_plain)).is_empty(),
+        "plain check must not inherit delay sites from sibling check"
+    );
+    assert_eq!(
+        vocab.delay_sites_for(Some(&check_delayed)).len(),
+        1,
+        "delayed check must see its own delay site"
     );
 }
 
@@ -585,12 +700,14 @@ fn predicate_ready(vocab: &Vocabulary, raw: Option<&str>, state: &McState) -> bo
 
 fn exhaustive_status(vocab: &Vocabulary, source: &Check) -> Status {
     let universe: Vec<usize> = (0..vocab.facts.len()).collect();
+    let delay_sites = vocab.delay_sites_for(Some(source));
     match source.kind {
         CheckKind::BadState => {
             let predicate = source.predicate.as_deref().expect("validated");
             let when = source.when.as_deref();
             let graph = explore_universe(
                 vocab,
+                &delay_sites,
                 &universe,
                 crate::DEFAULT_MAX_STATES,
                 Some(&|state: &McState| {
@@ -621,6 +738,7 @@ fn exhaustive_status(vocab: &Vocabulary, source: &Check) -> Status {
                     .expect("lint verified the admission");
                 let graph = explore_universe(
                     vocab,
+                    &delay_sites,
                     &universe,
                     crate::DEFAULT_MAX_STATES,
                     Some(&|state: &McState| {
@@ -650,8 +768,15 @@ fn exhaustive_status(vocab: &Vocabulary, source: &Check) -> Status {
         CheckKind::DeadlockFree => {
             let predicate = source.predicate.as_deref().expect("validated");
             let when = source.when.as_deref();
-            let graph = explore_universe(vocab, &universe, crate::DEFAULT_MAX_STATES, None, None)
-                .expect("oracle stays inside the state cap");
+            let graph = explore_universe(
+                vocab,
+                &delay_sites,
+                &universe,
+                crate::DEFAULT_MAX_STATES,
+                None,
+                None,
+            )
+            .expect("oracle stays inside the state cap");
             let n = graph.states.len();
             let mut rev = vec![Vec::new(); n];
             for (u, outs) in graph.edges.iter().enumerate() {

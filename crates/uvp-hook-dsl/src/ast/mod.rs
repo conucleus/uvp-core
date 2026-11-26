@@ -77,11 +77,19 @@ pub(crate) fn validate_hook(expr: &Expr) -> Result<()> {
 
 pub(crate) fn validate_filter_hook(expr: &Expr) -> Result<()> {
     reject_nested_delay(expr, false)?;
+    validate_filter_expr(expr, false)?;
+    Ok(())
+}
+
+fn validate_filter_expr(expr: &Expr, inside_delay: bool) -> Result<bool> {
     match expr {
-        Expr::Signal(_) => Ok(()),
+        Expr::Signal(_) => Ok(true),
         Expr::Not(inner) => match inner.as_ref() {
-            Expr::Signal(_) => Ok(()),
-            Expr::Delay { .. } => validate_filter_hook(inner),
+            Expr::Signal(_) => Ok(false),
+            Expr::Delay { .. } => {
+                validate_filter_expr(inner, inside_delay)?;
+                Ok(false)
+            }
             _ => Err(HookError::Message(
                 "negation only supports direct signal references".to_string(),
             )),
@@ -94,13 +102,33 @@ pub(crate) fn validate_filter_hook(expr: &Expr) -> Result<()> {
             if *duration_seconds <= 0 {
                 return Err(HookError::Message("delay must be positive".to_string()));
             }
-            validate_filter_hook(expr)
-        }
-        Expr::And(terms) | Expr::Or(terms) => {
-            for term in terms {
-                validate_filter_hook(term)?;
+            let anchored = validate_filter_expr(expr, true)?;
+            if !anchored {
+                return Err(HookError::Message(
+                    "delay requires a positive signal anchor".to_string(),
+                ));
             }
-            Ok(())
+            Ok(true)
+        }
+        Expr::And(terms) => {
+            let mut anchored = false;
+            for term in terms {
+                anchored |= validate_filter_expr(term, inside_delay)?;
+            }
+            Ok(anchored)
+        }
+        Expr::Or(terms) => {
+            let mut anchored = !terms.is_empty();
+            for term in terms {
+                let term_anchored = validate_filter_expr(term, inside_delay)?;
+                if inside_delay && !term_anchored {
+                    return Err(HookError::Message(
+                        "each OR branch must contain a positive signal anchor".to_string(),
+                    ));
+                }
+                anchored &= term_anchored;
+            }
+            Ok(anchored)
         }
     }
 }

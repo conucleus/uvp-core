@@ -1726,7 +1726,7 @@ fn order_with_signals(signals: &[(&str, &str)]) -> OracleOrderState {
 }
 
 #[test]
-fn or_winner_carries_its_own_expiry_verbatim() {
+fn or_ready_with_unbounded_sibling_clears_expiry() {
     let instructions = vec![
         json!({"op": "SIGNAL", "signalKey": "0x50"}),
         json!({"op": "SIGNAL", "signalKey": "0x51"}),
@@ -1753,9 +1753,8 @@ fn or_winner_carries_its_own_expiry_verbatim() {
         "and branch matures first"
     );
     assert_eq!(
-        result.due_at,
-        Some(seconds_from_iso("2026-04-27T00:10:00.000Z").unwrap()),
-        "the winning branch's decaying validity floats up verbatim"
+        result.due_at, None,
+        "unbounded ready sibling keeps disjunction unbounded"
     );
 }
 
@@ -2750,6 +2749,110 @@ fn admission_delay_anchor_and_nested_delay_gates_are_enforced_at_registration() 
             "{label}: {error}"
         );
     }
+    let partially_anchored_or_delay = admission_plan(json!([admission_entry(
+        "partially_anchored_or_delay",
+        json!([
+            { "op": "SIGNAL", "signalKey": "0x50" },
+            { "op": "NOT" },
+            { "op": "SIGNAL", "signalKey": "0x51" },
+            { "op": "OR", "arity": 2 },
+            { "op": "DELAY", "delaySeconds": 5 }
+        ])
+    )]));
+    let error = replay_chain_events(
+        vec![plan_registered_event(partially_anchored_or_delay)],
+        &ReplayOptions {
+            sort: None,
+            strict: Some(true),
+        },
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains(
+            "admission partially_anchored_or_delay applies DELAY to an operand with no positive anchor"
+        ),
+        "{error}"
+    );
+
+    let laundered_hook_or = json!({
+        "planId": "0x01",
+        "zhixuId": "demo",
+        "compiledHooks": [{
+            "hookId": "exchange#LAUNDERED",
+            "stageId": "exchange",
+            "stageIdentifier": "exchange",
+            "hookName": "LAUNDERED",
+            "orderTriggerKind": "none",
+            "emitReady": true,
+            "instructions": [
+                { "op": "SIGNAL", "signalKey": "0x50" },
+                { "op": "SIGNAL", "signalKey": "0x51" },
+                { "op": "NOT" },
+                { "op": "SIGNAL", "signalKey": "0x52" },
+                { "op": "OR", "arity": 2 },
+                { "op": "AND", "arity": 2 }
+            ]
+        }],
+        "dependencyIndex": {
+            "0x50": ["exchange#LAUNDERED"],
+            "0x51": ["exchange#LAUNDERED"],
+            "0x52": ["exchange#LAUNDERED"]
+        }
+    });
+    let error = replay_chain_events(
+        vec![plan_registered_event(laundered_hook_or)],
+        &ReplayOptions {
+            sort: None,
+            strict: Some(true),
+        },
+    )
+    .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("has an OR branch without a positive signal anchor"),
+        "{error}"
+    );
+}
+
+#[test]
+fn or_value_merges_ready_due_at_commutatively() {
+    use crate::transition::{or_value, EvalValue};
+    let finite_short = EvalValue {
+        value: true,
+        wait: false,
+        cancel: false,
+        due_at: Some(105),
+        anchor_at: Some(100),
+    };
+    let finite_long = EvalValue {
+        value: true,
+        wait: false,
+        cancel: false,
+        due_at: Some(110),
+        anchor_at: Some(101),
+    };
+    let unbounded = EvalValue {
+        value: true,
+        wait: false,
+        cancel: false,
+        due_at: None,
+        anchor_at: Some(102),
+    };
+
+    let lr = or_value(finite_short, finite_long);
+    let rl = or_value(finite_long, finite_short);
+    assert_eq!(lr.anchor_at, Some(100));
+    assert_eq!(lr.due_at, Some(110));
+    assert_eq!(lr.anchor_at, rl.anchor_at);
+    assert_eq!(lr.due_at, rl.due_at);
+
+    let ulr = or_value(finite_short, unbounded);
+    let url = or_value(unbounded, finite_short);
+    assert_eq!(ulr.anchor_at, Some(100));
+    assert_eq!(ulr.due_at, None);
+    assert_eq!(ulr.anchor_at, url.anchor_at);
+    assert_eq!(ulr.due_at, url.due_at);
 }
 
 #[test]

@@ -90,7 +90,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
                         "maturity decision point overflows the replay timestamp range".to_string(),
                     )
                 })?;
-            while index < facts.len() && facts[index].1 <= decision_at {
+            while index < facts.len() && facts[index].1 < due_at {
                 let (name, arrived_at) = facts[index].clone();
                 signals.entry(name).or_insert(arrived_at);
                 index += 1;
@@ -125,7 +125,22 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
             if due_at > horizon {
                 break;
             }
-            step = eval_step(&decoded, &signals, decision_at, &mut status, &mut terminal)?;
+            let mut max_grace_at: Option<DateTime<Utc>> = None;
+            while index < facts.len() && facts[index].1 <= decision_at {
+                let (name, arrived_at) = facts[index].clone();
+                signals.entry(name).or_insert(arrived_at);
+                max_grace_at = Some(arrived_at);
+                index += 1;
+            }
+            let eval_at = if index == facts.len() && now < decision_at {
+                match max_grace_at {
+                    Some(ts) if ts > now => ts,
+                    _ => now,
+                }
+            } else {
+                decision_at
+            };
+            step = eval_step(&decoded, &signals, eval_at, &mut status, &mut terminal)?;
         }
     }
     if !terminal {
@@ -359,6 +374,35 @@ mod tests {
                 ("c.cancel", iso(1800)),
             ],
             &iso(0),
+        )
+        .expect("replay must succeed");
+        assert_eq!(outcome.status, STATUS_READY);
+    }
+
+    #[test]
+    fn grace_window_is_not_pierced_by_unrelated_fact_before_negative() {
+        let outcome = walk(
+            "src::b.approved + 5s & ~b.rejected",
+            &[
+                ("b.approved", "2026-04-27T00:00:00.000Z".to_string()),
+                ("b.unrelated", "2026-04-27T00:00:05.000Z".to_string()),
+                ("b.rejected", "2026-04-27T00:00:05.001Z".to_string()),
+            ],
+            "2026-04-27T00:00:10.000Z",
+        )
+        .expect("replay must succeed");
+        assert_eq!(outcome.status, STATUS_CXL);
+    }
+
+    #[test]
+    fn replay_does_not_evaluate_past_now_within_maturity_slack() {
+        let outcome = walk(
+            "src::(a.start + 5s) & ~(c.veto + 5s)",
+            &[
+                ("a.start", "2026-04-27T00:00:00.000Z".to_string()),
+                ("c.veto", "2026-04-27T00:00:00.0005Z".to_string()),
+            ],
+            "2026-04-27T00:00:05.000Z",
         )
         .expect("replay must succeed");
         assert_eq!(outcome.status, STATUS_READY);

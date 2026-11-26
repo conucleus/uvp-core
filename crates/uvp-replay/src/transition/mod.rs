@@ -533,21 +533,28 @@ fn and_value(left: EvalValue, right: EvalValue) -> EvalValue {
 
 pub(crate) fn or_value(left: EvalValue, right: EvalValue) -> EvalValue {
     if left.value || right.value {
-        let left_wins = if left.value && right.value {
-            match (left.anchor_at, right.anchor_at) {
+        let (left_wins, due_at) = if left.value && right.value {
+            let left_wins = match (left.anchor_at, right.anchor_at) {
                 (Some(left_anchor), Some(right_anchor)) => left_anchor <= right_anchor,
                 (Some(_), None) => true,
                 (None, Some(_)) => false,
                 (None, None) => true,
-            }
+            };
+            let due_at = match (left.due_at, right.due_at) {
+                (Some(l), Some(r)) => Some(l.max(r)),
+                (None, _) | (_, None) => None,
+            };
+            (left_wins, due_at)
+        } else if left.value {
+            (true, left.due_at)
         } else {
-            left.value
+            (false, right.due_at)
         };
         return EvalValue {
             value: true,
             wait: false,
             cancel: false,
-            due_at: if left_wins { left.due_at } else { right.due_at },
+            due_at,
             anchor_at: if left_wins {
                 left.anchor_at
             } else {

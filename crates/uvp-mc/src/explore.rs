@@ -7,7 +7,7 @@
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use crate::model::{apply_action, enabled_actions, McState};
-use crate::vocab::{signal_atoms, Vocabulary};
+use crate::vocab::{signal_atoms, DelaySite, Vocabulary};
 use crate::{McError, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,17 +47,19 @@ pub type PruneCondition<'a> = dyn Fn(&McState) -> bool + 'a;
 
 pub fn explore_universe(
     vocab: &Vocabulary,
+    delay_sites: &[DelaySite],
     universe: &[usize],
     max_states: u64,
     stop: Option<&StopCondition<'_>>,
     prune: Option<&PruneCondition<'_>>,
 ) -> Result<Graph> {
     let universe_key: BTreeSet<usize> = universe.iter().copied().collect();
-    explore(vocab, &universe_key, max_states, stop, prune)
+    explore(vocab, delay_sites, &universe_key, max_states, stop, prune)
 }
 
 fn explore(
     vocab: &Vocabulary,
+    delay_sites: &[DelaySite],
     universe_key: &BTreeSet<usize>,
     max_states: u64,
     stop: Option<&StopCondition<'_>>,
@@ -66,7 +68,7 @@ fn explore(
     let universe: Vec<bool> = (0..vocab.facts.len())
         .map(|index| universe_key.contains(&index))
         .collect();
-    let relevant = relevant_epoch_mask(vocab, universe_key);
+    let relevant = relevant_epoch_mask(vocab, delay_sites, universe_key);
 
     let initial = canonical(&relevant, McState::initial(vocab));
 
@@ -92,7 +94,7 @@ fn explore(
             }
         }
         let times = state.signal_times(vocab);
-        for action in enabled_actions(vocab, &universe, &state, &times)? {
+        for action in enabled_actions(vocab, delay_sites, &relevant, &universe, &state, &times)? {
             let successor = canonical(&relevant, apply_action(&state, action));
             if let Some(prune) = prune {
                 if prune(&successor) {
@@ -130,9 +132,13 @@ fn explore(
 
 /// 纪元可被求值读到的真相集：任一操作数原子落在宇宙内的延时位点，其
 /// 全部操作数原子。其余事实的纪元没有任何表达式能读到。
-fn relevant_epoch_mask(vocab: &Vocabulary, universe_key: &BTreeSet<usize>) -> Vec<bool> {
+pub(crate) fn relevant_epoch_mask(
+    vocab: &Vocabulary,
+    delay_sites: &[DelaySite],
+    universe_key: &BTreeSet<usize>,
+) -> Vec<bool> {
     let mut mask = vec![false; vocab.facts.len()];
-    for site in &vocab.delay_sites {
+    for site in delay_sites {
         let atoms = signal_atoms(&site.operand, &site.source);
         let possibly_live = atoms.iter().any(|atom| {
             vocab

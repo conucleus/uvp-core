@@ -43,13 +43,13 @@ pub fn compile_cloud_artifact(definition_value: &Value) -> Result<Value> {
     validation_issues.extend(validate_stage_triggers(&stage_entries));
     validation_issues.extend(validate_receive_signal_keys(&stage_entries));
     validation_issues.extend(validate_receive_signal_references(&stage_entries));
-    build_signal_capabilities(&stage_entries)?;
-    let admissions = build_signal_admissions(&stage_entries, Profile::CloudCompat)?;
     if !validation_issues.is_empty() {
         return Err(CompilerError::Issues(join_issues_bounded(
             &validation_issues,
         )));
     }
+    build_signal_capabilities(&stage_entries)?;
+    let admissions = build_signal_admissions(&stage_entries, Profile::CloudCompat)?;
     let platform = normalize_platform_value(&definition.spec.platform)?;
     let mut stages = Vec::new();
     let mut hooks = Vec::new();

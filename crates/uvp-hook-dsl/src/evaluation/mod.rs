@@ -539,10 +539,20 @@ fn eval_expr(
             let mut has_open = false;
             let mut all_impossible = true;
             let mut ready: Option<InternalEval> = None;
+            let mut has_unbounded_ready = false;
+            let mut max_expires: Option<DateTime<Utc>> = None;
             for term in terms {
                 let evaluated = eval_expr(term, source, signals, now)?;
                 match evaluated.state {
                     EvalState::Ready => {
+                        match evaluated.expires_at {
+                            None => has_unbounded_ready = true,
+                            Some(expires_at) => {
+                                max_expires = Some(
+                                    max_expires.map_or(expires_at, |current| current.max(expires_at)),
+                                );
+                            }
+                        }
                         let better = ready.as_ref().is_none_or(|current| {
                             match (branch_maturity(&evaluated), branch_maturity(current)) {
                                 (Some(candidate), Some(incumbent)) => candidate < incumbent,
@@ -568,7 +578,12 @@ fn eval_expr(
                     EvalState::Impossible => {}
                 }
             }
-            if let Some(evaluated) = ready {
+            if let Some(mut evaluated) = ready {
+                evaluated.expires_at = if has_unbounded_ready {
+                    None
+                } else {
+                    max_expires
+                };
                 return Ok(evaluated);
             }
             if let Some(ready_at) = waits.into_iter().min() {

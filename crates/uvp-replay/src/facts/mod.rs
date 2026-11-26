@@ -157,6 +157,7 @@ fn validate_admission_registration_shape(admission: &Value) -> Result<()> {
         delay_result: bool,
         delay_inside: bool,
         has_pos_anchor: bool,
+        unanchored_or_inside: bool,
         depth: usize,
     }
     let mut stack: Vec<AdmissionSlot> = Vec::new();
@@ -167,6 +168,7 @@ fn validate_admission_registration_shape(admission: &Value) -> Result<()> {
                 delay_result: false,
                 delay_inside: false,
                 has_pos_anchor: true,
+                unanchored_or_inside: false,
                 depth: 0,
             }),
             "NOT" => {
@@ -186,6 +188,7 @@ fn validate_admission_registration_shape(admission: &Value) -> Result<()> {
                     delay_result: false,
                     delay_inside: slot.delay_inside,
                     has_pos_anchor: false,
+                    unanchored_or_inside: slot.unanchored_or_inside,
                     depth: slot.depth + 1,
                 });
             }
@@ -208,7 +211,7 @@ fn validate_admission_registration_shape(admission: &Value) -> Result<()> {
                         "malformed instruction plan: DELAY delaySeconds {delay_seconds} exceeds the maximum allowed delay of {MAX_DELAY_SECONDS}s (30d) (contract commitPlan reverts HookDelayTooLong)"
                     )));
                 }
-                if !slot.has_pos_anchor {
+                if !slot.has_pos_anchor || slot.unanchored_or_inside {
                     return Err(ReplayError::Message(format!(
                         "malformed instruction plan: admission {label} applies DELAY to an operand with no positive anchor (an anchor-less delay never settles at evaluation and stays dead code; contract _validateAdmission reverts InvalidInstruction)"
                     )));
@@ -223,11 +226,13 @@ fn validate_admission_registration_shape(admission: &Value) -> Result<()> {
                     delay_result: true,
                     delay_inside: true,
                     has_pos_anchor: slot.has_pos_anchor,
+                    unanchored_or_inside: false,
                     depth: slot.depth + 1,
                 });
             }
             "AND" | "OR" => {
                 let op_name = value_str(instruction, "op")?;
+                let is_and = op_name == "AND";
                 let arity = value_i64(instruction, "arity")?;
                 if arity < 2 {
                     return Err(ReplayError::Message(format!(
@@ -243,13 +248,25 @@ fn validate_admission_registration_shape(admission: &Value) -> Result<()> {
                 }
                 let terms = stack.split_off(stack.len() - arity);
                 let delay_inside = terms.iter().any(|term| term.delay_inside);
-                let has_pos_anchor = terms.iter().any(|term| term.has_pos_anchor);
+                let has_pos_anchor = if is_and {
+                    terms.iter().any(|term| term.has_pos_anchor)
+                } else {
+                    terms.iter().all(|term| term.has_pos_anchor)
+                };
+                let unanchored_or_inside = if is_and {
+                    terms.iter().any(|term| term.unanchored_or_inside)
+                } else {
+                    terms
+                        .iter()
+                        .any(|term| !term.has_pos_anchor || term.unanchored_or_inside)
+                };
                 let depth = terms.iter().map(|term| term.depth).max().unwrap_or(0) + 1;
                 stack.push(AdmissionSlot {
                     bare_signal: false,
                     delay_result: false,
                     delay_inside,
                     has_pos_anchor,
+                    unanchored_or_inside,
                     depth,
                 });
             }
@@ -467,10 +484,15 @@ fn validate_hook_registration_shape(hook: &Value) -> Result<()> {
                         "malformed instruction plan: hook {hook_id} places a decaying veto under an OR branch (a veto is only legal as a direct conjunction operand; contract _validateHook reverts InvalidInstruction)"
                     )));
                 }
+                if !is_and && terms.iter().any(|term| !term.has_pos_anchor) {
+                    return Err(ReplayError::Message(format!(
+                        "malformed instruction plan: hook {hook_id} has an OR branch without a positive signal anchor (each OR branch must contain a positive signal anchor; contract _validateHook reverts InvalidInstruction)"
+                    )));
+                }
                 let anchored = if is_and {
                     terms.iter().any(|term| term.has_pos_anchor)
                 } else {
-                    terms.iter().all(|term| term.has_pos_anchor)
+                    true
                 };
                 let veto_inside_result = terms.iter().any(|term| term.veto_inside);
                 let delay_inside_result = terms.iter().any(|term| term.delay_inside);

@@ -926,7 +926,7 @@
     },
     {
       "name": "decaying veto still passes one millisecond before the negated delay matures",
-      "profile": "evm_strict",
+      "profile": "cloud_compat",
       "hookName": "WINDOW",
       "hook": "buyer::ship.cmp & ~(cancel.cmp +14d)",
       "now": "2026-05-10T23:59:59.999Z",
@@ -1083,49 +1083,6 @@
       }
     },
     {
-      "name": "anchorless delay operand reduces to needs_more",
-      "profile": "evm_strict",
-      "gate": "filter",
-      "hookName": "ADMIT",
-      "hook": "buyer::(~a.cmp)+5s",
-      "now": "2026-04-27T00:00:10.000Z",
-      "signals": [],
-      "expect": {
-        "state": "needs_more"
-      }
-    },
-    {
-      "name": "vacuum or arm loses the anchor race and the outer delay waits",
-      "profile": "evm_strict",
-      "gate": "filter",
-      "hookName": "ADMIT",
-      "hook": "buyer::(~a.cmp | b.cmp)+5s",
-      "now": "2026-04-27T00:00:00.000Z",
-      "signals": [
-        {
-          "source": "buyer",
-          "signalName": "b.cmp",
-          "receivedAt": "2026-04-27T00:00:00.000Z"
-        }
-      ],
-      "expect": {
-        "state": "wait",
-        "readyAt": "2026-04-27T00:00:05.000Z"
-      }
-    },
-    {
-      "name": "vacuum or arms tie at zero anchors and the outer delay stays needs_more",
-      "profile": "evm_strict",
-      "gate": "filter",
-      "hookName": "ADMIT",
-      "hook": "buyer::(~a.cmp | ~b.cmp)+5s",
-      "now": "2026-04-27T00:00:10.000Z",
-      "signals": [],
-      "expect": {
-        "state": "needs_more"
-      }
-    },
-    {
       "name": "or with every branch absent stays needs_more",
       "profile": "evm_strict",
       "hookName": "ANY",
@@ -1186,6 +1143,69 @@
         "state": "ready",
         "readyAt": "2026-04-27T00:00:02.000Z",
         "expiresAt": "2026-04-27T00:00:05.000Z"
+      }
+    },
+    {
+      "name": "or of two ready decaying-veto branches keeps earliest anchor and latest expiresAt",
+      "profile": "evm_strict",
+      "hookName": "OR_VETO_MAX",
+      "hook": "buyer::(a.cmp & ~(v1.cmp +5s)) | (b.cmp & ~(v2.cmp +10s))",
+      "now": "2026-04-27T00:00:02.000Z",
+      "signals": [
+        {
+          "source": "buyer",
+          "signalName": "a.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "source": "buyer",
+          "signalName": "b.cmp",
+          "receivedAt": "2026-04-27T00:00:01.000Z"
+        },
+        {
+          "source": "buyer",
+          "signalName": "v1.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "source": "buyer",
+          "signalName": "v2.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "state": "ready",
+        "readyAt": "2026-04-27T00:00:00.000Z",
+        "expiresAt": "2026-04-27T00:00:10.000Z"
+      }
+    },
+    {
+      "name": "or of a decaying-veto branch and an unbounded ready branch has no expiresAt",
+      "profile": "evm_strict",
+      "hookName": "OR_VETO_UNBOUNDED",
+      "hook": "buyer::(a.cmp & ~(v1.cmp +5s)) | b.cmp",
+      "now": "2026-04-27T00:00:02.000Z",
+      "signals": [
+        {
+          "source": "buyer",
+          "signalName": "a.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "source": "buyer",
+          "signalName": "b.cmp",
+          "receivedAt": "2026-04-27T00:00:01.000Z"
+        },
+        {
+          "source": "buyer",
+          "signalName": "v1.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "state": "ready",
+        "readyAt": "2026-04-27T00:00:00.000Z",
+        "expiresAt": null
       }
     }
   ],
@@ -1396,6 +1416,30 @@
       "hookName": "hook name",
       "hook": "buyer::main.cmp",
       "messageContains": "hook_name must not contain whitespace"
+    },
+    {
+      "name": "filter gate rejects anchorless delay operand",
+      "profile": "evm_strict",
+      "gate": "filter",
+      "hookName": "ADMIT",
+      "hook": "buyer::(~a.cmp)+5s",
+      "messageContains": "delay requires a positive signal anchor"
+    },
+    {
+      "name": "filter gate rejects partially anchored OR inside delay operand",
+      "profile": "evm_strict",
+      "gate": "filter",
+      "hookName": "ADMIT",
+      "hook": "buyer::(~a.cmp | b.cmp)+5s",
+      "messageContains": "each OR branch must contain a positive signal anchor"
+    },
+    {
+      "name": "filter gate rejects unanchored OR inside delay operand",
+      "profile": "evm_strict",
+      "gate": "filter",
+      "hookName": "ADMIT",
+      "hook": "buyer::(~a.cmp | ~b.cmp)+5s",
+      "messageContains": "each OR branch must contain a positive signal anchor"
     }
   ],
   "delayLiteralCases": [
