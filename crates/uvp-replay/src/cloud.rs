@@ -81,6 +81,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
     let mut signals: BTreeMap<String, DateTime<Utc>> = BTreeMap::new();
     let mut status = STATUS_INIT;
     let mut terminal = false;
+    let mut in_maturity_grace = false;
     let mut index = 0usize;
     while index < facts.len() {
         if terminal {
@@ -128,33 +129,26 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
             if terminal || step.state != EvalState::Wait {
                 break;
             }
-            let horizon = if index < facts.len() {
-                facts[index].1
-            } else {
-                now
-            };
-            if due_at > horizon {
+            if decision_at > now {
+                // 处于 [due_at, due_at + 1ms) 宽限窗内或尚未到达 due_at：保持 wait，
+                // 不超前时钟求值、也不在宽限窗内提前截断为 now 造成 ready↔cxl 非单调翻转。
+                if now >= due_at {
+                    in_maturity_grace = true;
+                }
                 break;
             }
-            let mut max_grace_at: Option<DateTime<Utc>> = None;
             while index < facts.len() && facts[index].1 <= decision_at {
                 let (name, arrived_at) = facts[index].clone();
                 signals.entry(name).or_insert(arrived_at);
-                max_grace_at = Some(arrived_at);
                 index += 1;
             }
-            let eval_at = if index == facts.len() && now < decision_at {
-                match max_grace_at {
-                    Some(ts) if ts > now => ts,
-                    _ => now,
-                }
-            } else {
-                decision_at
-            };
-            step = eval_step(&decoded, &signals, eval_at, &mut status, &mut terminal)?;
+            step = eval_step(&decoded, &signals, decision_at, &mut status, &mut terminal)?;
+        }
+        if in_maturity_grace {
+            break;
         }
     }
-    if !terminal {
+    if !terminal && !in_maturity_grace {
         eval_step(&decoded, &signals, now, &mut status, &mut terminal)?;
     }
     Ok(CloudReplayOutcome { status })
@@ -408,16 +402,37 @@ mod tests {
 
     #[test]
     fn replay_does_not_evaluate_past_now_within_maturity_slack() {
-        let outcome = walk(
-            "src::(a.start + 5s) & ~(c.veto + 5s)",
-            &[
-                ("a.start", "2026-04-27T00:00:00.000Z".to_string()),
-                ("c.veto", "2026-04-27T00:00:00.0005Z".to_string()),
-            ],
-            "2026-04-27T00:00:05.000Z",
-        )
-        .expect("replay must succeed");
-        assert_eq!(outcome.status, STATUS_READY);
+        let hook = "src::(a.start + 5s) & ~(c.veto + 5s)";
+        let facts = [
+            ("a.start", "2026-04-27T00:00:00.000Z".to_string()),
+            ("c.veto", "2026-04-27T00:00:00.0005Z".to_string()),
+        ];
+        // 在 [due_at, due_at + 1ms) 宽限窗内保持 wait，不提前落盘 ready，也不超前时钟求值。
+        assert_eq!(
+            walk(hook, &facts, "2026-04-27T00:00:05.000Z")
+                .expect("replay at due_at")
+                .status,
+            STATUS_WAIT
+        );
+        assert_eq!(
+            walk(hook, &facts, "2026-04-27T00:00:05.0002Z")
+                .expect("replay inside grace window")
+                .status,
+            STATUS_WAIT
+        );
+        // 宽限期满（due_at + 1ms）及之后稳定落定 cxl，零非单调翻转。
+        assert_eq!(
+            walk(hook, &facts, "2026-04-27T00:00:05.001Z")
+                .expect("replay at decision_at")
+                .status,
+            STATUS_CXL
+        );
+        assert_eq!(
+            walk(hook, &facts, "2026-04-27T00:00:05.002Z")
+                .expect("replay after decision_at")
+                .status,
+            STATUS_CXL
+        );
     }
 
     #[test]
