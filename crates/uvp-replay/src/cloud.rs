@@ -21,6 +21,8 @@ const MATURITY_DECISION_SLACK_MS: i64 = 1;
 pub struct CloudReplayRequest {
     pub ast: serde_json::Value,
     #[serde(default)]
+    pub gate: Option<String>,
+    #[serde(default)]
     pub facts: Vec<CloudReplayFact>,
     pub now: String,
 }
@@ -44,7 +46,16 @@ pub const STATUS_CXL: &str = "cxl";
 pub const STATUS_INIT: &str = "init";
 
 pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOutcome> {
-    let decoded = decode_compiled_hook(&request.ast, Gate::Hook)
+    let gate = match request.gate.as_deref() {
+        None | Some("") | Some("hook") => Gate::Hook,
+        Some("filter") => Gate::Filter,
+        Some(other) => {
+            return Err(ReplayError::Message(format!(
+                "unsupported replay gate: {other:?}"
+            )))
+        }
+    };
+    let decoded = decode_compiled_hook(&request.ast, gate)
         .map_err(|err| ReplayError::Message(err.to_string()))?;
     let now = parse_cloud_time(&request.now)?;
     let mut facts = Vec::with_capacity(request.facts.len());
@@ -205,6 +216,7 @@ mod tests {
     fn walk(hook: &str, facts: &[(&str, String)], now: &str) -> Result<CloudReplayOutcome> {
         replay_compiled_hook(CloudReplayRequest {
             ast: cloud_ast(hook),
+            gate: None,
             facts: facts
                 .iter()
                 .map(|(name, arrived_at)| CloudReplayFact {
@@ -429,6 +441,7 @@ mod tests {
     fn malformed_ast_fails_loudly() {
         let result = replay_compiled_hook(CloudReplayRequest {
             ast: json!({"schemaVersion": "uvp.cloudAst.v1", "mode": "normal"}),
+            gate: None,
             facts: vec![],
             now: iso(0),
         });
@@ -453,5 +466,42 @@ mod tests {
             &iso(0),
         );
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn filter_gate_replays_bare_veto_and_rejects_unknown_gate() {
+        let ast = parse_hook(ParseHookRequest {
+            profile: Profile::CloudCompat,
+            gate: Gate::Filter,
+            hook_name: "DOCK".to_string(),
+            hook: "src::~(b.cancel + 5s)".to_string(),
+        })
+        .expect("filter expression must compile")
+        .cloud_ast;
+
+        let default_hook = replay_compiled_hook(CloudReplayRequest {
+            ast: ast.clone(),
+            gate: None,
+            facts: vec![],
+            now: iso(0),
+        });
+        assert!(default_hook.is_err());
+
+        let filtered = replay_compiled_hook(CloudReplayRequest {
+            ast: ast.clone(),
+            gate: Some("filter".to_string()),
+            facts: vec![],
+            now: iso(0),
+        })
+        .expect("filter gate must replay bare veto");
+        assert_eq!(filtered.status, STATUS_READY);
+
+        let unknown = replay_compiled_hook(CloudReplayRequest {
+            ast,
+            gate: Some("bogus".to_string()),
+            facts: vec![],
+            now: iso(0),
+        });
+        assert!(unknown.is_err());
     }
 }

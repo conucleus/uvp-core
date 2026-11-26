@@ -824,3 +824,71 @@ fn gate_rides_the_json_boundary_and_defaults_to_hook() {
         "absent gate must keep hook-gate decode defense: {eval_hooked}"
     );
 }
+
+#[test]
+fn cloud_compat_preserves_submillisecond_ready_at_and_expires_at() {
+    let parsed_wait = parse_hook(ParseHookRequest {
+        profile: Profile::CloudCompat,
+        gate: Gate::Hook,
+        hook_name: "WAIT".to_string(),
+        hook: "buyer::ship.cmp + 5s".to_string(),
+    })
+    .expect("wait hook compiles");
+    let cloud_wait = eval_compiled_hook(EvalCompiledHookRequest {
+        profile: Profile::CloudCompat,
+        gate: Gate::Hook,
+        ast: parsed_wait.cloud_ast.clone(),
+        signals: vec![SignalFact {
+            source: "buyer".to_string(),
+            signal_name: "ship.cmp".to_string(),
+            received_at: "2026-04-27T00:00:00.123456Z".to_string(),
+        }],
+        now: "2026-04-27T00:00:01.000Z".to_string(),
+    })
+    .expect("cloud eval succeeds");
+    assert_eq!(
+        cloud_wait.ready_at.as_deref(),
+        Some("2026-04-27T00:00:05.123456Z")
+    );
+
+    let evm_wait = eval_compiled_hook(EvalCompiledHookRequest {
+        profile: Profile::EvmStrict,
+        gate: Gate::Hook,
+        ast: parsed_wait.cloud_ast,
+        signals: vec![SignalFact {
+            source: "buyer".to_string(),
+            signal_name: "ship.cmp".to_string(),
+            received_at: "2026-04-27T00:00:00.123456Z".to_string(),
+        }],
+        now: "2026-04-27T00:00:01.000Z".to_string(),
+    })
+    .expect("evm eval succeeds");
+    assert_eq!(
+        evm_wait.ready_at.as_deref(),
+        Some("2026-04-27T00:00:05.000Z")
+    );
+
+    let parsed_veto = parse_hook(ParseHookRequest {
+        profile: Profile::CloudCompat,
+        gate: Gate::Filter,
+        hook_name: "ADMIT".to_string(),
+        hook: "buyer::~(cancel.cmp + 10s)".to_string(),
+    })
+    .expect("filter hook compiles");
+    let cloud_veto = eval_compiled_hook(EvalCompiledHookRequest {
+        profile: Profile::CloudCompat,
+        gate: Gate::Filter,
+        ast: parsed_veto.cloud_ast,
+        signals: vec![SignalFact {
+            source: "buyer".to_string(),
+            signal_name: "cancel.cmp".to_string(),
+            received_at: "2026-04-27T00:00:00.000500Z".to_string(),
+        }],
+        now: "2026-04-27T00:00:05.000Z".to_string(),
+    })
+    .expect("cloud veto eval succeeds");
+    assert_eq!(
+        cloud_veto.expires_at.as_deref(),
+        Some("2026-04-27T00:00:10.000500Z")
+    );
+}

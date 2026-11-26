@@ -163,14 +163,19 @@ pub fn eval_compiled_hook(req: EvalCompiledHookRequest) -> Result<EvalCompiledHo
         semantic_version: SEMANTIC_VERSION,
         profile: req.profile,
         state: result.state,
-        ready_at: result
-            .ready_at
-            .map(|ts| ts.to_rfc3339_opts(SecondsFormat::Millis, true)),
-        expires_at: result
-            .expires_at
-            .map(|ts| ts.to_rfc3339_opts(SecondsFormat::Millis, true)),
+        ready_at: result.ready_at.map(format_eval_timestamp),
+        expires_at: result.expires_at.map(format_eval_timestamp),
         reason: result.reason,
     })
+}
+
+fn format_eval_timestamp(ts: DateTime<Utc>) -> String {
+    let fmt = if ts.timestamp_subsec_nanos() % 1_000_000 == 0 {
+        SecondsFormat::Millis
+    } else {
+        SecondsFormat::AutoSi
+    };
+    ts.to_rfc3339_opts(fmt, true)
 }
 
 fn signal_map(signals: Vec<SignalFact>, profile: Profile) -> Result<BTreeMap<String, SignalEntry>> {
