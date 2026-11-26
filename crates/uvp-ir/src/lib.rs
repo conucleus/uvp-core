@@ -59,11 +59,43 @@ pub fn hash_canonical(domain: &str, payload: &Value) -> Result<String> {
     ))
 }
 
-/// Definition identity is content-derived over the track-neutral logic only.
-/// Display/metadata fields (`metadata.name`, `metadata.annotations`,
-/// `metadata.labels`) and track/deployment selectors (`spec.platform`,
-/// `spec.nucleation`) are deliberately excluded so the same Zhixu logic yields
-/// the exact same `definitionUid` on the cloud and chain tracks.
+fn is_empty_collection(value: &Value) -> bool {
+    match value {
+        Value::Array(items) => items.is_empty(),
+        Value::Object(map) => map.is_empty(),
+        _ => false,
+    }
+}
+
+fn normalize_stage_defaults(stage: &mut Map<String, Value>) {
+    for key in [
+        "selectedStages",
+        "fileWriteTargets",
+        "receiveSignals",
+        "fileResources",
+        "sendSignals",
+    ] {
+        if stage.get(key).is_some_and(is_empty_collection) {
+            stage.remove(key);
+        }
+    }
+    if let Some(send_signals) = stage
+        .get_mut("sendSignals")
+        .and_then(|value| value.as_array_mut())
+    {
+        for signal in send_signals {
+            if let Some(signal_obj) = signal.as_object_mut() {
+                if signal_obj.get("trigger") == Some(&Value::Bool(false)) {
+                    signal_obj.remove("trigger");
+                }
+                if signal_obj.get("validWhen").is_some_and(is_empty_collection) {
+                    signal_obj.remove("validWhen");
+                }
+            }
+        }
+    }
+}
+
 fn strip_definition_identity_fields(mut definition: Value) -> Value {
     if let Some(root) = definition.as_object_mut() {
         if let Some(metadata) = root
@@ -77,6 +109,16 @@ fn strip_definition_identity_fields(mut definition: Value) -> Value {
         if let Some(spec) = root.get_mut("spec").and_then(|spec| spec.as_object_mut()) {
             spec.remove("platform");
             spec.remove("nucleation");
+            if let Some(stages) = spec
+                .get_mut("stages")
+                .and_then(|stages| stages.as_array_mut())
+            {
+                for stage in stages {
+                    if let Some(stage_obj) = stage.as_object_mut() {
+                        normalize_stage_defaults(stage_obj);
+                    }
+                }
+            }
         }
     }
     definition
@@ -213,6 +255,87 @@ mod tests {
         )
         .unwrap();
         assert_eq!(uid, derive_definition_uid(&reordered).unwrap());
+    }
+
+    #[test]
+    fn definition_uid_normalizes_empty_stage_defaults_to_match_omitempty() {
+        let omitted = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Zhixu",
+            "metadata": {"name": "omitempty_parity"},
+            "spec": {
+                "platform": {"type": "cloud"},
+                "nucleation": {"id": "n1"},
+                "stages": [{
+                    "name": "main",
+                    "source": "buyer",
+                    "sendSignals": [
+                        {"name": "str"},
+                        {"name": "cmp"}
+                    ]
+                }]
+            }
+        });
+        let explicit_defaults = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Zhixu",
+            "metadata": {"name": "omitempty_parity"},
+            "spec": {
+                "platform": {"type": "blockchain"},
+                "nucleation": {"id": "n2"},
+                "stages": [{
+                    "name": "main",
+                    "source": "buyer",
+                    "selectedStages": [],
+                    "fileWriteTargets": [],
+                    "receiveSignals": {},
+                    "fileResources": [],
+                    "sendSignals": [
+                        {"name": "str", "trigger": false, "validWhen": []},
+                        {"name": "cmp", "trigger": false}
+                    ]
+                }]
+            }
+        });
+        let explicit_empty_file_resources_obj = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Zhixu",
+            "metadata": {"name": "omitempty_parity"},
+            "spec": {
+                "stages": [{
+                    "name": "main",
+                    "source": "buyer",
+                    "fileResources": {},
+                    "sendSignals": [
+                        {"name": "str"},
+                        {"name": "cmp"}
+                    ]
+                }]
+            }
+        });
+        let uid = derive_definition_uid(&omitted).unwrap();
+        assert_eq!(uid, derive_definition_uid(&explicit_defaults).unwrap());
+        assert_eq!(
+            uid,
+            derive_definition_uid(&explicit_empty_file_resources_obj).unwrap()
+        );
+
+        let with_trigger_true = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Zhixu",
+            "metadata": {"name": "omitempty_parity"},
+            "spec": {
+                "stages": [{
+                    "name": "main",
+                    "source": "buyer",
+                    "sendSignals": [
+                        {"name": "str", "trigger": true},
+                        {"name": "cmp"}
+                    ]
+                }]
+            }
+        });
+        assert_ne!(uid, derive_definition_uid(&with_trigger_true).unwrap());
     }
 
     #[test]

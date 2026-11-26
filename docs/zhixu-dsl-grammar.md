@@ -9,7 +9,7 @@
 
 本册按 `uvp-core` 当前代码边界整理，以以下 crate 为准：
 
-- `uvp-core/crates/uvp-model/src/lib.rs`（定义模型与 strict 形状；Dock 已从协议内核移除）
+- `uvp-core/crates/uvp-model/src/lib.rs`（Zhixu 与外围 Dock 规格模型与 strict 形状；协议内核无 `supplierType: dock` / 内核态 `dock_link`）
 - `uvp-core/crates/uvp-compiler/src/validate/`（定义级校验权威门，随 Rust compile 裁决；onchain 产物线的阶段物化门在同模块；sendSignals/validWhen 的适格门在同 crate 的 `artifact/mod.rs`）
 - `uvp-core/crates/uvp-hook-dsl`（§5 表达式语法/语义/求值的唯一解析器与求值器）
 - `uvp-core/crates/uvp-ir`（§2.1 定义 uid 派生单源）
@@ -20,7 +20,7 @@
 
 ## 0. 版本、范围与阅读路径
 
-- 覆盖对象：`kind: Zhixu`（Dock 已从协议内核移除，跨秩序协作由外围控制器承载，见 §7）。云轨另有运行时注册对象 `kind: Supplier`（形态与机制见 `uvp-cloud.md`）；链上轨道没有 `Supplier` 顶层对象——供应商档案、KYC/KYB、handler、能力标签与审核材料都是 Store 链下数据，链上只有 `UVPIdentityRegistry` 的 supplier 命名空间记录的 SID（UUID 编码的 `bytes32`）、其唯一 supplier account 与 `pending/active/suspended/revoked` 状态（见 `uvp-chain.md` 与 `docs/engineering/supplier-identity-model.md`）。
+- 覆盖对象：`kind: Zhixu`（核心秩序定义），以及作为双轨共享外围控制器规格的 `kind: Dock`（由 `uvp-core analyzeDock` 解析为 `uvp.dock.v1`，协议内核无 `supplierType: dock` / 内核态 `dock_link`，见 §7）。云轨另有运行时注册对象 `kind: Supplier`（形态与机制见 `uvp-cloud.md`）；链上轨道没有 `Supplier` 顶层对象——供应商档案、KYC/KYB、handler、能力标签与审核材料都是 Store 链下数据，链上只有 `UVPIdentityRegistry` 的 supplier 命名空间记录的 SID（UUID 编码的 `bytes32`）、其唯一 supplier account 与 `pending/active/suspended/revoked` 状态（见 `uvp-chain.md` 与 `docs/engineering/supplier-identity-model.md`）。
 - 编译器注册类型为：`apiVersion: uvp/v0` + `kind: Zhixu`（大小写敏感）。
 - 产物版本：本册对应同一语义批的中性分析与产物面为 `uvp.zhixuAnalysis.v1`（定义级分析）、`uvp.cloudAst.v1`（云侧 hook AST）、`uvp.cloudArtifact.v1`（云侧编译产物）、`uvp.hookPlan.v1`（链侧 hook plan）与 `uvp.onchainHookPlan.v1`（链上注册产物）；同一语义只存在当前版本。
 - 编译器请求面：默认 target 为 `analyze`（共享校验 + 完整 hook IR：stages/hooks 的 `rawExpression`、`normalizedExpression`、AST 与 `dependencies`，出生信号集，EvmStrict `signalCapabilities` 与 admissions 表达式/AST）；另有 `cloud`/`cloud_db`（云轨产物）。链侧 `hook_plan` lowering 归链轨 TS 编译器，本仓不再产出 legacy 产物。
@@ -51,7 +51,7 @@
 - **阶段（stage）**：秩序内一台完备的状态机，`{stage}` 单段寻址、秩序内全局唯一。
 - **因果链归属（`source`）**：同一份秩序内可以并存多条相互独立的**因果链**（Causal Chain），`stage.source` 用来标明该阶段属于哪一条因果链。例如在交易市场中，买方「借钱筹资 → 清点需求」是一条锚定买方的独立因果链（`buyer`），卖方「清洗商品 → 装箱」是另一条独立因果链（`seller`），它们天生各自独立演化，并不天然绑定同一笔交易；直到价格簿撮合成功后，才通过 Dock 或新秩序把两条因果链关联起来，生发出包含支付、运输等阶段的 `deal` 因果链。因此 `source` 不是物理发信地址，而是**因果来源归属**——在表达式中写 `buyer::...`，表示明确等待 `buyer` 这条因果链上的事实。
 - **信号事实（signal fact）**：已经发生、不可改写的事件。事实在提交时确定其锚定订单：携带订单号的信号落在该订单；空订单号的出生信号在出生时由运行期生成订单号（按显式幂等键去重），并成为该订单的首条事实（§6）。
-- **执行者（executor）**：**角色，不是实体**——它只是“某个订单的某个 stage 当前由哪个 supplier 负责”的关系：`executor(orderId, stageId) = assignedSupplier(orderId, stageId)`。executor 没有自己的 ID、地址、表或余额；定义面写静态 `supplierID` 的阶段由该 supplier 承接，dynamic 阶段的 supplier 在订单运行期按单指派（stage→SID）。需要地址时按 assigned SID 的 supplier account 解析；各轨主体形态见实现层文档（链轨：SID 是 UUID 编码的 `bytes32`，supplierId→account 永久绑定，formal 使用要求 SID active——见 `uvp-chain.md`）。或另一条秩序的 dock 执行者（§7）。
+- **执行者（executor）**：**角色，不是实体**——它只是“某个订单的某个 stage 当前由哪个 supplier 负责”的关系：`executor(orderId, stageId) = assignedSupplier(orderId, stageId)`。executor 没有自己的 ID、地址、表或余额；定义面写静态 `supplierID` 的阶段由该 supplier 承接，dynamic 阶段的 supplier 在订单运行期按单指派（stage→SID）。需要地址时按 assigned SID 的 supplier account 解析；各轨主体形态见实现层文档（链轨：SID 是 UUID 编码的 `bytes32`，supplierId→account 永久绑定，formal 使用要求 SID active——见 `uvp-chain.md`）。
 - **订单（order）**：定义的一次执行轨迹；订单号由运行期生成（随机/nonce），调用方不可自报，出生去重依赖显式幂等键（§6.3/§6.4）。
 
 跨 zhixu 协作由三个正交问题构成，每个问题有专属机制——**这张表是全册的地图**：
@@ -59,8 +59,8 @@
 | 问题 | 机制 | 权威章 |
 |---|---|---|
 | 事实怎么流到我的订单上 | **同单 hook**：`receiveSignals` 表达式只在本订单上下文内求值，可引用本秩序内任意阶段已声明的信号（头 source 只是本域因果身份类）；跨秩序没有直连，B 侧以静态 Dock 声明 A 事实到 B 信号的发射条件（§7） | §5、§6、§7 |
-| 新订单从哪里来 | 订单创建在 DSL 声明面只有出生信号一条通道：`sendSignals[].trigger: true` 的信号以空订单号提交时出生新单（§6.1–§6.4）；Dock 协作在既有订单上以 binding 承载发射（§7）。链轨运行期同样只有 `submitSignal(orderId=0)` 这一条出生入口。订单号由运行期生成（链轨为合约 nonce 派生的 `orderId`，云轨为随机 UUID），调用方不可自报；出生去重依赖必填的显式幂等键（`fact_key` / `idempotencyKey`） | §6、§7 |
-| 阶段的执行者是谁 | 定义静态 `supplierID`（plain），或声明 `supplierType: dock` 由运行期在挂接 stage 一次性选定 dock supplier 并终身钉住；订单级 stage→SID 指派/交接不承载 dock 绑定；出生阶段只允许静态 plain 执行者（§4/§7.3，各轨 patch 面见实现层文档） | §4、§7.3 |
+| 新订单从哪里来 | 订单创建在 DSL 声明面只有出生信号一条通道：`sendSignals[].trigger: true` 的信号以空订单号提交时出生新单（§6.1–§6.4）；跨秩序 Dock 协作由外围控制器在既有订单上以普通执行者身份提交信号，不创建订单（§7）。链轨运行期同样只有 `submitSignal(orderId=0)` 这一条出生入口。订单号由运行期生成（链轨为合约 nonce 派生的 `orderId`，云轨为随机 UUID），调用方不可自报；出生去重依赖必填的显式幂等键（`fact_key` / `idempotencyKey`） | §6、§7 |
+| 阶段的执行者是谁 | 定义静态 `supplierID`（`individual`/`organization`），或省略 `executor` 块作为 dynamic 阶段由运行期 selector 按单指派；协议内核无 `supplierType: dock`，出生阶段只允许静态执行者（§4/§7，各轨 patch 面见实现层文档） | §4、§7 |
 
 两条边界一句话（全册唯一表述，各处只留指针）：
 
@@ -73,7 +73,7 @@
 
 ### 2.1 内容派生身份（uid）
 
-定义身份是内容派生 uid `zx-<32hex>`——preimage 为定义文档 canonical JSON 剔除**展示字段与非逻辑选择器**（`metadata.name`、`metadata.annotations`、`metadata.labels`、`spec.platform`、`spec.nucleation`）后的形态，`keccak256("uvp:definition-uid:v2:" + canonical)` 取摘要前 32 hex。`spec.stages`、`spec.stages[].sendSignals`/`receiveSignals`/`executor`/`fileWriteTargets` 等定义逻辑的内容照常参与派生；`spec.platform` 的 `type`/`provider`/`network`/`version`/`params`、`spec.nucleation` 的 `id`/`params` 与 `metadata.labels` 一律不进入 preimage。因此同一份 Zhixu 逻辑在云轨与链轨之间移植（例如 `platform.type: cloud` ↔ `blockchain`、换 `network`、换 `nucleation.id`、换 labels）得到**完全相同**的 `definitionUid`，Dock 里的 `from.zhixu`/`to.zhixu` 引用无需随之更新；链轨 `planHash` 仍把 `platform` 纳入产物承诺（§3.2），跨轨/跨网移植会生成新的链轨 plan 身份，但定义 uid 不变。同一内容跨环境、跨轨得到同一 uid：重复发布是幂等 no-op，内容一变即新身份——不存在「重发布一个定义」的概念。唯一限定（YAML 裸标量）：「同一内容」以装载器解析后的结果为准——裸标量（`010`、`Y`/`yes`/`on`、`0b101`、`1_000` 一类）在 Rust / TS / Go 三轨装载器下解析结果真分歧（`uvp-core` `fixtures/yaml/yaml-scalar-parity.v1.json` 语料逐格钉住），同一 YAML 文件跨轨可派生出不同 uid；值位书写一律用带引号字符串是作者纪律（对照行见 `uvp-chain.md` 附录 B）。DSL 壳不携带任何身份——`metadata.uid` 一旦出现即按未知字段响亮拒绝（uvp-core `deny_unknown_fields` 口径），uid 恒由发布方按内容派生后写入，作者不手写。权威实现是 Rust `uvp_ir::derive_definition_uid`（domain 常量 `uvp:definition-uid:v2`）；链轨 TS 编译器同公式、共享金向量互钉（见 `uvp-chain.md`）。日志与错误消息按 `name(uid前8hex)` 渲染。云轨运行时零哈希，机器面寻址键即该 uid；跨秩序引用一律按 uid 精确指向（§7.2）。
+定义身份是内容派生 uid `zx-<32hex>`——preimage 为定义文档 canonical JSON 剔除**展示字段与非逻辑选择器**（`metadata.name`、`metadata.annotations`、`metadata.labels`、`spec.platform`、`spec.nucleation`）后的形态，`keccak256("uvp:definition-uid:v2:" + canonical)` 取摘要前 32 hex。`spec.stages`、`spec.stages[].sendSignals`/`receiveSignals`/`executor`/`fileWriteTargets` 等定义逻辑的内容照常参与派生；`spec.platform` 的 `type`/`provider`/`network`/`version`/`params`、`spec.nucleation` 的 `id`/`params` 与 `metadata.labels` 一律不进入 preimage。因此同一份 Zhixu 逻辑在云轨与链轨之间移植（例如 `platform.type: cloud` ↔ `blockchain`、换 `network`、换 `nucleation.id`、换 labels）得到**完全相同**的 `definitionUid`，Dock 里的 `from.zhixu`/`to.zhixu` 引用无需随之更新；链轨 `planHash` 仍把 `platform` 纳入产物承诺（§3.2），跨轨/跨网移植会生成新的链轨 plan 身份，但定义 uid 不变。同一内容跨环境、跨轨得到同一 uid：重复发布是幂等 no-op，内容一变即新身份——不存在「重发布一个定义」的概念。唯一限定（YAML 裸标量）：「同一内容」以装载器解析后的结果为准——裸标量（`010`、`Y`/`yes`/`on`、`0b101`、`1_000` 一类）在 Rust / TS / Go 三轨装载器下解析结果真分歧（`uvp-core` `fixtures/yaml/yaml-scalar-parity.v1.json` 语料逐格钉住），同一 YAML 文件跨轨可派生出不同 uid；值位书写一律用带引号字符串是作者纪律（对照行见 `uvp-chain.md` 附录 B）。DSL 壳不携带任何身份——`metadata.uid` 一旦出现即按未知字段响亮拒绝（uvp-core `deny_unknown_fields` 口径），uid 恒由发布方按内容派生后写入，作者不手写。权威实现是 Rust `uvp_ir::derive_definition_uid`（domain 常量 `uvp:definition-uid:v2`）；链轨 TS 编译器同公式、共享金向量互钉（见 `uvp-chain.md`）。日志与错误消息按 `name(uid前8hex)` 渲染。云轨运行时零哈希，机器面寻址键即该 uid；跨秩序引用一律按 uid 精确指向（§7）。
 
 ### 2.2 事实不可改写与 first-win
 
@@ -81,7 +81,7 @@
 
 ### 2.3 出生信号集不可变
 
-阶段是否承担出生由 `sendSignals` 条目的 `trigger: true` 在编译期定死：出生条目标记随 plan 承诺进入链上产物与云侧投影，终生不可变；出生阶段必须静态绑定 plain 执行者（individual/organization 且 supplierID 非空），dock 执行者与运行时 patch 都不承载出生权。订单创建后事实不可改写，终态一经落定不被后续事实改写——运行侧终态与资金不变量的轨道形态见实现层文档。
+阶段是否承担出生由 `sendSignals` 条目的 `trigger: true` 在编译期定死：出生条目标记随 plan 承诺进入链上产物与云侧投影，终生不可变；出生阶段必须静态绑定执行者（`individual`/`organization` 且 `supplierID` 非空），dynamic 阶段与运行时 patch 都不承载出生权。订单创建后事实不可改写，终态一经落定不被后续事实改写——运行侧终态与资金不变量的轨道形态见实现层文档。
 
 # Ⅱ 语言
 
@@ -108,7 +108,7 @@ spec:
 | `metadata` | `object` | 是 | 对象元数据。 |
 | `spec` | `object` | 是 | 秩序规格定义。 |
 
-Dock 是独立文档，不在 `Zhixu.spec` 内：`apiVersion: uvp/v0` + `kind: Dock` + `spec.from`/`spec.to`/`spec.signalMap`（§7.2）。
+Dock 是独立的外围控制器规格文档，不在 `Zhixu.spec` 内：`apiVersion: uvp/v0` + `kind: Dock` + `spec.from`/`spec.to`/`spec.signalMap`（§7）。
 
 ### 3.1 metadata 与身份分治
 
@@ -141,7 +141,7 @@ Dock 是独立文档，不在 `Zhixu.spec` 内：`apiVersion: uvp/v0` + `kind: D
 | `spec.stages[].name` | `string` | 是 | 秩序内全局不可重复。 |
 | `spec.stages[].fileWriteTargets` | `[]string` | 否 | 跨阶段文件写 **stage 级 allowlist**（"我能写谁"，与 `selectedStages` 同构）：每项引用本定义内另一个阶段名，表示本阶段获准写该目标阶段的文件映射；本阶段自身隐式可写，不得自引用。项须真实存在、不得重复；运行期以 writer 阶段在本订单的**当前 assigned supplier** 作为写权主体（换执行者即换写权），直接复用阶段 supplier 授权。字段参与定义身份派生（§2.1）；文件写入的四种运行期模式见 §4.1。 |
 
-**Dock 文档**（独立于 Zhixu）：`kind: Dock` 的 `spec.from`/`spec.to`/`spec.signalMap` 声明静态 A→B 发射条件，完整语义见 §7.2。
+**Dock 文档**（独立于 Zhixu 的外围控制器规格）：`kind: Dock` 的 `spec.from`/`spec.to`/`spec.signalMap` 声明静态 A→B 发射条件，由 `uvp-core analyzeDock` 解析，见 §7。
 
 ---
 
@@ -170,8 +170,8 @@ Dock 是独立文档，不在 `Zhixu.spec` 内：`apiVersion: uvp/v0` + `kind: D
 **执行者拓扑约束**（uvp-core 裁决）：
 
 - 阶段完全不给出 `executor` 块时是 **dynamic 阶段**：必须可被其他阶段通过 `selectedStages` 覆盖到，否则编译拒绝（"没有分配 executor，也没有被 selectedStages 引用"）。覆盖解决的是"无 executor 块"的可达性与选择权归属，不豁免静态执行者的 supplierID 存在性；链轨把它作为 dynamic 阶段接受，并在订单运行期由 selector 按单指派 supplierId（详见 `uvp-chain.md` §2）。
-- 出生集非空的阶段由静态 plain 执行者承接（`supplierType` 为 `individual`/`organization`、`supplierID` 非空）；出生权只落在这类执行者上。`supplierType: dock` 的阶段以 `receiveSignals` 声明绑定面，其执行者身份在运行期选定（§7.3）。
-- ⚠ **阶段物化门（onchain 接受域，core 裁决、`analyze` 内执行）**：uvp-core 在 `analyze` 的链轨接受域执行该闸——链上阶段只能由本阶段 order-trigger（出生槽位）hook 或 EMIT_READY hook 物化，每个阶段都必须具备至少一个物化路径：既无出生信号又无 `receiveSignals` 的阶段编译为零 hook、永不可物化且无恢复路径，整体拒绝；**不给出 `executor` 块的阶段是 dynamic 阶段，由自身 receive hook 的 EMIT_READY 物化**（TS lowering 产物带 dynamic executor 位 32，plan 不为它写 default supplier/route/binding），不再按“无 executor 即纯 watcher 死锁”拒绝，但执行者拓扑仍要求它被其他阶段的 `selectedStages` 从静态执行者可达，且运行期在首个信号前必须由 selector 指派 supplierId；`supplierType: dock` 阶段以静态 dock 执行者通过共享校验（其 hooks 为 EMIT_READY 并带 dock executor 位），**链轨编译器额外要求每个 dock 阶段必须被至少一个静态执行者阶段的 `selectedStages` 覆盖**（否则链上永久不可选），cloud 产物面免检。闸的完整叙述（EMIT_READY 编译形态、dynamic 阶段的 supplier 指派与 `StageSupplierNotAssigned`、`submitSignal` 恒 revert `UnknownHook` 等链上后果）见 `uvp-chain.md`。
+- 出生集非空的阶段由静态执行者承接（`supplierType` 为 `individual`/`organization`、`supplierID` 非空）；出生权只落在这类执行者上（协议内核无 `supplierType: dock`，见 §7）。
+- ⚠ **阶段物化门（onchain 接受域，core 裁决、`analyze` 内执行）**：uvp-core 在 `analyze` 的链轨接受域执行该闸——链上阶段只能由本阶段 order-trigger（出生槽位）hook 或 EMIT_READY hook 物化，每个阶段都必须具备至少一个物化路径：既无出生信号又无 `receiveSignals` 的阶段编译为零 hook、永不可物化且无恢复路径，整体拒绝；**不给出 `executor` 块的阶段是 dynamic 阶段，由自身 receive hook 的 EMIT_READY 物化**（TS lowering 产物带 dynamic executor 位 32，plan 不为它写 default supplier/route/binding），不再按“无 executor 即纯 watcher 死锁”拒绝，但执行者拓扑仍要求它被其他阶段的 `selectedStages` 从静态执行者可达，且运行期在首个信号前必须由 selector 指派 supplierId；cloud 产物面免检。闸的完整叙述（EMIT_READY 编译形态、dynamic 阶段的 supplier 指派与 `StageSupplierNotAssigned`、`submitSignal` 恒 revert `UnknownHook` 等链上后果）见 `uvp-chain.md`。
 - ⚠ 表达"谁有权指定别的阶段执行者"只看 `selectedStages`；阶段执行者类型只看 `executor.supplierType`。链轨的 selector 必须是 selector 阶段当单的 assigned supplier account（无 orderCreator 旁路），被指派 SID 必须 active（`isActiveSupplier`）。
 - ⚠ 对会创建新订单的阶段，出生声明面只有出生信号一条建单通道：`sendSignals[].trigger: true`（空订单号提交时出生，§6）；dock 不创建订单（§7），`str`/`cmp` 等信号名没有内建建单语义，订单号不可自报（§1）。
 
@@ -198,7 +198,7 @@ onchain 实现层的附加接受域见 `uvp-chain.md`（uvp-eth 根）：
 | atomic signal+file | signal 与 `{key, payload}` 同笔 | 信号与文件写入原子生效（全成或全不成）；signal 仍按 §6 管线判定与推进。 |
 | `fileWriteTargets` 跨阶段写 | writer 阶段提交 `{key, payload}` | writer 阶段 `fileWriteTargets` 含该目标阶段时获准写目标文件映射；授权复用 writer 阶段的 assigned supplier。 |
 
-三层职责落点：uvp-core 只做上述声明/引用校验（Layer 1）；轨道运行期提供四模式与 supplier 授权（Layer 2）；应用仓解释 opaque payload 的业务含义（Layer 3，例如内部餐券/凭据）。文件正文的版本、完整性与冲突策略归应用层/轨道存储；共享层不定义文件操作状态机、rolling/双重哈希或专用文件证明。Dock binding 的载荷摘要见 §7.4，与本节的文件写入无关。
+三层职责落点：uvp-core 只做上述声明/引用校验（Layer 1）；轨道运行期提供四模式与 supplier 授权（Layer 2）；应用仓解释 opaque payload 的业务含义（Layer 3，例如内部餐券/凭据）。文件正文的版本、完整性与冲突策略归应用层/轨道存储；共享层不定义文件操作状态机、rolling/双重哈希或专用文件证明。
 
 ## 5. 表达式
 
@@ -316,7 +316,7 @@ buyer::b.cmp & ~((a.cmp +5s) +10s)      # 否决位操作数内禁止嵌套延�
 
 **拒绝面**：对事实流静默（拒绝即零事实行、零投递行，绝不落 marker 事实）、对发送方响亮（类型化拒绝，可定位是哪发被哪个闸拒）。拒绝后补齐依赖事实再重新提交即可（该发未落库，重新提交不是重复；重新提交会再过一次筛）。
 
-**作用域**：外部提交在写入前按 pre-state 求值；内部 Dock 输出将目标信号的 `validWhen` 视为 B 侧发射窗口的组成部分（`Wait` 时正常等待不报错、`Impossible` 时干净终止、`Ready` 时发射）。出生信号也可以声明 `validWhen`：空订单号提交时按**空订单上下文**求值——该上下文没有既成 facts/files，否定条件为真、存在与延时成熟条件为假；仅含存在依赖的适格形态因此不会在出生时 Ready，能由否定条件判真的形态可以。空订单上下文的出生适格由各轨消费者在出生写入前执行（链轨 revert `SignalAdmissionRejected`，云轨为类型化非重试拒绝），本册只钉语言层求值语义。编译期拒绝：表达式引用本信号自身即自证无效；引用的每个 `stage.signal` 受引用存在性约束——目标信号须在目标 stage 的 `sendSignals` 中声明。适格族拒绝文案逐项带下标 `validWhen[i]` 定位（同族格式）。
+**作用域**：外部提交在写入前按 pre-state 求值；外围 Dock 控制器（§7）向目标秩序提交信号时同样以常规执行者身份经过 B 侧的 `validWhen` 适格校验。出生信号也可以声明 `validWhen`：空订单号提交时按**空订单上下文**求值——该上下文没有既成 facts/files，否定条件为真、存在与延时成熟条件为假；仅含存在依赖的适格形态因此不会在出生时 Ready，能由否定条件判真的形态可以。空订单上下文的出生适格由各轨消费者在出生写入前执行（链轨 revert `SignalAdmissionRejected`，云轨为类型化非重试拒绝），本册只钉语言层求值语义。编译期拒绝：表达式引用本信号自身即自证无效；引用的每个 `stage.signal` 受引用存在性约束——目标信号须在目标 stage 的 `sendSignals` 中声明。适格族拒绝文案逐项带下标 `validWhen[i]` 定位（同族格式）。
 
 **链上双闸（见 `uvp-chain.md`）**：适格声明编为与钩子同款的 CompactHook 指令计划，以旗标位 8（`HOOK_FLAG_ADMISSION`）随 hooksHash 进 plan 承诺——适格声明不留未签名面。注册门 `_registerPlanAdmission`（`_validateInstructions` 的过滤档兄弟）在 `commitPlan` 时校验指令计划：与 `uvp-core` 过滤档同口径校验 NOT 操作数词表（裸 SIGNAL 或延时产出）、**延时操作数全分支正向锚点**与嵌套延时禁令（两轨在编译期即同拒 `(~A)+5s`、`(~A|B)+5s`，链上 `commitPlan` 同步作为手工 plan 防线）。提交卡点 `_requireSignalAdmission`（`_submitSignal` 内、幂等吸收之后）按 `block.timestamp` 求值——无锚延时恒非 Ready（§5.4 anchored 语义，求值侧防御纵深）。无适格声明的 plan 由订单级 `admissionsDeclared` 位短路——零额外冷读。
 
@@ -363,7 +363,7 @@ sendSignals:
 
 - **出生信号集**：阶段在 `sendSignals` 条目上用 `trigger: true` 标记出生信号（可空、可省略）；标记条目的 `name` 必须在本阶段 `sendSignals` 中声明（裸名或 `{stage}.{signal}` 两段式自指），同一阶段内不得重复（§4）。出生集编译期固定、随 plan 承诺进入链上产物与云侧投影。
 - **多条出生信号**：一个阶段可有多个出生信号；一个 plan 可有多个出生阶段；出生阶段不必是首个阶段。每条出生信号各自是一条出生入口。
-- **执行者**：出生阶段由静态 plain 执行者（individual/organization + supplierID）承接；出生权不随 dock 绑定或运行时 patch 漂移。
+- **执行者**：出生阶段由静态执行者（`individual`/`organization` + `supplierID`）承接；出生权不随运行时 patch 漂移。
 - **空订单上下文**：没有订单就没有 facts/files；否定条件为真，存在与延时成熟条件为假（§5.6）。出生阶段不需要 `receiveSignals` 才能出生；出生 hook 由出生信号合成（§6.7）。
 - 同单 hook 与出生提交使用同一套表达式与适格规则；订单内事实的连接与跨秩序注入只有两条通道：同单 hook 消费订单内事实，静态 Dock 发射条件映射（§7）；出生提交是订单存在之前的入口（§6.1）。
 
@@ -371,7 +371,7 @@ sendSignals:
 
 信号名 `str` / `cmp` / `err` / `cxl` 是**调用方约定**，引擎对它们没有内建语义；`str` 不是特殊出生信号，建单判定只认出生信号标记与订单号形态：
 
-- 语言层承诺的订单创建声明通道只有一条：出生信号（`sendSignals[].trigger: true`）以空订单号提交（§6.1 第 5 步）；dock 不创建订单（§7.4）。订单号由运行期生成、调用方不可自报，并由必填的显式幂等键去重（§6.4）。
+- 语言层承诺的订单创建声明通道只有一条：出生信号（`sendSignals[].trigger: true`）以空订单号提交（§6.1 第 5 步）；dock 不创建订单（§7）。订单号由运行期生成、调用方不可自报，并由必填的显式幂等键去重（§6.4）。
 - 各轨建单判定的接受口径与出生提交通道是实现层语义：云轨引擎只认空 `orderId` + 出生信号（非出生信号的空订单号确定性拒绝）；链轨合约同样只认 `submitSignal(orderId=0)` + 出生信号这一条入口（非出生信号的空订单号确定性拒绝，见 `uvp-chain.md`），dock 不建单。两轨口径对照见 `uvp-chain.md` 附录 B。
 - 约定俗成的生命周期词汇：`str` 是执行器生命周期中的第一条有效 signal（"我接了这个阶段实例"）；不要把订单创建语义放在普通业务 signal 上；`cmp`/`err`/`cxl` 都应建立在已存在的订单上；当前协议不要求单独的 `ack` 创建语义。同名异物提示一处：本节的 `cxl` 是调用方约定的信号名；§5.4 求值输出词表中没有 `cxl`——「裁决不可能成立」对应的求值状态是 `impossible`，与这里的信号名仅字面相近、无语义关联。
 
@@ -385,7 +385,7 @@ sendSignals:
 
 ### 6.5 保证清单
 
-因果单一（同一出生事实与幂等键至多对应一个订单号）、无需知情者的存在性（出生提交：任意授权提交者以同一出生事实均可幂等建单）、可重放（事实记录可重放，各轨事实载体见 §6.1/实现层文档）、判定权归属（业务配对/计数归执行器私有判断，引擎只代行恒等出生）、跨域显式（静态 Dock 声明 + binding 唯一通道）——五条全部存活。
+因果单一（同一出生事实与幂等键至多对应一个订单号）、无需知情者的存在性（出生提交：任意授权提交者以同一出生事实均可幂等建单）、可重放（事实记录可重放，各轨事实载体见 §6.1/实现层文档）、判定权归属（业务配对/计数归执行器私有判断，引擎只代行恒等出生）、跨域显式（外围 `kind: Dock` 规格与控制器唯一通道，§7）——五条全部存活。
 
 ### 6.6 出生提交通道（链上）
 
@@ -393,17 +393,17 @@ sendSignals:
 
 ### 6.7 出生条目的链上编译规则
 
-出生信号编译为 order-trigger hook（`orderTriggerKind=trigger`）：每条出生信号一条 hook，依赖键为该出生事实的 `source::stage.signal`；出生路径在空订单上下文求值 `validWhen`（§5.6/§6.1），不通过 revert `SignalAdmissionRejected`。多条出生 hook 合法；提交权由出生阶段当前生效的 assigned supplier account 承载，合约按 `(planId, sourceId, signalId)` 解析 trigger hook；artifact/manifest 以 `triggers[].hookId` 枚举出生入口供读面选择。dock 阶段的 hooks 带 dock executor 标记，发射由 §7 的 binding 驱动。钩子位标志全集与依赖键 ≤1024 闸见链轨实现层文档 `uvp-chain.md`（uvp-eth 根）；语言层的出生与适格语义见 §6.1/§5.6。
+出生信号编译为 order-trigger hook（`orderTriggerKind=trigger`）：每条出生信号一条 hook，依赖键为该出生事实的 `source::stage.signal`；出生路径在空订单上下文求值 `validWhen`（§5.6/§6.1），不通过 revert `SignalAdmissionRejected`。多条出生 hook 合法；提交权由出生阶段当前生效的 assigned supplier account 承载，合约按 `(planId, sourceId, signalId)` 解析 trigger hook；artifact/manifest 以 `triggers[].hookId` 枚举出生入口供读面选择。钩子位标志全集与依赖键 ≤1024 闸见链轨实现层文档 `uvp-chain.md`（uvp-eth 根）；语言层的出生与适格语义见 §6.1/§5.6。
 
 ---
 
 ## 7. 跨秩序协作（外围控制器）
 
-Dock（`kind: Dock` 文档与 `supplierType: dock`）已从协议内核移除。协议内核只承载单秩序内的同单 hook、出生通道与常规执行者授权；跨秩序事实桥接由**外围控制器**承担：
+协议内核不包含 `supplierType: dock` 或内核态 `dock_link`（目标 Zhixu 零感知 Dock，协议内核只承载单秩序内的同单 hook、出生通道与常规执行者授权）。跨秩序事实桥接以 `kind: Dock` 作为**双轨共享的外围控制器规格**落地：
 
-- 外围控制器以普通执行者（或被指派的 dynamic 阶段 supplier）身份观测源秩序（A）的已落定订单事实；
-- 当满足外围业务条件时，控制器向目标秩序（B）提交常规签名信号，照常经过目标轨道的请求级鉴权门、first-win 幂等吸收与 `validWhen` 发射适格校验；
-- 协议内核不再内建 `kind: Dock`、`supplierType: dock`、链上 Dock 注册表或内部 Dock 旁路。
+- **统一规格解析**：独立文档 `apiVersion: uvp/v0` + `kind: Dock`（`spec.from`/`spec.to`/`spec.signalMap`）由 `uvp-core analyzeDock` 校验并编译为 `uvp.dock.v1` 产物，跨秩序引用一律按 `definitionUid`（§2.1）精确指向，且不接受目标秩序的出生阶段作为 `to.stage`；
+- **双轨外围执行**：链轨由 `UVPDockController`、云轨由 `cmd/dockcontroller` 消费同一 `uvp.dock.v1` 规格，以普通执行者（或被指派的 dynamic 阶段 supplier）身份观测源秩序（A）的已落定订单事实；
+- **常规门禁与无旁路**：满足发射条件时，控制器向目标秩序（B）的既有订单提交常规签名信号（不创建新订单），照常经过目标轨道的请求级鉴权门、first-win 幂等吸收与 `validWhen` 发射适格校验；协议内核不提供 `supplierType: dock`、内核态 `dock_link` 或内部 Dock 旁路。
 
 ---
 
@@ -442,7 +442,7 @@ spec:
         supplierID: 6f1a3c2d-8e4b-4a57-9c3d-1b2e4f6078a9
 ```
 
-该形态 cloud 与链上 target 均可编译（onchain 阶段物化门的最小过门增量＝一条 `receiveSignals` 通道＋静态执行者，§4）。但「可编译」不等于「可运行」：链上订单创建走出生通道——出生信号以空订单号提交（§6.1/§6.6）；dock 不建单。本模板未声明出生信号、也未声明 dock 执行者阶段，因此只能由已存在的订单驱动。可运行的全链最小形态见 §8.2 与白皮书 §4.2（出生信号在订单创建时物化，EMIT_READY 沿依赖链铺开）。
+该形态 cloud 与链上 target 均可编译（onchain 阶段物化门的最小过门增量＝一条 `receiveSignals` 通道＋静态执行者，§4）。但「可编译」不等于「可运行」：链上订单创建走出生通道——出生信号以空订单号提交（§6.1/§6.6）；dock 不建单。本模板未声明出生信号，因此只能由已存在的订单驱动。可运行的全链最小形态见 §8.2 与白皮书 §4.2（出生信号在订单创建时物化，EMIT_READY 沿依赖链铺开）。
 
 ### 8.2 全字段注释示例
 
@@ -585,7 +585,7 @@ spec:
 
 判定权归调用方：执行者按业务事务把外部事件写成 canonical signal，hook 只做订单内事实的条件判定，引擎不解读事实正文。
 
-**跨秩序协作**：同秩序内用同单 hook；跨秩序协作由外围控制器承担（§7），不新增 `parents` 或协议内 Dock 原语。
+**跨秩序协作**：同秩序内用同单 hook；跨秩序协作由外围 `kind: Dock` 规格与外围控制器承担（§7），不新增 `parents` 或协议内核态 Dock 原语。
 
 ---
 
@@ -618,4 +618,4 @@ spec:
 
 ## 附录 B 两轨接受对照矩阵
 
-本附录（两轨对同一语法点接受/拒绝的对照矩阵——含 `Supplier` 对象、出生信号链上编译、阶段物化门、hook 位标志全集、依赖键闸、出生单号公式、嵌套延时双闸、静态 Dock 注册与 binding/窗口，以及手工 plan 作者自负纪律）已整体迁至链轨实现层文档 `uvp-chain.md`（uvp-eth 根）附录 B：本正本只承载语言层，两轨接受域差异一律以该处为唯一出处。
+本附录（两轨对同一语法点接受/拒绝的对照矩阵——含 `Supplier` 对象、出生信号链上编译、阶段物化门、hook 位标志全集、依赖键闸、出生单号公式、嵌套延时双闸、外围 Dock 控制器规格，以及手工 plan 作者自负纪律）已整体迁至链轨实现层文档 `uvp-chain.md`（uvp-eth 根）附录 B：本正本只承载语言层，两轨接受域差异一律以该处为唯一出处。

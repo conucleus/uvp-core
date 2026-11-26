@@ -89,15 +89,15 @@ pub fn next_deadline_epoch(
     times: &SignalTimes,
     now: i64,
 ) -> Result<Option<i64>> {
-    Ok(delay_deadlines(delay_sites, times, now)?.0)
+    Ok(delay_deadlines(delay_sites, times, now)?.0.first().copied())
 }
 
 fn delay_deadlines(
     delay_sites: &[DelaySite],
     times: &SignalTimes,
     now: i64,
-) -> Result<(Option<i64>, bool)> {
-    let mut best: Option<i64> = None;
+) -> Result<(Vec<i64>, bool)> {
+    let mut future = Vec::new();
     let mut matured_at_now = false;
     let now_dt = epoch_to_dt(now);
     for site in delay_sites {
@@ -116,12 +116,14 @@ fn delay_deadlines(
         };
         let candidate = dt_to_epoch(ready_at) + site.duration_seconds;
         if candidate > now {
-            best = Some(best.map_or(candidate, |current: i64| current.min(candidate)));
+            future.push(candidate);
         } else if candidate == now {
             matured_at_now = true;
         }
     }
-    Ok((best, matured_at_now))
+    future.sort_unstable();
+    future.dedup();
+    Ok((future, matured_at_now))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,8 +154,8 @@ pub fn enabled_actions(
             None => out.push(Action::Land { fact }),
         }
     }
-    let (next_due, matured_at_now) = delay_deadlines(delay_sites, times, state.now)?;
-    if let Some(to_epoch) = next_due {
+    let (deadlines, matured_at_now) = delay_deadlines(delay_sites, times, state.now)?;
+    if let Some(&to_epoch) = deadlines.first() {
         let at_boundary = matured_at_now
             || state
                 .fact_epochs
@@ -166,15 +168,34 @@ pub fn enabled_actions(
             .enumerate()
             .any(|(i, epoch)| universe[i] && relevant[i] && epoch.is_none());
         if at_boundary && has_unlanded_relevant {
-            if to_epoch > state.now + 1 {
-                out.push(Action::Advance {
-                    to_epoch: state.now + 1,
-                });
+            let mut cuts = vec![state.now, to_epoch];
+            for &deadline in &deadlines {
+                for site in delay_sites {
+                    let critical = deadline.saturating_sub(site.duration_seconds);
+                    if critical > state.now && critical < to_epoch {
+                        cuts.push(critical);
+                    }
+                }
             }
-            if to_epoch - 1 > state.now + 1 {
-                out.push(Action::Advance {
-                    to_epoch: to_epoch - 1,
-                });
+            cuts.sort_unstable();
+            cuts.dedup();
+            let mut intermediates = Vec::new();
+            for pair in cuts.windows(2) {
+                let (lo, hi) = (pair[0], pair[1]);
+                if lo > state.now {
+                    intermediates.push(lo);
+                }
+                if hi > lo + 1 {
+                    intermediates.push(lo + 1);
+                }
+                if hi - 1 > lo + 1 {
+                    intermediates.push(hi - 1);
+                }
+            }
+            intermediates.sort_unstable();
+            intermediates.dedup();
+            for epoch in intermediates {
+                out.push(Action::Advance { to_epoch: epoch });
             }
         }
         out.push(Action::Advance { to_epoch });

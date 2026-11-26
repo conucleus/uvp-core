@@ -1075,3 +1075,77 @@ fn deadlock_free_catches_trapped_state_with_no_path_to_target() {
     assert!(!report.passed, "trapped freeze state must fail deadlock_free");
     assert_eq!(report.checks[0].status, Status::Fail);
 }
+
+#[test]
+fn overlapping_delay_windows_reach_interior_epoch() {
+    let definition = json!({
+        "apiVersion": "uvp/v0",
+        "kind": "Zhixu",
+        "metadata": {"name": "mc_overlapping_delay_windows"},
+        "spec": {
+            "platform": {"type": "cloud"},
+            "nucleation": {"id": "core_org"},
+            "stages": [{
+                "name": "s",
+                "source": "s",
+                "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
+                "sendSignals": [
+                    {"name": "a"},
+                    {"name": "b"},
+                    {"name": "mid", "validWhen": ["s::(s.b + 4s) & ~(s.a + 10s)"]},
+                    {"name": "win", "validWhen": ["s::s.mid & (s.a + 10s) & ~(s.b + 8s)"]}
+                ],
+                "receiveSignals": {"H": "s::s.a"}
+            }]
+        }
+    });
+    let bad_state_report = run(
+        definition.clone(),
+        vec![check("reach-win", CheckKind::BadState, "s::s.win")],
+    );
+    assert_eq!(
+        bad_state_report.checks[0].status,
+        Status::Fail,
+        "s.win must be reachable when s.b lands in (t_a+2, t_a+6)"
+    );
+
+    let bare_report = run(definition, Vec::new());
+    assert!(
+        bare_report.passed,
+        "bare run dead-intent check must pass for reachable s.win: {:?}",
+        bare_report.checks
+    );
+    let win_check = bare_report
+        .checks
+        .iter()
+        .find(|outcome| outcome.id == "dead-intent:s::s.win")
+        .expect("dead-intent check for s.win");
+    assert_eq!(win_check.status, Status::Pass);
+}
+
+#[test]
+fn send_only_cloud_definition_builds_and_checks() {
+    let definition = json!({
+        "apiVersion": "uvp/v0",
+        "kind": "Zhixu",
+        "metadata": {"name": "mc_send_only_cloud"},
+        "spec": {
+            "platform": {"type": "cloud"},
+            "nucleation": {"id": "core_org"},
+            "stages": [{
+                "name": "s",
+                "source": "s",
+                "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
+                "sendSignals": [
+                    {"name": "a"},
+                    {"name": "b", "validWhen": ["s::s.a"]}
+                ]
+            }]
+        }
+    });
+    let vocab = Vocabulary::build(&definition, &[]).expect("send-only cloud definition must build");
+    assert!(vocab.declared.contains("s::s.a"));
+    assert!(vocab.declared.contains("s::s.b"));
+    let report = run(definition, Vec::new());
+    assert!(report.passed, "send-only cloud bare run must pass: {:?}", report.checks);
+}

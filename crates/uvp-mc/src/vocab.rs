@@ -155,25 +155,16 @@ impl Vocabulary {
         let definition: ZhixuDefinition = serde_json::from_value(definition_value.clone())
             .map_err(|err| McError::Message(format!("invalid Zhixu definition: {err}")))?;
         let cloud = uvp_compiler::compile_cloud_artifact(definition_value)?;
-        let analysis = uvp_compiler::compile_zhixu_analysis(definition_value)?;
 
         let mut declared: BTreeSet<String> = BTreeSet::new();
-        for capability in analysis
-            .get("signalCapabilities")
-            .and_then(|value| value.as_array())
-            .into_iter()
-            .flatten()
-        {
-            let source = capability
-                .get("targetSource")
-                .and_then(|value| value.as_str())
-                .unwrap_or_default();
-            let signal = capability
-                .get("targetSignalName")
-                .and_then(|value| value.as_str())
-                .unwrap_or_default();
-            if !source.is_empty() && !signal.is_empty() {
-                declared.insert(format!("{source}::{signal}"));
+        for stage in &definition.spec.stages {
+            for signal in &stage.send_signals {
+                let target_signal_name = if signal.name.contains('.') {
+                    signal.name.clone()
+                } else {
+                    format!("{}.{}", stage.name, signal.name)
+                };
+                declared.insert(format!("{}::{}", stage.source, target_signal_name));
             }
         }
 

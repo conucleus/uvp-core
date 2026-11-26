@@ -99,7 +99,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
                     break;
                 }
                 if let Some(new_due_at) = step.ready_at {
-                    if new_due_at < due_at {
+                    if new_due_at != due_at {
                         due_at = new_due_at;
                         decision_at = due_at
                             .checked_add_signed(chrono::Duration::milliseconds(
@@ -403,6 +403,23 @@ mod tests {
                 ("c.veto", "2026-04-27T00:00:00.0005Z".to_string()),
             ],
             "2026-04-27T00:00:05.000Z",
+        )
+        .expect("replay must succeed");
+        assert_eq!(outcome.status, STATUS_READY);
+    }
+
+    #[test]
+    fn wait_shifting_to_later_deadline_clears_stale_grace_window() {
+        let outcome = walk(
+            "src::((a.start + 10s) & ~a.cancel) | (b.fast & ~b.veto) | (c.slow + 60s)",
+            &[
+                ("a.start", "2026-04-27T00:00:00.000Z".to_string()),
+                ("c.slow", "2026-04-27T00:00:00.000Z".to_string()),
+                ("a.cancel", "2026-04-27T00:00:05.000Z".to_string()),
+                ("b.fast", "2026-04-27T00:00:10.0002Z".to_string()),
+                ("b.veto", "2026-04-27T00:00:10.0005Z".to_string()),
+            ],
+            "2026-04-27T00:00:20.000Z",
         )
         .expect("replay must succeed");
         assert_eq!(outcome.status, STATUS_READY);

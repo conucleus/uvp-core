@@ -468,3 +468,32 @@ fn lint_gate_filter_accepts_admission_forms() {
     let envelope = lint_hook_json(hook_request);
     assert!(envelope.contains("\"ok\":false"), "{envelope}");
 }
+
+#[test]
+fn yaml_ambiguous_scalars_catch_sequence_first_fields_and_flow_collections() {
+    let yaml = "\
+stages:
+  - name: yes
+  - name: 010
+  - name: \"yes\"
+  - name: '010'
+  - name: main # yes 010
+  # - name: on
+  - {name: yes, trigger: on}
+  - {name: \"yes\", code: '010'}
+  sendSignals: [{name: 010}, {name: \"no\"}]
+";
+    let diagnostics = lint_yaml_ambiguous_scalars(yaml);
+    let messages: Vec<&str> = diagnostics.iter().map(|d| d.message.as_str()).collect();
+    assert_eq!(
+        diagnostics.len(),
+        5,
+        "expected exactly 5 UVP-L030 findings (seq yes, seq 010, flow yes, flow on, nested flow 010), got: {messages:?}"
+    );
+    assert!(diagnostics.iter().all(|d| d.code == "UVP-L030"));
+    assert!(messages.iter().any(|m| m.contains("`yes`") && m.contains("line 2")));
+    assert!(messages.iter().any(|m| m.contains("`010`") && m.contains("line 3")));
+    assert!(messages.iter().any(|m| m.contains("`yes`") && m.contains("line 8")));
+    assert!(messages.iter().any(|m| m.contains("`on`") && m.contains("line 8")));
+    assert!(messages.iter().any(|m| m.contains("`010`") && m.contains("line 10")));
+}

@@ -889,38 +889,201 @@ fn lint_excessive_operand_count(group: &SpannedExpr, hook_name: &str) -> LintDia
 pub fn lint_yaml_ambiguous_scalars(raw: &str) -> Vec<LintDiagnostic> {
     let mut out = Vec::new();
     for (line_number, line) in raw.lines().enumerate() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with('#') {
+        let stripped = strip_yaml_comment(line).trim();
+        if stripped.is_empty() {
             continue;
         }
-        let Some((key, value)) = split_yaml_entry(trimmed) else {
-            continue;
-        };
-        if key_is_merge_key(key) {
-            out.push(yaml_scalar_diagnostic("merge key", "<<", line_number + 1));
-            continue;
-        }
-        let Some(token) = first_bare_token(value) else {
-            continue;
-        };
-        if let Some(kind) = ambiguous_scalar_kind(token) {
-            out.push(yaml_scalar_diagnostic(kind, token, line_number + 1));
-        }
+        scan_yaml_fragment(stripped, line_number + 1, &mut out);
     }
     out
 }
 
+fn strip_yaml_comment(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    for (index, &byte) in bytes.iter().enumerate() {
+        if in_double {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_double = false;
+            }
+            continue;
+        }
+        if in_single {
+            if byte == b'\'' {
+                in_single = false;
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_double = true,
+            b'\'' => in_single = true,
+            b'#' if index == 0 || bytes[index - 1].is_ascii_whitespace() => {
+                return &line[..index];
+            }
+            _ => {}
+        }
+    }
+    line
+}
+
+fn strip_sequence_prefixes(mut fragment: &str) -> &str {
+    loop {
+        fragment = fragment.trim_start();
+        if let Some(rest) = fragment
+            .strip_prefix("- ")
+            .or_else(|| fragment.strip_prefix("-\t"))
+        {
+            fragment = rest;
+        } else {
+            return fragment;
+        }
+    }
+}
+
+fn scan_yaml_fragment(fragment: &str, line_number: usize, out: &mut Vec<LintDiagnostic>) {
+    let fragment = strip_sequence_prefixes(fragment).trim();
+    if fragment.is_empty() {
+        return;
+    }
+    if let Some(inner) = strip_flow_delimiters(fragment) {
+        for item in split_flow_items(inner) {
+            scan_yaml_fragment(item, line_number, out);
+        }
+        return;
+    }
+    if let Some((key, value)) = split_yaml_entry(fragment) {
+        if key_is_merge_key(key) {
+            out.push(yaml_scalar_diagnostic("merge key", "<<", line_number));
+            return;
+        }
+        scan_yaml_value(value, line_number, out);
+        return;
+    }
+    if let Some(token) = first_bare_token(fragment) {
+        if let Some(kind) = ambiguous_scalar_kind(token) {
+            out.push(yaml_scalar_diagnostic(kind, token, line_number));
+        }
+    }
+}
+
+fn scan_yaml_value(value: &str, line_number: usize, out: &mut Vec<LintDiagnostic>) {
+    let value = value.trim();
+    if value.is_empty() || value.starts_with('\'') || value.starts_with('"') {
+        return;
+    }
+    if let Some(inner) = strip_flow_delimiters(value) {
+        for item in split_flow_items(inner) {
+            scan_yaml_fragment(item, line_number, out);
+        }
+        return;
+    }
+    if let Some(token) = first_bare_token(value) {
+        if let Some(kind) = ambiguous_scalar_kind(token) {
+            out.push(yaml_scalar_diagnostic(kind, token, line_number));
+        }
+    }
+}
+
+fn strip_flow_delimiters(fragment: &str) -> Option<&str> {
+    if fragment.starts_with('{') && fragment.ends_with('}') && fragment.len() >= 2 {
+        Some(&fragment[1..fragment.len() - 1])
+    } else if fragment.starts_with('[') && fragment.ends_with(']') && fragment.len() >= 2 {
+        Some(&fragment[1..fragment.len() - 1])
+    } else {
+        None
+    }
+}
+
+fn split_flow_items(inner: &str) -> Vec<&str> {
+    let mut items = Vec::new();
+    let bytes = inner.as_bytes();
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (index, &byte) in bytes.iter().enumerate() {
+        if in_double {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_double = false;
+            }
+            continue;
+        }
+        if in_single {
+            if byte == b'\'' {
+                in_single = false;
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_double = true,
+            b'\'' => in_single = true,
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            b',' if depth == 0 => {
+                items.push(inner[start..index].trim());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    items.push(inner[start..].trim());
+    items
+}
+
 fn split_yaml_entry(line: &str) -> Option<(&str, &str)> {
-    if line.starts_with('-') || line.starts_with('{') || line.starts_with('[') {
-        return None;
+    let bytes = line.as_bytes();
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    let mut depth = 0usize;
+    for (index, &byte) in bytes.iter().enumerate() {
+        if in_double {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_double = false;
+            }
+            continue;
+        }
+        if in_single {
+            if byte == b'\'' {
+                in_single = false;
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_double = true,
+            b'\'' => in_single = true,
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            b':' if depth == 0 => {
+                if bytes.get(index + 1) == Some(&b':') {
+                    continue;
+                }
+                let key = line[..index].trim();
+                let value = line[index + 1..].trim();
+                if key.is_empty() {
+                    return None;
+                }
+                return Some((key, value));
+            }
+            _ => {}
+        }
     }
-    let colon = line.find(':')?;
-    let key = line[..colon].trim();
-    let value = line[colon + 1..].trim();
-    if key.is_empty() {
-        return None;
-    }
-    Some((key, value))
+    None
 }
 
 fn key_is_merge_key(key: &str) -> bool {
