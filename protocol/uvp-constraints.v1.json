@@ -556,31 +556,33 @@
       "ruling": "出生阶段由 sendSignals[].trigger=true 派生；该阶段必须静态绑定 individual/organization 执行者且不得 dock/运行时 patch：出生权不能随 dock 或 patch 漂移。"
     },
     {
-      "id": "file-resource-type-required",
+      "id": "file-resource-key-shape",
       "area": "zhixu",
-      "target": "spec.stages[].fileResources.<key>.fileType 与 executor.selectableResource.<key>.fileType",
+      "target": "spec.stages[].fileResources 与 executor.selectableResource 的键名（值为不透明合法 JSON）",
       "constraint": {
         "type": "required",
         "params": {
-          "type": "string",
           "nonEmpty": true,
-          "note": "fileType 是应用分派键：共享语法只要求存在且为非空字符串，值域开放；引擎不解释类型"
+          "noSurroundingWhitespace": true,
+          "note": "fileResources 与 executor.selectableResource 的条目值统一为不透明非空合法 JSON，不要求对象形态或 fileType 字段；键名必须非空且无首尾空白"
         }
       },
       "error": {
-        "rust": "fileType is required and must be a non-empty string",
-        "go": null,
-        "ts": "fileType is required and must be a non-empty string"
+        "rust": "key must not be empty；首尾空白文案 key has surrounding whitespace",
+        "go": "key must not be empty；首尾空白文案 key has surrounding whitespace",
+        "ts": "key must not be empty；首尾空白文案 key has surrounding whitespace"
       },
       "applies": [
         "rust",
+        "go",
         "ts"
       ],
       "sources": {
-        "rust": "crates/uvp-compiler/src/validate/mod.rs file_resource_shape_issue（fileResources 与 executor.selectableResource 两个 FileResource 面共用）",
+        "rust": "crates/uvp-compiler/src/validate/mod.rs file_resource_key_issue（fileResources 与 executor.selectableResource 共用）",
+        "go": "uvp-utils api/core/v0/file_resources.go ValidateFilePayloads（经 uvp pkg/compiler/input/enums.go 与 patch.go 调用）",
         "ts": "packages/compiler/src/onchain/instructions/hooks.ts assertFileResources（on-chain 编译入口）"
       },
-      "ruling": "fileType 必须存在且为非空字符串；值域完全开放，由应用/轨道自行解释。cloud 与 chain target 同口径，编译期不再有闭集。"
+      "ruling": "fileResources 与 executor.selectableResource 统一为不透明非空合法 JSON 映射，不要求对象形态或 fileType；键名必须非空且无首尾空白。cloud 与 chain target 同口径。"
     },
     {
       "id": "stage-entries-max-count",
@@ -679,7 +681,7 @@
         "go": "none（不校验闭集）",
         "ts": "mirrored（onchain-hook-plan compileSupplierRoute 编译入口与 validateOnchainExecutorRoutes 制品边界双面精确匹配（不 trim））"
       },
-      "note": "合约侧守卫与 Go 线镜像待补。supplierType 闭集成员由 uvp-core/fixtures/closed-sets/closed-sets.v1.json 的 supplierTypes 语料钉死（rust uvp-model 与 TS compiler 两侧测试逐元素相等比对，改语料必须同改两侧实现）。fileType 不属于本行，值域开放。"
+      "note": "合约侧守卫与 Go 线镜像待补。supplierType 闭集成员由 uvp-core/fixtures/closed-sets/closed-sets.v1.json 的 supplierTypes 语料钉死（rust uvp-model 与 TS compiler 两侧测试逐元素相等比对，改语料必须同改两侧实现）。fileResources 与 selectableResource 条目均为不透明 JSON，协议与编译器不要求也不解释 fileType。"
     }
   ]
 }

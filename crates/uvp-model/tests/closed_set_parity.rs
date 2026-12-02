@@ -1,7 +1,6 @@
 //! 闭集词表钉死（Rust 线）：supplierTypes 与 uvp-protocol 仓
 //! `packages/compiler/test/closed-set-parity.test.ts` 对同一份
 //! `fixtures/closed-sets/closed-sets.v1.json` 做逐元素相等比对。
-//! fileType 值域开放，不在闭集语料内。
 
 use serde::Deserialize;
 

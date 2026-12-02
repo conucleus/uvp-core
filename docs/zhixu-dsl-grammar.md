@@ -157,7 +157,7 @@ Dock 是独立的外围控制器规格文档，不在 `Zhixu.spec` 内：`apiVer
 | `selectedStages` | `[]string` | 否 | 目标阶段引用列表，格式 `{stage}`，每项必须引用真实存在的阶段——当前阶段的执行者可代这些阶段做执行者选择/绑定（selector 语义）。 |
 | `sendSignals` | `[]object` | 否 | 本阶段发送信号声明，条目取 `{name, validWhen?, trigger?}` 三个键（loader 按闭集接收）。`name` 必填非空——裸局部名或 `stage.signal` 两段式自指全名，编译期归一为裸局部名，归一后不可重复。`trigger: true` 标记出生信号（§6）：出生信号的 `name` 须 ∈ 本阶段 `sendSignals`、同阶段内不重复；出生集编译期固定并进入 plan 承诺面。`validWhen` 可选：`[]string` 发射适格声明——每项是完整的 `{source}::{condition}`、全体项 header source 必须等于所属阶段的 `source`（禁止跨 source 的 `validWhen`），缺省即无条件发射（空数组/空项拒绝）；列表语义见 §5.6。信号名取裸局部名或 `{stage}.{signal}` 两段式。 |
 | `receiveSignals` | `map[string]string` | 否 | key 是通道名称（不可含 `.` 或 `#`、不含任何空白字符，长度 1-36 字节）；value 是同单 Hook DSL（§5）：只在本订单上下文求值，可引用本秩序内任意阶段已声明的信号；跨秩序事实由静态 Dock 的发射条件映射进本订单（§7）。投递的运行期语义见实现层文档（云轨 `uvp-cloud.md` §7）。 |
-| `fileResources` | `map[string]FileResource` | 否 | 文件资源句柄映射（字段形态见附录 A）。每个条目必须是对象且 `fileType` 为必填非空字符串；`fileType` 对 uvp-core **完全 opaque**——值域开放、不解释、不做类型分派。条目其余键是应用自定义 opaque payload，原样保留，core 不读取、不校验、不哈希。运行期四模式见 §4.1。 |
+| `fileResources` | `map[string]JSON` | 否 | 不透明 JSON 资源映射（见 §4.1、附录 A）。键名须非空且无首尾空白，条目值为任意非空合法 JSON（不要求对象形态，也不要求 `fileType` 字段）；uvp-core 原样保留，不读取、不解释、不哈希。运行期四模式见 §4.1。 |
 
 **executor 字段**：
 
@@ -165,7 +165,7 @@ Dock 是独立的外围控制器规格文档，不在 `Zhixu.spec` 内：`apiVer
 |---|---|---|---|
 | `executor.supplierType` | `string` | 是 | 枚举：`individual` / `organization`（`dock` 已从协议内核移除）。 |
 | `executor.supplierID` | `string` | 是（individual/organization） | 只要给出 executor 块即无条件必填，缺省或空白编译期硬拒绝；`selectedStages` 锚定不豁免存在性（缺 supplierID 的执行器即使被锚定也是"看似绑定"，产物里没有投递目标）。语义是 supplier 身份引用：链轨写标准 36 字符小写 UUID（链上注册表签发的 SID），编译期只做 UUID→bytes32 低位解码、不做 hash；云轨仍是业务键字符串（上限 36 字节）。 |
-| `executor.selectableResource` | `map[string]FileResource` | 否 | 阶段对供应商可选资源描述；与 `fileResources` 同一 FileResource 口径（对象 + 非空 opaque `fileType`；其余 payload 原样保留，core 不解释）。 |
+| `executor.selectableResource` | `map[string]JSON` | 否 | 阶段对供应商可选资源描述；与 `fileResources` 同口径（键名非空且无首尾空白，条目值为任意非空合法 JSON，不要求 `fileType`；core 原样保留、不解释）。 |
 
 **执行者拓扑约束**（uvp-core 裁决）：
 
@@ -184,7 +184,7 @@ onchain 实现层的附加接受域见 `uvp-chain.md`（uvp-eth 根）：
 
 `fileResources` 是资源声明，不是文件内容协议；`fileWriteTargets` 是阶段级写授权引用。二者在共享层的职责严格限于：
 
-- `fileResources.<key>`：必须是对象，且 `fileType` 为非空字符串。`fileType` 对 uvp-core 完全 opaque（开放值域、不做枚举或 type-specific 校验）；条目其余键是应用自定义 opaque payload，core 原样透传，不读取、不校验、不哈希。
+- `fileResources.<key>`（与 `executor.selectableResource.<key>` 同口径）：键名必须非空且无首尾空白；值为任意非空合法 JSON（不要求对象形态，也不要求 `fileType` 字段），属应用自定义 opaque payload，core 原样透传，不读取、不解释、不哈希。
 - `fileWriteTargets`：每项引用本定义内的另一个阶段名，必须存在、不可重复、不可自指；本阶段自身隐式可写。它只声明"本阶段的当前 assigned supplier 可以写哪些目标阶段的文件映射"。
 
 写权在运行期直接复用阶段 supplier 授权：writer 阶段在本订单的当前 assigned supplier/role 即写权主体，换执行者即换写权。共享层不生成独立 capability、专用 writer 证明或文件哈希。
@@ -402,7 +402,7 @@ sendSignals:
 协议内核不包含 `supplierType: dock` 或内核态 `dock_link`（目标 Zhixu 零感知 Dock，协议内核只承载单秩序内的同单 hook、出生通道与常规执行者授权）。跨秩序事实桥接以 `kind: Dock` 作为**双轨共享的外围控制器规格**落地：
 
 - **统一规格解析**：独立文档 `apiVersion: uvp/v0` + `kind: Dock`（`spec.from`/`spec.to`/`spec.signalMap`）由 `uvp-core analyzeDock` 校验并编译为 `uvp.dock.v1` 产物，跨秩序引用一律按 `definitionUid`（§2.1）精确指向，且不接受目标秩序的出生阶段作为 `to.stage`；
-- **双轨外围执行**：链轨由 `UVPDockController`、云轨由 `cmd/dockcontroller` 消费同一 `uvp.dock.v1` 规格，以普通执行者（或被指派的 dynamic 阶段 supplier）身份观测源秩序（A）的已落定订单事实；
+- **双轨外围执行**：链轨由 `UVPDockController`、云轨由 `uvp` 内置 Dock 模块消费同一 `uvp.dock.v1` 规格，以普通执行者（或被指派的 dynamic 阶段 supplier）身份观测源秩序（A）的已落定订单事实；
 - **常规门禁与无旁路**：满足发射条件时，控制器向目标秩序（B）的既有订单提交常规签名信号（不创建新订单），照常经过目标轨道的请求级鉴权门、first-win 幂等吸收与 `validWhen` 发射适格校验；协议内核不提供 `supplierType: dock`、内核态 `dock_link` 或内部 Dock 旁路。
 
 ---
@@ -479,15 +479,11 @@ spec:
         supplierType: organization
         supplierID: 2d7c9f10-3a4b-4c6d-8e1f-0a2b4c6d8e10
         selectableResource:
-          capability_profile:
-            fileType: http          # opaque 分派键；payload 由应用解释
-            httpFile:
-              url: "https://example.com/capability.json"
+          capability_profile:       # 不透明 JSON payload，由应用自定义与解释
+            url: "https://example.com/capability.json"
       fileResources:
-        rule_file:
-          fileType: local         # opaque 分派键；core 不解释
-          localFile:              # 应用自定义 payload，原样透传
-            path: "/data/rules/settlement.json"
+        rule_file:                  # 不透明 JSON payload；core 原样透传、不解释
+          path: "/data/rules/settlement.json"
 
     - name: main
       source: buyer
@@ -503,12 +499,10 @@ spec:
       # dynamic 阶段（§4）：不写 executor 块，由 choose_executor 通过
       # selectedStages 覆盖，运行期在首信号前由 selector 指派 supplierId。
       fileResources:
-        cos_receipt:
-          fileType: txcloud       # opaque 分派键；payload 由应用/存储解释
-          txCloudFile:
-            bucket: "evidence-bucket"
-            region: "ap-guangzhou"
-            objectKey: "orders/{{order_id}}/receipt.json"
+        cos_receipt:                # 不透明 JSON payload，由应用/存储解释
+          bucket: "evidence-bucket"
+          region: "ap-guangzhou"
+          objectKey: "orders/{{order_id}}/receipt.json"
 
     - name: deal
       source: trading
@@ -610,9 +604,8 @@ spec:
 | `stage.receiveSignals` | map | 否 | key=通道名（1-36B，无 `.`/`#`/空白）；value=同单 hook | §4/§5/§6 |
 | `executor.supplierType` | string | 是 | individual/organization（`dock` 已从协议内核移除） | §4 |
 | `executor.supplierID` | string | 条件 | plain 执行者必填；链轨为链上签发的标准 36 字符小写 UUID（SID，编译期 UUID→bytes32 低位解码、不 hash），云轨为业务键（≤36B）；不写 `executor` 块 = dynamic 阶段，supplier 运行期按单指派 | §4 |
-| `executor.selectableResource` | map | 否 | 可选资源描述 | §4 |
-| `fileResources.<key>.fileType` | string | 是 | 非空字符串，值域开放（应用自定义）；uvp-core 不解释、不做类型分派，也不校验 type-specific 字段 | §4.1 |
-| `fileResources.<key>.<payload>` | any | 否 | 除 `fileType` 外的所有键都是应用自定义 opaque payload，原样保留；core 不读取、不校验、不哈希 | §4.1 |
+| `executor.selectableResource` | map[string]JSON | 否 | 可选资源映射；键名非空且无首尾空白，条目值为不透明非空合法 JSON（不要求 `fileType`） | §4/§4.1 |
+| `fileResources.<key>` | any JSON | 否 | 键名非空且无首尾空白；值为应用自定义不透明非空合法 JSON（不要求对象形态或 `fileType`），原样保留，core 不读取、不解释、不哈希 | §4/§4.1 |
 
 ---
 

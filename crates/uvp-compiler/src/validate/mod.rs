@@ -94,8 +94,8 @@ pub(crate) fn validate_zhixu_shape(definition: &ZhixuDefinition) -> Vec<String> 
                 let path = format!("spec.stages[{stage_index}].executor.selectableResource");
                 match selectable.as_object() {
                     Some(entries) => {
-                        for (key, resource) in entries {
-                            if let Some(issue) = file_resource_shape_issue(&path, key, resource) {
+                        for key in entries.keys() {
+                            if let Some(issue) = file_resource_key_issue(&path, key) {
                                 issues.push(issue);
                             }
                         }
@@ -104,9 +104,9 @@ pub(crate) fn validate_zhixu_shape(definition: &ZhixuDefinition) -> Vec<String> 
                 }
             }
         }
-        for (key, resource) in &stage.file_resources {
+        for key in stage.file_resources.keys() {
             let path = format!("spec.stages[{stage_index}].fileResources");
-            if let Some(issue) = file_resource_shape_issue(&path, key, resource) {
+            if let Some(issue) = file_resource_key_issue(&path, key) {
                 issues.push(issue);
             }
         }
@@ -194,19 +194,14 @@ fn validate_file_write_targets(stage: &ZhixuStage, stage_names: &BTreeSet<&str>)
     issues
 }
 
-fn file_resource_shape_issue(path: &str, key: &str, resource: &Value) -> Option<String> {
-    let Some(entry) = resource.as_object() else {
-        return Some(format!(
-            "{path}[{key:?}] must be an object with a non-empty string fileType"
-        ));
-    };
-    match entry.get("fileType").and_then(Value::as_str) {
-        Some(file_type) if !file_type.trim().is_empty() => None,
-        _ => Some(format!(
-            "{path}[{key:?}].fileType is required and must be a non-empty string, found {:?}",
-            entry.get("fileType")
-        )),
+fn file_resource_key_issue(path: &str, key: &str) -> Option<String> {
+    if key.trim().is_empty() {
+        return Some(format!("{path} key must not be empty"));
     }
+    if key != key.trim() {
+        return Some(format!("{path}[{key:?}] key has surrounding whitespace"));
+    }
+    None
 }
 
 pub(crate) fn is_name_slug(value: &str) -> bool {

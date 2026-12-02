@@ -66,10 +66,6 @@ pub struct ZhixuStage {
     pub send_signals: Vec<ZhixuSendSignal>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub receive_signals: BTreeMap<String, String>,
-    /// Opaque application-owned file resource declarations. The shared layer
-    /// validates only that each entry is an object with a non-empty string
-    /// `fileType`; every other key is payload and is passed through untouched
-    /// (never interpreted, hashed, or reduced to file-op state).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub file_resources: BTreeMap<String, Value>,
     /// Stage-level file-write target allowlist: references to other stages in this

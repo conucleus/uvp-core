@@ -144,33 +144,41 @@ fn rejects_unknown_spec_and_executor_fields() {
 }
 
 #[test]
-fn file_resource_file_type_is_required_and_non_empty_but_app_defined() {
+fn file_resource_keys_are_validated_and_payloads_are_opaque_json() {
     for target in ["analyze", "cloud"] {
         let compile = |definition: &Value| match target {
             "analyze" => compile_zhixu_analysis(definition),
             _ => compile_cloud_artifact(definition),
         };
-        for (label, resource) in [
-            ("missing", json!({})),
-            ("empty", json!({ "fileType": "" })),
-            ("non-string", json!({ "fileType": 7 })),
+        for (label, key, expected) in [
+            ("empty", "", "key must not be empty"),
+            ("blank", "   ", "key must not be empty"),
+            (
+                "leading-space",
+                " dataset",
+                "key has surrounding whitespace",
+            ),
+            (
+                "trailing-space",
+                "dataset ",
+                "key has surrounding whitespace",
+            ),
         ] {
             for face in ["fileResources", "selectableResource"] {
                 let mut definition = target_payment_definition();
+                let mut map = serde_json::Map::new();
+                map.insert(key.to_string(), json!({ "locator": "x" }));
                 if face == "selectableResource" {
                     definition["spec"]["stages"][0]["executor"]["selectableResource"] =
-                        json!({ "dataset": resource.clone() });
+                        Value::Object(map);
                 } else {
-                    definition["spec"]["stages"][0]["fileResources"] =
-                        json!({ "dataset": resource.clone() });
+                    definition["spec"]["stages"][0]["fileResources"] = Value::Object(map);
                 }
                 let error = compile(&definition)
                     .err()
-                    .unwrap_or_else(|| panic!("{target} {label} {face} fileType must be rejected"));
+                    .unwrap_or_else(|| panic!("{target} {label} {face} key must be rejected"));
                 assert!(
-                    error
-                        .to_string()
-                        .contains("fileType is required and must be a non-empty string"),
+                    error.to_string().contains(expected),
                     "{target} {label} {face}: {error}"
                 );
             }
@@ -178,13 +186,18 @@ fn file_resource_file_type_is_required_and_non_empty_but_app_defined() {
 
         let mut definition = target_payment_definition();
         definition["spec"]["stages"][0]["fileResources"] = json!({
-            "dataset": { "fileType": "app1_blob", "custom": { "locator": "x" } }
+            "dataset": { "custom": { "locator": "x" } },
+            "empty_obj": {},
+            "plain_str": "plain_text",
+            "legacy_empty_type": { "fileType": "" },
+            "numeric_type": { "fileType": 7 }
         });
         definition["spec"]["stages"][0]["executor"]["selectableResource"] = json!({
-            "profile": { "fileType": "app2_ref" }
+            "profile": { "locator": "y" },
+            "flag": true
         });
         compile(&definition).unwrap_or_else(|error| {
-            panic!("{target} must accept app-defined fileType values: {error}")
+            panic!("{target} must accept opaque JSON payloads without fileType: {error}")
         });
     }
 }
@@ -192,7 +205,6 @@ fn file_resource_file_type_is_required_and_non_empty_but_app_defined() {
 #[test]
 fn file_resource_payload_is_opaque_and_forwarded_unchanged() {
     let payload = json!({
-        "fileType": "app_internal_ticket",
         "appPayload": {
             "key": "meal-ticket-42",
             "revision": 7,

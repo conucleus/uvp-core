@@ -165,12 +165,13 @@ fn rust_probes() -> Vec<(String, Probe)> {
     let mut probes: Vec<(String, Probe)> = Vec::new();
 
     probes.push((
-        "file-resource-type-required".into(),
+        "file-resource-key-shape".into(),
         (
             || {
                 let mut d = base_definition();
                 d["spec"]["stages"][0]["fileResources"] = json!({
-                    "rule_file": { "fileType": "app1_blob", "app": { "locator": "/x" } }
+                    "rule_file": { "app": { "locator": "/x" } },
+                    "note": "plain_text"
                 });
                 let chain = probe_compile(d.clone());
                 let cloud = probe_cloud_compile(d);
@@ -180,9 +181,23 @@ fn rust_probes() -> Vec<(String, Probe)> {
                 )
             },
             || {
+                let mut padded = base_definition();
+                padded["spec"]["stages"][0]["fileResources"] = json!({
+                    " rule_file ": { "locator": "/x" }
+                });
+                assert_violate(
+                    probe_compile(padded.clone()),
+                    "key has surrounding whitespace",
+                    "file-resource-key-shape(chain padded)",
+                );
+                assert_violate(
+                    probe_cloud_compile(padded),
+                    "key has surrounding whitespace",
+                    "file-resource-key-shape(cloud padded)",
+                );
                 let mut d = base_definition();
                 d["spec"]["stages"][0]["fileResources"] = json!({
-                    "rule_file": { "fileType": "" }
+                    "   ": { "locator": "/x" }
                 });
                 let chain = probe_compile(d.clone());
                 let cloud = probe_cloud_compile(d);
@@ -191,7 +206,7 @@ fn rust_probes() -> Vec<(String, Probe)> {
                     format!("chain={} cloud={}", chain.1, cloud.1),
                 )
             },
-            "fileType is required and must be a non-empty string",
+            "key must not be empty",
         ),
     ));
     probes.push((

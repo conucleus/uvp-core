@@ -1,6 +1,6 @@
 # 两轨接受与机制对照矩阵
 
-本文件是云轨（`uvp`）与链轨（`uvp-eth`）对同一份 Zhixu 定义在**编译接受域、身份模型与运行机制**上的唯一对照出处，由两轨共享的 `uvp-core` 单源维护。（注：协议内核不包含 `supplierType: dock` 与内核态 `dock_link`；`kind: Dock` 作为双轨共享的外围控制器规格，由 `uvp-core analyzeDock` 解析为 `uvp.dock.v1`，由链轨 `UVPDockController` 与云轨 `cmd/dockcontroller` 执行。）
+本文件是云轨（`uvp`）与链轨（`uvp-eth`）对同一份 Zhixu 定义在**编译接受域、身份模型与运行机制**上的唯一对照出处，由两轨共享的 `uvp-core` 单源维护。（注：协议内核不包含 `supplierType: dock` 与内核态 `dock_link`；`kind: Dock` 作为双轨共享的外围控制器规格，由 `uvp-core analyzeDock` 解析为 `uvp.dock.v1`，由链轨 `UVPDockController` 与云轨 `uvp` 内置 Dock 模块执行。）
 
 > **分类前缀说明**（凡存在两轨差异的行必须标出，无前缀 = 两轨同口径、无取舍差异）：
 > - `〔范围裁决〕`：产品或架构范围上的取舍，非技术不可能，解除条件为协议演进。
@@ -26,7 +26,7 @@
 | `〔实现不对称〕` 出生订单号与幂等键 | 运行期由 `gen_random_uuid()` 随机生成 `order_id`；出生请求**必填** `fact_key`，按 `(zhixu_id, sender_id, fact_key)` 去重归并到既有订单 | 运行期由合约 `_newOrderId`（prevrandao/address/nonce 派生）生成 `orderId`；出生请求**必填** `idempotencyKey`，按 `(submitter, idempotencyKey)` 去重 | 两轨都已改为「运行期生成订单号 + 出生必填显式幂等键」，不再由载荷哈希派生订单号；跨轨差异在于去重作用域与重放响应（见下一行） |
 | `〔范围裁决〕` at-least-once 重试对「出生重放」的响应 | 静默幂等吸收：同一 `(zhixu_id, sender_id, fact_key)` 重试返回原 `order_id`（`duplicate=true`） | 统一 `submitSignal`：出生路径重复命中 `(submitter, idempotencyKey)` 时 revert `DuplicateTriggerKey`（携带 `existingOrderId`）；普通重复事实 first-win 幂等吸收 | 重试方在两轨拿到的响应面不同（云轨返回原单号成功，链轨出生重放 revert 但携带 `existingOrderId`），调用方不能假设错误面同构 |
 | `〔范围裁决〕` 请求级鉴权门与发信权 | HTTP 入口（`/v0/signals` 等）挂**全局/部署级 HMAC 验签**（`httpAuth.sharedSecret` 或 `httpAuth.senders` 密钥表），校验请求的 `sender_id` 与时间戳/nonce，**不按阶段执行者（per-stage executor）鉴权** | 只认 source 阶段的 `assigned supplier account`（active patch → 计划 default → dynamic 未指派为 0），经 `UVPIdentityRegistry.accountOf` 实时解析且 SID 必须 `active`；`submitSignal` 支持 EIP-712 签名代付（EOA ECDSA / 合约 EIP-1271，`msg.sender` 仅作 relayer；空 signature 时 `msg.sender` 必须等于 submitter） | 云轨入口是全局服务级 HMAC 鉴权，链轨入口是阶段级强绑定钱包签名；跨轨叙事与客户端不得假设存在同一张阶段授权表 |
-| 跨秩序协调（Dock 外围控制器） | 协议内核无 `supplierType: dock` / 无内核态 `dock_link`；`kind: Dock` 外围规格由 `uvp-core analyzeDock` 解析，云轨 `cmd/dockcontroller` 以普通执行者身份观测 A 订单并向 B 订单提交签名信号 | 同左：合约内核无 Dock 原语，链轨 `UVPDockController` 消费同一 `uvp.dock.v1` 规格，以普通 assigned supplier account 提交 B 侧信号并照常过 B 侧 `validWhen` 与鉴权门 | 两轨同口径：协议内核保持单一订单语义，`kind: Dock` 统一作为双轨共享的外围控制器规格执行 |
+| 跨秩序协调（Dock 外围控制器） | 协议内核无 `supplierType: dock` / 无内核态 `dock_link`；`kind: Dock` 外围规格由 `uvp-core analyzeDock` 解析，云轨 `uvp` 内置 Dock 模块以普通执行者身份观测 A 订单并向 B 订单提交签名信号 | 同左：合约内核无 Dock 原语，链轨 `UVPDockController` 消费同一 `uvp.dock.v1` 规格，以普通 assigned supplier account 提交 B 侧信号并照常过 B 侧 `validWhen` 与鉴权门 | 两轨同口径：协议内核保持单一订单语义，`kind: Dock` 统一作为双轨共享的外围控制器规格执行 |
 | `〔范围裁决〕` 零 `receiveSignals` 且零出生信号的阶段（仅 `sendSignals`） | 接受（云产物无链上物化面，该阶段无 hook） | 拒绝（阶段物化门：零 hook 永不可物化，由 `uvp-core analyze` 校验） | 云轨接受、链轨拒绝；该形态在链上没有物化与恢复路径 |
 | 出生集非空阶段的成员与执行者校验 | 拒绝非法形状（共享 `uvp-core analyze` 校验） | 拒绝非法形状（同一共享 `uvp-core analyze` 校验） | 两轨同拒（单源共享校验，非轨差异） |
 | 多出生信号 | 接受（多条出生信号合法） | 接受（多条 trigger hook 合法） | 两轨同口径：读面必须显式枚举/选择出生线 |
@@ -34,7 +34,7 @@
 | 同一 signalKey 被多个阶段/hook 观察 | 接受（依赖索引多对多，无阶段 owner） | 接受（依赖索引多对多，各阶段按自身物化位独立物化并宣告 `HookReady`） | 两轨同口径：多观察完全合法 |
 | `〔gas/DoS 边界〕` 依赖键总数 / 单键 hook 扇出 | 无此校验（云产物不设上限） | TS 预检 + 合约双闸（依赖键总数 ≤ 1024、单键 hook 扇出 ≤ 16） | 规模上限是链上防 DoS 成本边界，不改变语言语义 |
 | `spec.stages[].fileWriteTargets`（跨阶段文件写授权） | 接受：stage 级 allowlist（writer 阶段声明可写哪些目标阶段；self 隐式）；writer 阶段当前 assigned supplier 即写权主体，复用阶段 supplier 授权 | 接受：同一 allowlist 语义（writer→target 方向）；写权由 writer 阶段 `assigned supplier account` 承接，不生成独立 capability 叶 | 两轨同义；`fileWriteTargets` 只做定义级引用校验，运行期授权复用阶段 supplier 授权 |
-| `fileResources` 的声明边界 | 只要求条目为对象 + 非空 `fileType`；其余键为应用 opaque payload，原样保存 | 同左；`fileType` 与 payload 均不进入共享校验的语义解释 | 两轨同口径：`fileType` 值域开放，payload 语义归应用仓 |
+| `fileResources` 与 `selectableResource` 的声明边界 | 键名非空且无首尾空白，条目值为不透明非空合法 JSON（不要求对象形态或 `fileType`），原样保存 | 同左；键名非空且无首尾空白，条目值为不透明非空合法 JSON，不要求 `fileType` | 两轨同口径：静态与运行期统一为不透明 JSON payload，语义归应用仓 |
 | 文件写入模式（运行期） | bare signal、bare file、atomic signal+file、`fileWriteTargets` 跨阶段写四模式；file-only 不计业务信号、不跑 admission/hook | 同左四模式；signal 与 file 同笔原子生效，跨阶段写受 `fileWriteTargets` allowlist 约束 | 模式与授权语义同构；存储/事件/API 形态属实现层 |
 | 文件资源存储与完整性 | 运行期按 opaque `{key, payload}` 保存；不在共享层定义文件操作状态机、rolling/双哈希 | 同左；只保存 runtime 自有的 `{key, payload}`，同 key 覆盖，无 handle/版本号 | 跨轨不互认文件哈希；正文版本与完整性归应用/轨道，不得假设可读正文 |
 | 批量信号提交 | HTTP `/v0/signals` **不提供批量提交**，仅支持单条提交 | 同样不提供 Batch：`submitSignal` 每次只接收一个 `SignalSubmission`；EVM 调用方自行串联多次单信号调用时，每一步仍按单信号独立裁决与回滚 | 两轨同口径：每条外部信号都是独立原子事件，不存在整批 revert 的批量入口 |
@@ -49,11 +49,11 @@
 
 ### 2.1 跨秩序协作（外围控制器）
 
-- 协议内核不包含 `supplierType: dock` 或内核态 `dock_link`（目标 Zhixu 零感知 Dock）。`kind: Dock` 作为双轨共享的外围控制器规格，由 `uvp-core analyzeDock` 解析并产出 `uvp.dock.v1`，分别由链轨 `UVPDockController` 与云轨 `cmd/dockcontroller` 执行：控制器以普通执行者身份观测源秩序订单事实，并在目标秩序中按目标阶段的常规执行者鉴权与 `validWhen` 适格门提交签名信号。
+- 协议内核不包含 `supplierType: dock` 或内核态 `dock_link`（目标 Zhixu 零感知 Dock）。`kind: Dock` 作为双轨共享的外围控制器规格，由 `uvp-core analyzeDock` 解析并产出 `uvp.dock.v1`，分别由链轨 `UVPDockController` 与云轨 `uvp` 内置 Dock 模块执行：控制器以普通执行者身份观测源秩序订单事实，并在目标秩序中按目标阶段的常规执行者鉴权与 `validWhen` 适格门提交签名信号。
 
 ### 2.2 文件资源与四模式（运行期）
 
-- **共享层边界**：`uvp-core` 只校验 `fileType` 非空字符串与 `fileWriteTargets` 阶段引用（存在、不自指、唯一）；条目其余键是应用 opaque payload，原样透传，不读取、不校验、不哈希。`fileType` 值域开放，core 不做类型分派。
+- **共享层边界**：`uvp-core` 只校验 `fileResources`/`selectableResource` 键名（非空、无首尾空白）与条目合法 JSON（不要求对象形态或 `fileType`），以及 `fileWriteTargets` 阶段引用（存在、不自指、唯一）；条目值属应用 opaque payload，原样透传，不读取、不解释、不哈希。
 - **四模式**：① bare signal——仅信号；② bare file——仅文件写入，不产生业务 signal、不计信号数、不跑 admission/hook；③ atomic signal+file——同一笔提交内信号与文件写入原子生效；④ `fileWriteTargets` 跨阶段写——writer 阶段的 allowlist 指定目标阶段，writer 阶段当前 assigned supplier 获得对目标阶段文件映射的写权，复用阶段 supplier 授权。
 - **授权**：本阶段自身隐式可写；跨阶段写只按 writer 阶段的 `fileWriteTargets` 判定，写权随该 writer 阶段在本订单的当前 assigned supplier 变化。不生成独立 capability 证明。
 - **存储**：运行期自行保存 opaque `{key, payload}`；文件正文版本、完整性、冲突策略由应用层/轨道存储决定，不在共享 DSL 或 core 中定义文件操作状态机、rolling/双哈希。
