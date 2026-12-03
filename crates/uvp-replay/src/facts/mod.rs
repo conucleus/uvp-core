@@ -78,9 +78,9 @@ impl HookRuntime {
     }
 }
 
-pub(crate) const MAX_DELAY_SECONDS: i64 = 30 * 24 * 60 * 60;
+pub(crate) const MAX_DELAY_SECONDS: i64 = uvp_hook_dsl::MAX_HOOK_DELAY_SECONDS as i64;
 
-pub(crate) const MAX_INSTRUCTION_DEPTH: usize = 120;
+pub(crate) const MAX_INSTRUCTION_DEPTH: usize = uvp_hook_dsl::MAX_INSTRUCTION_DEPTH;
 
 pub(crate) fn validate_plan_registration_gates(plan: &Value) -> Result<()> {
     let hooks = plan

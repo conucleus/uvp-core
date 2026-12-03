@@ -1,8 +1,12 @@
 //! 状态迁移：链上事件吸收（观察裁剪）、信号登记触发的求值与
-//! 指令栈求值器。
+//! 委托给 `uvp-hook-dsl::rpn` 单一源的指令栈求值。
 
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use uvp_hook_dsl::rpn::{
+    evaluate_rpn_ops, RpnDelayEvalError, RpnEvalValue, RpnStackError, RpnStackOp,
+};
+use uvp_hook_dsl::EvalState;
 
 use crate::facts::{find_hook, order_key, HookRuntime, OracleOrderState, OracleState};
 use crate::snapshot::{base_hook_observation, chain_event_to_expected_observation, same_due_at};
@@ -49,15 +53,6 @@ pub(crate) fn absorb_chain_observation(
             "unsupported expected observation {other}"
         ))),
     }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct EvalValue {
-    pub(crate) value: bool,
-    pub(crate) wait: bool,
-    pub(crate) cancel: bool,
-    pub(crate) due_at: Option<i64>,
-    pub(crate) anchor_at: Option<i64>,
 }
 
 pub(crate) fn record_signal_and_evaluate(
@@ -290,13 +285,18 @@ pub(crate) fn evaluate_hook(
         due_at: None,
         ready_emitted: previous.ready_emitted,
     };
-    if result.cancel {
-        next.status = "cxl".to_string();
-    } else if result.wait {
-        next.status = "wait".to_string();
-        next.due_at = result.due_at.map(crate::render_due_at).transpose()?;
-    } else if result.value {
-        next.status = "ready".to_string();
+    match result.state {
+        EvalState::Impossible => {
+            next.status = "cxl".to_string();
+        }
+        EvalState::Wait => {
+            next.status = "wait".to_string();
+            next.due_at = result.ready_at.map(crate::render_due_at).transpose()?;
+        }
+        EvalState::Ready => {
+            next.status = "ready".to_string();
+        }
+        EvalState::NeedsMore => {}
     }
     order
         .hook_statuses
@@ -332,66 +332,37 @@ pub(crate) fn evaluate_instructions(
     order: &OracleOrderState,
     instructions: &[Value],
     now: &str,
-) -> Result<EvalValue> {
-    let mut stack = Vec::new();
+) -> Result<RpnEvalValue<i64>> {
+    let mut ops = Vec::with_capacity(instructions.len());
     for instruction in instructions {
         match value_str(instruction, "op")? {
-            "SIGNAL" => stack.push(signal_value(order, value_str(instruction, "signalKey")?)?),
-            "NOT" => {
-                let Some(value) = stack.pop() else {
-                    return Err(ReplayError::Message(
-                        "malformed instruction plan: NOT requires one operand on the stack"
-                            .to_string(),
-                    ));
+            "SIGNAL" => {
+                let signal_key = value_str(instruction, "signalKey")?;
+                let submitted_at = match order.signals.get(signal_key) {
+                    Some(signal) => Some(seconds_from_iso(value_str(signal, "submittedAt")?)?),
+                    None => None,
                 };
-                stack.push(not_value(value));
+                ops.push(RpnStackOp::Signal { submitted_at });
             }
+            "NOT" => ops.push(RpnStackOp::Not),
             "DELAY" => {
-                let Some(value) = stack.pop() else {
-                    return Err(ReplayError::Message(
-                        "malformed instruction plan: DELAY requires one operand on the stack"
-                            .to_string(),
-                    ));
-                };
-                stack.push(delay_value(
-                    value,
-                    value_i64(instruction, "delaySeconds")?,
-                    now,
-                )?);
+                let delay_seconds = value_i64(instruction, "delaySeconds")?;
+                ops.push(RpnStackOp::Delay { delay_seconds });
             }
             "AND" | "OR" => {
                 let op_name = value_str(instruction, "op")?;
-                let is_and = op_name == "AND";
                 let arity = value_i64(instruction, "arity")?;
                 if arity < 2 {
                     return Err(ReplayError::Message(format!(
-                        "malformed instruction plan: {} arity must be at least 2",
-                        op_name
+                        "malformed instruction plan: {op_name} arity must be at least 2"
                     )));
                 }
                 let arity = arity as usize;
-                if stack.len() < arity {
-                    return Err(ReplayError::Message(format!(
-                        "malformed instruction plan: {} requires {arity} operands but {} remain",
-                        op_name,
-                        stack.len()
-                    )));
+                if op_name == "AND" {
+                    ops.push(RpnStackOp::And { arity });
+                } else {
+                    ops.push(RpnStackOp::Or { arity });
                 }
-                let terms = stack.split_off(stack.len() - arity);
-                let combine = |left, right| {
-                    if is_and {
-                        and_value(left, right)
-                    } else {
-                        or_value(left, right)
-                    }
-                };
-                let combined = terms.into_iter().reduce(combine);
-                stack.push(combined.ok_or_else(|| {
-                    ReplayError::Message(
-                        "malformed instruction plan: boolean instruction produced no value"
-                            .to_string(),
-                    )
-                })?);
             }
             other => {
                 return Err(ReplayError::Message(format!(
@@ -400,217 +371,51 @@ pub(crate) fn evaluate_instructions(
             }
         }
     }
-    if stack.len() != 1 {
-        return Err(ReplayError::Message(format!(
-            "malformed instruction plan: expected exactly one result value, found {}",
-            stack.len()
-        )));
-    }
-    Ok(stack[0])
+    let now_secs = seconds_from_iso(now)?;
+    evaluate_rpn_ops_for_replay(&ops, now_secs)
 }
 
-pub(crate) fn signal_value(order: &OracleOrderState, signal_key: &str) -> Result<EvalValue> {
-    let Some(signal) = order.signals.get(signal_key) else {
-        return Ok(false_value());
-    };
-    let submitted_at = seconds_from_iso(value_str(signal, "submittedAt")?)?;
-    Ok(EvalValue {
-        value: true,
-        wait: false,
-        cancel: false,
-        due_at: None,
-        anchor_at: Some(submitted_at),
-    })
+pub(crate) fn evaluate_rpn_ops_for_replay(
+    ops: &[RpnStackOp<i64>],
+    now_secs: i64,
+) -> Result<RpnEvalValue<i64>> {
+    evaluate_rpn_ops(ops, now_secs).map_err(map_rpn_stack_error)
 }
 
-pub(crate) fn false_value() -> EvalValue {
-    EvalValue {
-        value: false,
-        wait: false,
-        cancel: false,
-        due_at: None,
-        anchor_at: None,
-    }
-}
-
-pub(crate) fn not_value(value: EvalValue) -> EvalValue {
-    if value.wait {
-        return EvalValue {
-            value: true,
-            wait: false,
-            cancel: false,
-            due_at: value.due_at,
-            anchor_at: None,
-        };
-    }
-    if value.value {
-        return EvalValue {
-            value: false,
-            wait: false,
-            cancel: true,
-            due_at: None,
-            anchor_at: None,
-        };
-    }
-    EvalValue {
-        value: true,
-        wait: false,
-        cancel: false,
-        due_at: None,
-        anchor_at: None,
-    }
-}
-
-pub(crate) fn delay_value(value: EvalValue, delay_seconds: i64, now: &str) -> Result<EvalValue> {
-    if delay_seconds <= 0 {
-        return Err(ReplayError::Message(
+fn map_rpn_stack_error(err: RpnStackError<i64>) -> ReplayError {
+    match err {
+        RpnStackError::StackUnderflow {
+            op,
+            required: 1,
+            available: 0,
+        } => ReplayError::Message(format!(
+            "malformed instruction plan: {op} requires one operand on the stack"
+        )),
+        RpnStackError::StackUnderflow {
+            op,
+            required,
+            available,
+        } => ReplayError::Message(format!(
+            "malformed instruction plan: {op} requires {required} operands but {available} remain"
+        )),
+        RpnStackError::InvalidArity { op, .. } => ReplayError::Message(format!(
+            "malformed instruction plan: {op} arity must be at least 2"
+        )),
+        RpnStackError::InvalidFinalStackDepth { depth } => ReplayError::Message(format!(
+            "malformed instruction plan: expected exactly one result value, found {depth}"
+        )),
+        RpnStackError::Delay(RpnDelayEvalError::NonPositiveDelay) => ReplayError::Message(
             "malformed instruction plan: DELAY delaySeconds must be positive".to_string(),
-        ));
-    }
-    if value.cancel || !value.value {
-        return Ok(value);
-    }
-    let Some(anchor_at) = value.anchor_at else {
-        return Err(ReplayError::Message(
-            "malformed instruction plan: DELAY requires a positively anchored operand (no positive anchor)"
+        ),
+        RpnStackError::Delay(RpnDelayEvalError::Unanchored) => ReplayError::Message(
+            "malformed instruction plan: DELAY requires a positively anchored operand (no positive anchor)".to_string(),
+        ),
+        RpnStackError::Delay(RpnDelayEvalError::Overflow { .. }) => ReplayError::Message(
+            "delay computation overflows the replay timestamp range".to_string(),
+        ),
+        RpnStackError::Delay(RpnDelayEvalError::NestedDelay) => ReplayError::Message(
+            "malformed instruction plan: DELAY requires a non-waiting operand (nested delay)"
                 .to_string(),
-        ));
-    };
-    let due_at = anchor_at.checked_add(delay_seconds).ok_or_else(|| {
-        ReplayError::Message("delay computation overflows the replay timestamp range".to_string())
-    })?;
-    if seconds_from_iso(now)? < due_at {
-        return Ok(EvalValue {
-            value: false,
-            wait: true,
-            cancel: false,
-            due_at: Some(due_at),
-            anchor_at: value.anchor_at,
-        });
-    }
-    Ok(EvalValue {
-        value: true,
-        wait: false,
-        cancel: false,
-        due_at: None,
-        anchor_at: Some(due_at),
-    })
-}
-
-fn and_value(left: EvalValue, right: EvalValue) -> EvalValue {
-    if left.cancel || right.cancel {
-        return EvalValue {
-            value: false,
-            wait: false,
-            cancel: true,
-            due_at: None,
-            anchor_at: None,
-        };
-    }
-    if left.value && right.value {
-        return EvalValue {
-            value: true,
-            wait: false,
-            cancel: false,
-            due_at: min_due(left.due_at, right.due_at),
-            anchor_at: max_anchor(left.anchor_at, right.anchor_at),
-        };
-    }
-    if (left.wait && (right.value || right.wait)) || (right.wait && (left.value || left.wait)) {
-        return EvalValue {
-            value: false,
-            wait: true,
-            cancel: false,
-            due_at: max_due(
-                left.wait.then_some(left.due_at).flatten(),
-                right.wait.then_some(right.due_at).flatten(),
-            ),
-            anchor_at: max_anchor(left.anchor_at, right.anchor_at),
-        };
-    }
-    false_value()
-}
-
-pub(crate) fn or_value(left: EvalValue, right: EvalValue) -> EvalValue {
-    if left.value || right.value {
-        let (left_wins, due_at) = if left.value && right.value {
-            let left_wins = match (left.anchor_at, right.anchor_at) {
-                (Some(left_anchor), Some(right_anchor)) => left_anchor <= right_anchor,
-                (Some(_), None) => true,
-                (None, Some(_)) => false,
-                (None, None) => true,
-            };
-            let due_at = match (left.due_at, right.due_at) {
-                (Some(l), Some(r)) => Some(l.max(r)),
-                (None, _) | (_, None) => None,
-            };
-            (left_wins, due_at)
-        } else if left.value {
-            (true, left.due_at)
-        } else {
-            (false, right.due_at)
-        };
-        return EvalValue {
-            value: true,
-            wait: false,
-            cancel: false,
-            due_at,
-            anchor_at: if left_wins {
-                left.anchor_at
-            } else {
-                right.anchor_at
-            },
-        };
-    }
-    if left.wait || right.wait {
-        return EvalValue {
-            value: false,
-            wait: true,
-            cancel: false,
-            due_at: min_due(left.due_at, right.due_at),
-            anchor_at: min_anchor(left.anchor_at, right.anchor_at),
-        };
-    }
-    if left.cancel && right.cancel {
-        return EvalValue {
-            value: false,
-            wait: false,
-            cancel: true,
-            due_at: None,
-            anchor_at: None,
-        };
-    }
-    false_value()
-}
-
-fn max_anchor(left: Option<i64>, right: Option<i64>) -> Option<i64> {
-    match (left, right) {
-        (Some(left), Some(right)) => Some(left.max(right)),
-        (Some(only), None) | (None, Some(only)) => Some(only),
-        (None, None) => None,
-    }
-}
-
-fn min_anchor(left: Option<i64>, right: Option<i64>) -> Option<i64> {
-    match (left, right) {
-        (Some(left), Some(right)) => Some(left.min(right)),
-        (Some(only), None) | (None, Some(only)) => Some(only),
-        (None, None) => None,
-    }
-}
-
-fn max_due(left: Option<i64>, right: Option<i64>) -> Option<i64> {
-    match (left, right) {
-        (Some(left), Some(right)) => Some(left.max(right)),
-        (Some(only), None) | (None, Some(only)) => Some(only),
-        (None, None) => None,
-    }
-}
-
-fn min_due(left: Option<i64>, right: Option<i64>) -> Option<i64> {
-    match (left, right) {
-        (Some(left), Some(right)) => Some(left.min(right)),
-        (Some(only), None) | (None, Some(only)) => Some(only),
-        (None, None) => None,
+        ),
     }
 }

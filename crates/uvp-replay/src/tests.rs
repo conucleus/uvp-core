@@ -3,46 +3,47 @@ use serde_json::json;
 
 #[test]
 fn or_combination_keeps_earliest_anchor() {
-    let left = EvalValue {
-        value: true,
-        wait: false,
-        cancel: false,
-        due_at: None,
-        anchor_at: Some(100),
-    };
-    let right = EvalValue {
-        value: true,
-        wait: false,
-        cancel: false,
-        due_at: None,
-        anchor_at: Some(5),
-    };
-    let combined = or_value(left, right);
+    let order = order_with_signals(&[
+        ("0x50", "1970-01-01T00:01:40.000Z"),
+        ("0x51", "1970-01-01T00:00:05.000Z"),
+    ]);
+    let instructions = vec![
+        json!({"op": "SIGNAL", "signalKey": "0x50"}),
+        json!({"op": "SIGNAL", "signalKey": "0x51"}),
+        json!({"op": "OR", "arity": 2}),
+    ];
+    let combined =
+        evaluate_instructions(&order, &instructions, "1970-01-01T00:02:00.000Z").unwrap();
+    assert_eq!(combined.state, EvalState::Ready);
     assert_eq!(combined.anchor_at, Some(5));
 }
 
 #[test]
 fn or_ready_winner_keeps_own_anchor_without_waiting_branch() {
-    let ready = EvalValue {
-        value: true,
-        wait: false,
-        cancel: false,
-        due_at: None,
-        anchor_at: Some(1000),
-    };
-    let waiting = EvalValue {
-        value: false,
-        wait: true,
-        cancel: false,
-        due_at: Some(110),
-        anchor_at: Some(10),
-    };
-    let combined = or_value(ready, waiting);
-    assert!(combined.value);
-    assert!(!combined.wait);
+    let order = order_with_signals(&[
+        ("0x50", "1970-01-01T00:16:40.000Z"),
+        ("0x51", "1970-01-01T00:00:10.000Z"),
+    ]);
+    let ready_then_wait = vec![
+        json!({"op": "SIGNAL", "signalKey": "0x50"}),
+        json!({"op": "SIGNAL", "signalKey": "0x51"}),
+        json!({"op": "DELAY", "delaySeconds": 100}),
+        json!({"op": "OR", "arity": 2}),
+    ];
+    let combined =
+        evaluate_instructions(&order, &ready_then_wait, "1970-01-01T00:00:50.000Z").unwrap();
+    assert_eq!(combined.state, EvalState::Ready);
     assert_eq!(combined.anchor_at, Some(1000));
-    let combined = or_value(waiting, ready);
-    assert!(combined.value);
+
+    let wait_then_ready = vec![
+        json!({"op": "SIGNAL", "signalKey": "0x51"}),
+        json!({"op": "DELAY", "delaySeconds": 100}),
+        json!({"op": "SIGNAL", "signalKey": "0x50"}),
+        json!({"op": "OR", "arity": 2}),
+    ];
+    let combined =
+        evaluate_instructions(&order, &wait_then_ready, "1970-01-01T00:00:50.000Z").unwrap();
+    assert_eq!(combined.state, EvalState::Ready);
     assert_eq!(combined.anchor_at, Some(1000));
 }
 
@@ -640,14 +641,18 @@ fn rejects_leftover_stack_values() {
 
 #[test]
 fn rejects_overflowing_delay_computation() {
-    let anchored = EvalValue {
-        value: true,
-        wait: false,
-        cancel: false,
-        due_at: None,
-        anchor_at: Some(i64::MAX),
-    };
-    let error = delay_value(anchored, 30 * 24 * 60 * 60, "2026-04-27T00:00:00Z").unwrap_err();
+    let error = evaluate_rpn_ops_for_replay(
+        &[
+            RpnStackOp::Signal {
+                submitted_at: Some(i64::MAX),
+            },
+            RpnStackOp::Delay {
+                delay_seconds: 30 * 24 * 60 * 60,
+            },
+        ],
+        seconds_from_iso("2026-04-27T00:00:00Z").unwrap(),
+    )
+    .unwrap_err();
     assert!(error
         .to_string()
         .contains("overflows the replay timestamp range"));
@@ -660,7 +665,8 @@ fn rejects_invalid_submitted_at() {
         "0x50".to_string(),
         json!({"submittedAt": "not-a-timestamp"}),
     );
-    let error = signal_value(&order, "0x50").unwrap_err();
+    let instructions = vec![json!({"op": "SIGNAL", "signalKey": "0x50"})];
+    let error = evaluate_instructions(&order, &instructions, "2026-04-27T00:00:00Z").unwrap_err();
     assert!(error.to_string().contains("invalid chain oracle timestamp"));
 }
 
@@ -1696,17 +1702,36 @@ fn epoch_zero_submission_is_a_real_anchor_for_delay() {
         "0x50".to_string(),
         json!({"submittedAt": "1970-01-01T00:00:00.000Z"}),
     );
-    let anchored = signal_value(&order, "0x50").expect("signal value");
+    let anchored = evaluate_instructions(
+        &order,
+        &[json!({"op": "SIGNAL", "signalKey": "0x50"})],
+        "1970-01-01T00:00:05.000Z",
+    )
+    .expect("signal value");
     assert_eq!(anchored.anchor_at, Some(0));
-    let delayed = delay_value(anchored, 10, "1970-01-01T00:00:05.000Z")
-        .expect("epoch-0 anchor must be usable by DELAY");
-    assert!(delayed.wait);
-    assert_eq!(delayed.due_at, Some(10));
 
-    let not_ready = not_value(false_value());
-    assert!(not_ready.value);
-    assert_eq!(not_ready.anchor_at, None);
-    let error = delay_value(not_ready, 10, "2026-04-27T00:00:00Z").unwrap_err();
+    let delayed = evaluate_instructions(
+        &order,
+        &[
+            json!({"op": "SIGNAL", "signalKey": "0x50"}),
+            json!({"op": "DELAY", "delaySeconds": 10}),
+        ],
+        "1970-01-01T00:00:05.000Z",
+    )
+    .expect("epoch-0 anchor must be usable by DELAY");
+    assert_eq!(delayed.state, EvalState::Wait);
+    assert_eq!(delayed.ready_at, Some(10));
+
+    let error = evaluate_instructions(
+        &OracleOrderState::default(),
+        &[
+            json!({"op": "SIGNAL", "signalKey": "0x50"}),
+            json!({"op": "NOT"}),
+            json!({"op": "DELAY", "delaySeconds": 10}),
+        ],
+        "2026-04-27T00:00:00Z",
+    )
+    .unwrap_err();
     assert!(
         error
             .to_string()
@@ -1746,14 +1771,14 @@ fn or_ready_with_unbounded_sibling_clears_expiry() {
         "2026-04-27T00:00:30.000Z",
     )
     .expect("or picks the earliest-maturity ready branch");
-    assert!(result.value && !result.wait && !result.cancel);
+    assert_eq!(result.state, EvalState::Ready);
     assert_eq!(
         result.anchor_at,
         Some(seconds_from_iso("2026-04-27T00:00:10.000Z").unwrap()),
         "and branch matures first"
     );
     assert_eq!(
-        result.due_at, None,
+        result.expires_at, None,
         "unbounded ready sibling keeps disjunction unbounded"
     );
 }
@@ -1881,15 +1906,14 @@ fn decaying_veto_positions_are_rejected_at_registration() {
 
 #[test]
 fn non_positive_delay_seconds_is_rejected_at_replay_decode() {
-    let anchored = EvalValue {
-        value: true,
-        wait: false,
-        cancel: false,
-        due_at: None,
-        anchor_at: Some(1000),
-    };
+    let order = order_with_signals(&[("0x50", "1970-01-01T00:16:40.000Z")]);
     for delay_seconds in [0i64, -3] {
-        let error = delay_value(anchored, delay_seconds, "2026-04-27T00:00:00Z").unwrap_err();
+        let instructions = vec![
+            json!({"op": "SIGNAL", "signalKey": "0x50"}),
+            json!({"op": "DELAY", "delaySeconds": delay_seconds}),
+        ];
+        let error =
+            evaluate_instructions(&order, &instructions, "2026-04-27T00:00:00Z").unwrap_err();
         assert!(
             error
                 .to_string()
@@ -2817,42 +2841,72 @@ fn admission_delay_anchor_and_nested_delay_gates_are_enforced_at_registration() 
 
 #[test]
 fn or_value_merges_ready_due_at_commutatively() {
-    use crate::transition::{or_value, EvalValue};
-    let finite_short = EvalValue {
-        value: true,
-        wait: false,
-        cancel: false,
-        due_at: Some(105),
-        anchor_at: Some(100),
-    };
-    let finite_long = EvalValue {
-        value: true,
-        wait: false,
-        cancel: false,
-        due_at: Some(110),
-        anchor_at: Some(101),
-    };
-    let unbounded = EvalValue {
-        value: true,
-        wait: false,
-        cancel: false,
-        due_at: None,
-        anchor_at: Some(102),
-    };
+    let order = order_with_signals(&[
+        ("0x50", "1970-01-01T00:01:40.000Z"),
+        ("0x51", "1970-01-01T00:01:40.000Z"),
+        ("0x52", "1970-01-01T00:01:41.000Z"),
+        ("0x53", "1970-01-01T00:01:40.000Z"),
+        ("0x54", "1970-01-01T00:01:42.000Z"),
+    ]);
+    let now = "1970-01-01T00:01:42.000Z";
+    let short_then_long = vec![
+        json!({"op": "SIGNAL", "signalKey": "0x50"}),
+        json!({"op": "SIGNAL", "signalKey": "0x51"}),
+        json!({"op": "DELAY", "delaySeconds": 5}),
+        json!({"op": "NOT"}),
+        json!({"op": "AND", "arity": 2}),
+        json!({"op": "SIGNAL", "signalKey": "0x52"}),
+        json!({"op": "SIGNAL", "signalKey": "0x53"}),
+        json!({"op": "DELAY", "delaySeconds": 10}),
+        json!({"op": "NOT"}),
+        json!({"op": "AND", "arity": 2}),
+        json!({"op": "OR", "arity": 2}),
+    ];
+    let long_then_short = vec![
+        json!({"op": "SIGNAL", "signalKey": "0x52"}),
+        json!({"op": "SIGNAL", "signalKey": "0x53"}),
+        json!({"op": "DELAY", "delaySeconds": 10}),
+        json!({"op": "NOT"}),
+        json!({"op": "AND", "arity": 2}),
+        json!({"op": "SIGNAL", "signalKey": "0x50"}),
+        json!({"op": "SIGNAL", "signalKey": "0x51"}),
+        json!({"op": "DELAY", "delaySeconds": 5}),
+        json!({"op": "NOT"}),
+        json!({"op": "AND", "arity": 2}),
+        json!({"op": "OR", "arity": 2}),
+    ];
 
-    let lr = or_value(finite_short, finite_long);
-    let rl = or_value(finite_long, finite_short);
+    let lr = evaluate_instructions(&order, &short_then_long, now).unwrap();
+    let rl = evaluate_instructions(&order, &long_then_short, now).unwrap();
     assert_eq!(lr.anchor_at, Some(100));
-    assert_eq!(lr.due_at, Some(110));
+    assert_eq!(lr.expires_at, Some(110));
     assert_eq!(lr.anchor_at, rl.anchor_at);
-    assert_eq!(lr.due_at, rl.due_at);
+    assert_eq!(lr.expires_at, rl.expires_at);
 
-    let ulr = or_value(finite_short, unbounded);
-    let url = or_value(unbounded, finite_short);
+    let short_then_unbounded = vec![
+        json!({"op": "SIGNAL", "signalKey": "0x50"}),
+        json!({"op": "SIGNAL", "signalKey": "0x51"}),
+        json!({"op": "DELAY", "delaySeconds": 5}),
+        json!({"op": "NOT"}),
+        json!({"op": "AND", "arity": 2}),
+        json!({"op": "SIGNAL", "signalKey": "0x54"}),
+        json!({"op": "OR", "arity": 2}),
+    ];
+    let unbounded_then_short = vec![
+        json!({"op": "SIGNAL", "signalKey": "0x54"}),
+        json!({"op": "SIGNAL", "signalKey": "0x50"}),
+        json!({"op": "SIGNAL", "signalKey": "0x51"}),
+        json!({"op": "DELAY", "delaySeconds": 5}),
+        json!({"op": "NOT"}),
+        json!({"op": "AND", "arity": 2}),
+        json!({"op": "OR", "arity": 2}),
+    ];
+    let ulr = evaluate_instructions(&order, &short_then_unbounded, now).unwrap();
+    let url = evaluate_instructions(&order, &unbounded_then_short, now).unwrap();
     assert_eq!(ulr.anchor_at, Some(100));
-    assert_eq!(ulr.due_at, None);
+    assert_eq!(ulr.expires_at, None);
     assert_eq!(ulr.anchor_at, url.anchor_at);
-    assert_eq!(ulr.due_at, url.due_at);
+    assert_eq!(ulr.expires_at, url.expires_at);
 }
 
 #[test]

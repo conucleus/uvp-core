@@ -991,9 +991,9 @@ fn scan_yaml_value(value: &str, line_number: usize, out: &mut Vec<LintDiagnostic
 }
 
 fn strip_flow_delimiters(fragment: &str) -> Option<&str> {
-    if fragment.starts_with('{') && fragment.ends_with('}') && fragment.len() >= 2 {
-        Some(&fragment[1..fragment.len() - 1])
-    } else if fragment.starts_with('[') && fragment.ends_with(']') && fragment.len() >= 2 {
+    let wrapped = (fragment.starts_with('{') && fragment.ends_with('}'))
+        || (fragment.starts_with('[') && fragment.ends_with(']'));
+    if wrapped && fragment.len() >= 2 {
         Some(&fragment[1..fragment.len() - 1])
     } else {
         None

@@ -33,10 +33,11 @@ mod tests;
 #[cfg(test)]
 use snapshot::{hook_observation_key, same_hook_observation};
 #[cfg(test)]
-use transition::{
-    delay_value, evaluate_hook, evaluate_instructions, false_value, not_value, or_value,
-    signal_value, EvalValue,
-};
+use transition::{evaluate_hook, evaluate_instructions, evaluate_rpn_ops_for_replay};
+#[cfg(test)]
+use uvp_hook_dsl::rpn::RpnStackOp;
+#[cfg(test)]
+use uvp_hook_dsl::EvalState;
 
 #[derive(Debug, Error)]
 pub enum ReplayError {

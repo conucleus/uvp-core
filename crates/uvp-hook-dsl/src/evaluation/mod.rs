@@ -170,7 +170,7 @@ pub fn eval_compiled_hook(req: EvalCompiledHookRequest) -> Result<EvalCompiledHo
 }
 
 fn format_eval_timestamp(ts: DateTime<Utc>) -> String {
-    let fmt = if ts.timestamp_subsec_nanos() % 1_000_000 == 0 {
+    let fmt = if ts.timestamp_subsec_nanos().is_multiple_of(1_000_000) {
         SecondsFormat::Millis
     } else {
         SecondsFormat::AutoSi

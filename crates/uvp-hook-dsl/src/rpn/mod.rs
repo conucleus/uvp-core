@@ -382,6 +382,376 @@ impl EvaluatedAstNode {
             | Self::Delay { anchor_at, .. } => *anchor_at,
         }
     }
+
+    fn eval_value(&self) -> RpnEvalValue<u64> {
+        RpnEvalValue {
+            state: self.state(),
+            ready_at: self.ready_at(),
+            expires_at: self.expires_at(),
+            anchor_at: self.anchor_at(),
+        }
+    }
+}
+
+pub trait RpnTimestamp: Copy + Ord {
+    fn is_positive_delay(self) -> bool;
+    fn checked_add_delay(self, delay: Self) -> Option<Self>;
+}
+
+impl RpnTimestamp for u64 {
+    fn is_positive_delay(self) -> bool {
+        self > 0
+    }
+
+    fn checked_add_delay(self, delay: Self) -> Option<Self> {
+        self.checked_add(delay)
+    }
+}
+
+impl RpnTimestamp for i64 {
+    fn is_positive_delay(self) -> bool {
+        self > 0
+    }
+
+    fn checked_add_delay(self, delay: Self) -> Option<Self> {
+        self.checked_add(delay)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RpnEvalValue<T> {
+    pub state: EvalState,
+    pub ready_at: Option<T>,
+    pub expires_at: Option<T>,
+    pub anchor_at: Option<T>,
+}
+
+impl<T> RpnEvalValue<T> {
+    pub const fn needs_more() -> Self {
+        Self {
+            state: EvalState::NeedsMore,
+            ready_at: None,
+            expires_at: None,
+            anchor_at: None,
+        }
+    }
+
+    pub const fn impossible() -> Self {
+        Self {
+            state: EvalState::Impossible,
+            ready_at: None,
+            expires_at: None,
+            anchor_at: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RpnDelayEvalError<T> {
+    NonPositiveDelay,
+    NestedDelay,
+    Unanchored,
+    Overflow { anchor_at: T, delay_seconds: T },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RpnStackOp<T> {
+    Signal { submitted_at: Option<T> },
+    Not,
+    And { arity: usize },
+    Or { arity: usize },
+    Delay { delay_seconds: T },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RpnStackError<T> {
+    StackUnderflow {
+        op: &'static str,
+        required: usize,
+        available: usize,
+    },
+    InvalidArity {
+        op: &'static str,
+        arity: usize,
+    },
+    InvalidFinalStackDepth {
+        depth: usize,
+    },
+    Delay(RpnDelayEvalError<T>),
+}
+
+pub fn eval_signal_value<T: Copy>(submitted_at: Option<T>) -> RpnEvalValue<T> {
+    match submitted_at {
+        Some(ts) => RpnEvalValue {
+            state: EvalState::Ready,
+            ready_at: Some(ts),
+            expires_at: None,
+            anchor_at: Some(ts),
+        },
+        None => RpnEvalValue::needs_more(),
+    }
+}
+
+pub fn eval_not_value<T: Copy>(inner: RpnEvalValue<T>) -> RpnEvalValue<T> {
+    match inner.state {
+        EvalState::Ready => RpnEvalValue::impossible(),
+        EvalState::Wait => RpnEvalValue {
+            state: EvalState::Ready,
+            ready_at: None,
+            expires_at: inner.ready_at,
+            anchor_at: None,
+        },
+        EvalState::Impossible | EvalState::NeedsMore => RpnEvalValue {
+            state: EvalState::Ready,
+            ready_at: None,
+            expires_at: None,
+            anchor_at: None,
+        },
+    }
+}
+
+pub fn eval_delay_value<T: RpnTimestamp>(
+    inner: RpnEvalValue<T>,
+    delay_seconds: T,
+    now: T,
+) -> std::result::Result<RpnEvalValue<T>, RpnDelayEvalError<T>> {
+    if !delay_seconds.is_positive_delay() {
+        return Err(RpnDelayEvalError::NonPositiveDelay);
+    }
+    match inner.state {
+        EvalState::Impossible => Ok(RpnEvalValue::impossible()),
+        EvalState::NeedsMore => Ok(RpnEvalValue::needs_more()),
+        EvalState::Wait => Err(RpnDelayEvalError::NestedDelay),
+        EvalState::Ready => match inner.anchor_at {
+            None => Err(RpnDelayEvalError::Unanchored),
+            Some(anchor) => {
+                let due_at =
+                    anchor
+                        .checked_add_delay(delay_seconds)
+                        .ok_or(RpnDelayEvalError::Overflow {
+                            anchor_at: anchor,
+                            delay_seconds,
+                        })?;
+                if now >= due_at {
+                    Ok(RpnEvalValue {
+                        state: EvalState::Ready,
+                        ready_at: Some(due_at),
+                        expires_at: None,
+                        anchor_at: Some(due_at),
+                    })
+                } else {
+                    Ok(RpnEvalValue {
+                        state: EvalState::Wait,
+                        ready_at: Some(due_at),
+                        expires_at: None,
+                        anchor_at: Some(anchor),
+                    })
+                }
+            }
+        },
+    }
+}
+
+pub fn eval_and_values<T: Copy + Ord>(terms: &[RpnEvalValue<T>], now: T) -> RpnEvalValue<T> {
+    let mut any_impossible = false;
+    let mut any_needs_more = false;
+    let mut max_wait_due: Option<T> = None;
+    let mut max_anchor: Option<T> = None;
+    let mut min_expires: Option<T> = None;
+
+    for term in terms {
+        match term.state {
+            EvalState::Impossible => {
+                any_impossible = true;
+            }
+            EvalState::NeedsMore => {
+                any_needs_more = true;
+            }
+            EvalState::Wait => {
+                if let Some(due) = term.ready_at {
+                    max_wait_due = Some(max_wait_due.map_or(due, |cur| cur.max(due)));
+                }
+                if let Some(anchor) = term.anchor_at {
+                    max_anchor = Some(max_anchor.map_or(anchor, |cur| cur.max(anchor)));
+                }
+            }
+            EvalState::Ready => {
+                if term.expires_at.is_some_and(|exp| exp <= now) {
+                    any_impossible = true;
+                }
+                if let Some(anchor) = term.anchor_at {
+                    max_anchor = Some(max_anchor.map_or(anchor, |cur| cur.max(anchor)));
+                }
+                if let Some(exp) = term.expires_at {
+                    min_expires = Some(min_expires.map_or(exp, |cur| cur.min(exp)));
+                }
+            }
+        }
+    }
+
+    if any_impossible {
+        RpnEvalValue::impossible()
+    } else if any_needs_more {
+        RpnEvalValue::needs_more()
+    } else if let Some(wait_due) = max_wait_due {
+        RpnEvalValue {
+            state: EvalState::Wait,
+            ready_at: Some(wait_due),
+            expires_at: None,
+            anchor_at: max_anchor,
+        }
+    } else {
+        RpnEvalValue {
+            state: EvalState::Ready,
+            ready_at: max_anchor,
+            expires_at: min_expires,
+            anchor_at: max_anchor,
+        }
+    }
+}
+
+pub fn eval_or_values<T: Copy + Ord>(terms: &[RpnEvalValue<T>]) -> RpnEvalValue<T> {
+    let mut any_ready = false;
+    let mut winning_ready_anchor: Option<T> = None;
+    let mut has_unbounded_ready = false;
+    let mut max_ready_expires: Option<T> = None;
+    let mut min_wait_due: Option<T> = None;
+    let mut min_wait_anchor: Option<T> = None;
+    let mut all_impossible = !terms.is_empty();
+
+    for term in terms {
+        match term.state {
+            EvalState::Ready => {
+                all_impossible = false;
+                match term.expires_at {
+                    None => has_unbounded_ready = true,
+                    Some(exp) => {
+                        max_ready_expires = Some(max_ready_expires.map_or(exp, |cur| cur.max(exp)));
+                    }
+                }
+                let candidate_anchor = term.anchor_at;
+                if !any_ready {
+                    any_ready = true;
+                    winning_ready_anchor = candidate_anchor;
+                } else {
+                    let better = match (candidate_anchor, winning_ready_anchor) {
+                        (Some(candidate), Some(incumbent)) => candidate < incumbent,
+                        (Some(_), None) => true,
+                        (None, _) => false,
+                    };
+                    if better {
+                        winning_ready_anchor = candidate_anchor;
+                    }
+                }
+            }
+            EvalState::Wait => {
+                all_impossible = false;
+                if let Some(due) = term.ready_at {
+                    min_wait_due = Some(min_wait_due.map_or(due, |cur| cur.min(due)));
+                }
+                if let Some(anchor) = term.anchor_at {
+                    min_wait_anchor = Some(min_wait_anchor.map_or(anchor, |cur| cur.min(anchor)));
+                }
+            }
+            EvalState::NeedsMore => {
+                all_impossible = false;
+            }
+            EvalState::Impossible => {}
+        }
+    }
+
+    if any_ready {
+        let resolved_expires = if has_unbounded_ready {
+            None
+        } else {
+            max_ready_expires
+        };
+        RpnEvalValue {
+            state: EvalState::Ready,
+            ready_at: winning_ready_anchor,
+            expires_at: resolved_expires,
+            anchor_at: winning_ready_anchor,
+        }
+    } else if let Some(wait_due) = min_wait_due {
+        RpnEvalValue {
+            state: EvalState::Wait,
+            ready_at: Some(wait_due),
+            expires_at: None,
+            anchor_at: min_wait_anchor,
+        }
+    } else if all_impossible {
+        RpnEvalValue::impossible()
+    } else {
+        RpnEvalValue::needs_more()
+    }
+}
+
+pub fn evaluate_rpn_ops<T: RpnTimestamp>(
+    ops: &[RpnStackOp<T>],
+    now: T,
+) -> std::result::Result<RpnEvalValue<T>, RpnStackError<T>> {
+    let mut stack: Vec<RpnEvalValue<T>> = Vec::with_capacity(ops.len());
+    for op in ops {
+        match *op {
+            RpnStackOp::Signal { submitted_at } => {
+                stack.push(eval_signal_value(submitted_at));
+            }
+            RpnStackOp::Not => {
+                let Some(operand) = stack.pop() else {
+                    return Err(RpnStackError::StackUnderflow {
+                        op: "NOT",
+                        required: 1,
+                        available: 0,
+                    });
+                };
+                stack.push(eval_not_value(operand));
+            }
+            RpnStackOp::Delay { delay_seconds } => {
+                let Some(operand) = stack.pop() else {
+                    return Err(RpnStackError::StackUnderflow {
+                        op: "DELAY",
+                        required: 1,
+                        available: 0,
+                    });
+                };
+                let delayed =
+                    eval_delay_value(operand, delay_seconds, now).map_err(RpnStackError::Delay)?;
+                stack.push(delayed);
+            }
+            RpnStackOp::And { arity } => {
+                if arity < 2 {
+                    return Err(RpnStackError::InvalidArity { op: "AND", arity });
+                }
+                if stack.len() < arity {
+                    return Err(RpnStackError::StackUnderflow {
+                        op: "AND",
+                        required: arity,
+                        available: stack.len(),
+                    });
+                }
+                let terms = stack.split_off(stack.len() - arity);
+                stack.push(eval_and_values(&terms, now));
+            }
+            RpnStackOp::Or { arity } => {
+                if arity < 2 {
+                    return Err(RpnStackError::InvalidArity { op: "OR", arity });
+                }
+                if stack.len() < arity {
+                    return Err(RpnStackError::StackUnderflow {
+                        op: "OR",
+                        required: arity,
+                        available: stack.len(),
+                    });
+                }
+                let terms = stack.split_off(stack.len() - arity);
+                stack.push(eval_or_values(&terms));
+            }
+        }
+    }
+    if stack.len() != 1 {
+        return Err(RpnStackError::InvalidFinalStackDepth { depth: stack.len() });
+    }
+    Ok(stack[0])
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -521,10 +891,28 @@ fn is_zero_bytes32(value: &str) -> bool {
     hex.len() == 64 && hex.bytes().all(|b| b == b'0')
 }
 
+fn is_bytes32_hex(value: &str) -> bool {
+    let Some(hex) = value
+        .strip_prefix("0x")
+        .or_else(|| value.strip_prefix("0X"))
+    else {
+        return false;
+    };
+    hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn normalize_identifier(value: &str) -> String {
+    if is_bytes32_hex(value) {
+        value.to_ascii_lowercase()
+    } else {
+        value.to_string()
+    }
+}
+
 fn normalized_key(source_id: &str, signal_id: &str) -> (String, String) {
     (
-        source_id.to_ascii_lowercase(),
-        signal_id.to_ascii_lowercase(),
+        normalize_identifier(source_id),
+        normalize_identifier(signal_id),
     )
 }
 
@@ -740,44 +1128,28 @@ fn eval_node(
             signal_name,
         } => {
             let key = normalized_key(source_id, signal_id);
-            if let Some(&submitted_at) = facts.get(&key) {
-                Ok(EvaluatedAstNode::Signal {
-                    source_id: source_id.clone(),
-                    signal_id: signal_id.clone(),
-                    source: source.clone(),
-                    signal_name: signal_name.clone(),
-                    state: EvalState::Ready,
-                    ready_at: Some(submitted_at),
-                    expires_at: None,
-                    anchor_at: Some(submitted_at),
-                    submitted_at: Some(submitted_at),
-                })
-            } else {
-                Ok(EvaluatedAstNode::Signal {
-                    source_id: source_id.clone(),
-                    signal_id: signal_id.clone(),
-                    source: source.clone(),
-                    signal_name: signal_name.clone(),
-                    state: EvalState::NeedsMore,
-                    ready_at: None,
-                    expires_at: None,
-                    anchor_at: None,
-                    submitted_at: None,
-                })
-            }
+            let submitted_at = facts.get(&key).copied();
+            let val = eval_signal_value(submitted_at);
+            Ok(EvaluatedAstNode::Signal {
+                source_id: source_id.clone(),
+                signal_id: signal_id.clone(),
+                source: source.clone(),
+                signal_name: signal_name.clone(),
+                state: val.state,
+                ready_at: val.ready_at,
+                expires_at: val.expires_at,
+                anchor_at: val.anchor_at,
+                submitted_at,
+            })
         }
         RpnAstNode::Not(inner) => {
             let evaluated = eval_node(inner, facts, now)?;
-            let (state, expires_at) = match evaluated.state() {
-                EvalState::Ready => (EvalState::Impossible, None),
-                EvalState::Wait => (EvalState::Ready, evaluated.ready_at()),
-                EvalState::Impossible | EvalState::NeedsMore => (EvalState::Ready, None),
-            };
+            let val = eval_not_value(evaluated.eval_value());
             Ok(EvaluatedAstNode::Not {
-                state,
-                ready_at: None,
-                expires_at,
-                anchor_at: None,
+                state: val.state,
+                ready_at: val.ready_at,
+                expires_at: val.expires_at,
+                anchor_at: val.anchor_at,
                 expr: Box::new(evaluated),
             })
         }
@@ -786,34 +1158,27 @@ fn eval_node(
             expr,
         } => {
             let evaluated = eval_node(expr, facts, now)?;
-            let (state, ready_at, anchor_at) = match evaluated.state() {
-                EvalState::Impossible => (EvalState::Impossible, None, None),
-                EvalState::NeedsMore => (EvalState::NeedsMore, None, None),
-                EvalState::Wait => return Err(RpnError::NestedDelay),
-                EvalState::Ready => match evaluated.anchor_at() {
-                    None => (EvalState::NeedsMore, None, None),
-                    Some(anchor) => {
-                        let due_at =
-                            anchor
-                                .checked_add(*delay_seconds)
-                                .ok_or(RpnError::DelayOverflow {
-                                    anchor_at: anchor,
-                                    delay_seconds: *delay_seconds,
-                                })?;
-                        if now >= due_at {
-                            (EvalState::Ready, Some(due_at), Some(due_at))
-                        } else {
-                            (EvalState::Wait, Some(due_at), Some(anchor))
-                        }
+            let val =
+                eval_delay_value(evaluated.eval_value(), *delay_seconds, now).map_err(|err| {
+                    match err {
+                        RpnDelayEvalError::NonPositiveDelay => RpnError::DelayZero,
+                        RpnDelayEvalError::NestedDelay => RpnError::NestedDelay,
+                        RpnDelayEvalError::Unanchored => RpnError::DelayUnanchored,
+                        RpnDelayEvalError::Overflow {
+                            anchor_at,
+                            delay_seconds,
+                        } => RpnError::DelayOverflow {
+                            anchor_at,
+                            delay_seconds,
+                        },
                     }
-                },
-            };
+                })?;
             Ok(EvaluatedAstNode::Delay {
                 delay_seconds: *delay_seconds,
-                state,
-                ready_at,
-                expires_at: None,
-                anchor_at,
+                state: val.state,
+                ready_at: val.ready_at,
+                expires_at: val.expires_at,
+                anchor_at: val.anchor_at,
                 expr: Box::new(evaluated),
             })
         }
@@ -822,58 +1187,16 @@ fn eval_node(
             for term in terms {
                 evaluated_terms.push(eval_node(term, facts, now)?);
             }
-
-            let mut any_impossible = false;
-            let mut any_needs_more = false;
-            let mut max_wait_due: Option<u64> = None;
-            let mut max_anchor: Option<u64> = None;
-            let mut min_expires: Option<u64> = None;
-
-            for term in &evaluated_terms {
-                match term.state() {
-                    EvalState::Impossible => {
-                        any_impossible = true;
-                    }
-                    EvalState::NeedsMore => {
-                        any_needs_more = true;
-                    }
-                    EvalState::Wait => {
-                        if let Some(due) = term.ready_at() {
-                            max_wait_due = Some(max_wait_due.map_or(due, |cur| cur.max(due)));
-                        }
-                        if let Some(anchor) = term.anchor_at() {
-                            max_anchor = Some(max_anchor.map_or(anchor, |cur| cur.max(anchor)));
-                        }
-                    }
-                    EvalState::Ready => {
-                        if term.expires_at().is_some_and(|exp| exp <= now) {
-                            any_impossible = true;
-                        }
-                        if let Some(anchor) = term.anchor_at() {
-                            max_anchor = Some(max_anchor.map_or(anchor, |cur| cur.max(anchor)));
-                        }
-                        if let Some(exp) = term.expires_at() {
-                            min_expires = Some(min_expires.map_or(exp, |cur| cur.min(exp)));
-                        }
-                    }
-                }
-            }
-
-            let (state, ready_at, expires_at, anchor_at) = if any_impossible {
-                (EvalState::Impossible, None, None, None)
-            } else if any_needs_more {
-                (EvalState::NeedsMore, None, None, None)
-            } else if let Some(wait_due) = max_wait_due {
-                (EvalState::Wait, Some(wait_due), None, max_anchor)
-            } else {
-                (EvalState::Ready, max_anchor, min_expires, max_anchor)
-            };
-
+            let term_values: Vec<RpnEvalValue<u64>> = evaluated_terms
+                .iter()
+                .map(EvaluatedAstNode::eval_value)
+                .collect();
+            let val = eval_and_values(&term_values, now);
             Ok(EvaluatedAstNode::And {
-                state,
-                ready_at,
-                expires_at,
-                anchor_at,
+                state: val.state,
+                ready_at: val.ready_at,
+                expires_at: val.expires_at,
+                anchor_at: val.anchor_at,
                 terms: evaluated_terms,
             })
         }
@@ -882,83 +1205,16 @@ fn eval_node(
             for term in terms {
                 evaluated_terms.push(eval_node(term, facts, now)?);
             }
-
-            let mut any_ready = false;
-            let mut winning_ready_anchor: Option<u64> = None;
-            let mut has_unbounded_ready = false;
-            let mut max_ready_expires: Option<u64> = None;
-            let mut min_wait_due: Option<u64> = None;
-            let mut min_wait_anchor: Option<u64> = None;
-            let mut all_impossible = true;
-
-            for term in &evaluated_terms {
-                match term.state() {
-                    EvalState::Ready => {
-                        all_impossible = false;
-                        match term.expires_at() {
-                            None => has_unbounded_ready = true,
-                            Some(exp) => {
-                                max_ready_expires =
-                                    Some(max_ready_expires.map_or(exp, |cur| cur.max(exp)));
-                            }
-                        }
-                        let candidate_anchor = term.anchor_at();
-                        if !any_ready {
-                            any_ready = true;
-                            winning_ready_anchor = candidate_anchor;
-                        } else {
-                            let better = match (candidate_anchor, winning_ready_anchor) {
-                                (Some(candidate), Some(incumbent)) => candidate < incumbent,
-                                (Some(_), None) => true,
-                                (None, _) => false,
-                            };
-                            if better {
-                                winning_ready_anchor = candidate_anchor;
-                            }
-                        }
-                    }
-                    EvalState::Wait => {
-                        all_impossible = false;
-                        if let Some(due) = term.ready_at() {
-                            min_wait_due = Some(min_wait_due.map_or(due, |cur| cur.min(due)));
-                        }
-                        if let Some(anchor) = term.anchor_at() {
-                            min_wait_anchor =
-                                Some(min_wait_anchor.map_or(anchor, |cur| cur.min(anchor)));
-                        }
-                    }
-                    EvalState::NeedsMore => {
-                        all_impossible = false;
-                    }
-                    EvalState::Impossible => {}
-                }
-            }
-
-            let (state, ready_at, expires_at, anchor_at) = if any_ready {
-                let resolved_expires = if has_unbounded_ready {
-                    None
-                } else {
-                    max_ready_expires
-                };
-                (
-                    EvalState::Ready,
-                    winning_ready_anchor,
-                    resolved_expires,
-                    winning_ready_anchor,
-                )
-            } else if let Some(wait_due) = min_wait_due {
-                (EvalState::Wait, Some(wait_due), None, min_wait_anchor)
-            } else if all_impossible {
-                (EvalState::Impossible, None, None, None)
-            } else {
-                (EvalState::NeedsMore, None, None, None)
-            };
-
+            let term_values: Vec<RpnEvalValue<u64>> = evaluated_terms
+                .iter()
+                .map(EvaluatedAstNode::eval_value)
+                .collect();
+            let val = eval_or_values(&term_values);
             Ok(EvaluatedAstNode::Or {
-                state,
-                ready_at,
-                expires_at,
-                anchor_at,
+                state: val.state,
+                ready_at: val.ready_at,
+                expires_at: val.expires_at,
+                anchor_at: val.anchor_at,
                 terms: evaluated_terms,
             })
         }

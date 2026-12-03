@@ -22,6 +22,11 @@ pub fn semantic_version() -> String {
     uvp_hook_dsl::SEMANTIC_VERSION.to_string()
 }
 
+#[wasm_bindgen]
+pub fn build_fingerprint() -> String {
+    env!("UVP_BUILD_FINGERPRINT").to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -40,5 +45,10 @@ mod tests {
         assert!(err.contains("\"code\":\"EMPTY_INSTRUCTIONS\""));
         assert_eq!(core_version(), uvp_hook_dsl::CORE_VERSION);
         assert_eq!(semantic_version(), uvp_hook_dsl::SEMANTIC_VERSION);
+        let fp = build_fingerprint();
+        assert!(
+            fp.starts_with("git-") || fp.starts_with("no-git-"),
+            "unexpected build fingerprint: {fp}"
+        );
     }
 }
