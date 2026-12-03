@@ -381,7 +381,7 @@ impl<'a> Parser<'a> {
     }
 }
 
-const MAX_DELAY_SECONDS: i64 = 30 * 24 * 60 * 60;
+pub(crate) const MAX_DELAY_SECONDS: i64 = 30 * 24 * 60 * 60;
 
 pub(crate) fn duration_to_seconds(duration: &str) -> Result<i64> {
     if duration.len() < 2 {

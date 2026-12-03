@@ -846,6 +846,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "uvp-wasm"
+version = "0.1.0"
+dependencies = [
+ "uvp-hook-dsl",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "wasm-bindgen"
 version = "0.2.129"
 source = "registry+https://github.com/rust-lang/crates.io-index"

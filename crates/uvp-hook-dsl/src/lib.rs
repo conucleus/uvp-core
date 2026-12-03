@@ -12,6 +12,7 @@ mod evaluation;
 mod parser;
 
 pub mod lint;
+pub mod rpn;
 
 pub use lint::{
     contradicts, header_source_diagnostic, lint_hook, lint_hook_in_stage, lint_hook_with_condition,
@@ -28,6 +29,11 @@ pub use evaluation::{
     EvalCompiledHookRequest, EvalState, HookEval, SignalFact,
 };
 pub use parser::{parse_hook, parse_hook_expr_with_spans, ParseHookOutput, ParseHookRequest};
+pub use rpn::{
+    evaluate_rpn_rule, evaluate_rpn_rule_request, evaluate_rpn_rule_wire_json, EvaluatedAstNode,
+    RpnError, RpnErrorPayload, RpnEvalRequest, RpnEvalResult, RpnInstruction, RpnSignalFact,
+    MAX_HOOK_DELAY_SECONDS, MAX_INSTRUCTION_DEPTH,
+};
 
 #[cfg(test)]
 mod tests;
