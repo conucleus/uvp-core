@@ -164,7 +164,7 @@ Dock 是独立的外围控制器规格文档，不在 `Zhixu.spec` 内：`apiVer
 | 路径 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `executor.supplierType` | `string` | 是 | 枚举：`individual` / `organization`（`dock` 已从协议内核移除）。 |
-| `executor.supplierID` | `string` | 是（individual/organization） | 只要给出 executor 块即无条件必填，缺省或空白编译期硬拒绝；`selectedStages` 锚定不豁免存在性（缺 supplierID 的执行器即使被锚定也是"看似绑定"，产物里没有投递目标）。语义是 supplier 身份引用：链轨写标准 36 字符小写 UUID（链上注册表签发的 SID），编译期只做 UUID→bytes32 低位解码、不做 hash；云轨仍是业务键字符串（上限 36 字节）。 |
+| `executor.supplierID` | `string` | 是（individual/organization） | 只要给出 executor 块即无条件必填，缺省或空白编译期硬拒绝；`selectedStages` 锚定不豁免存在性（缺 supplierID 的执行器即使被锚定也是"看似绑定"，产物里没有投递目标）。语义是 supplier 身份引用：链轨源码原理图中可写链上注册表签发的标准 36 字符小写 UUID（SID），也可写 ≤36 字节的符号化静态角色名，并在链轨编译器下沉时通过 `defaultSuppliers` BOM 解析为链上 UUID（编译期只做 UUID→bytes32 低位解码、不做 hash，最终仍以具体 UUID 落入 `supplierBindingsRoot` 与 `planId`）；云轨仍是业务键字符串（上限 36 字节）。 |
 | `executor.selectableResource` | `map[string]JSON` | 否 | 阶段对供应商可选资源描述；与 `fileResources` 同口径（键名非空且无首尾空白，条目值为任意非空合法 JSON，不要求 `fileType`；core 原样保留、不解释）。 |
 
 **执行者拓扑约束**（uvp-core 裁决）：
@@ -603,7 +603,7 @@ spec:
 | `stage.sendSignals[].trigger` | bool | 否 | `true` = 出生信号；条目须 ∈ sendSignals、同阶段不重复、编译期固定 | §4/§6 |
 | `stage.receiveSignals` | map | 否 | key=通道名（1-36B，无 `.`/`#`/空白）；value=同单 hook | §4/§5/§6 |
 | `executor.supplierType` | string | 是 | individual/organization（`dock` 已从协议内核移除） | §4 |
-| `executor.supplierID` | string | 条件 | plain 执行者必填；链轨为链上签发的标准 36 字符小写 UUID（SID，编译期 UUID→bytes32 低位解码、不 hash），云轨为业务键（≤36B）；不写 `executor` 块 = dynamic 阶段，supplier 运行期按单指派 | §4 |
+| `executor.supplierID` | string | 条件 | plain 执行者必填；链轨源码可写链上签发的标准 36 字符小写 UUID（SID），或写 ≤36 字节符号化静态角色名并在链轨编译器下沉时通过 `defaultSuppliers` BOM 解析为链上 UUID（编译期 UUID→bytes32 低位解码、不 hash，最终仍以具体 UUID 落入 `supplierBindingsRoot` 与 `planId`），云轨为业务键（≤36B）；不写 `executor` 块 = dynamic 阶段，supplier 运行期按单指派 | §4 |
 | `executor.selectableResource` | map[string]JSON | 否 | 可选资源映射；键名非空且无首尾空白，条目值为不透明非空合法 JSON（不要求 `fileType`） | §4/§4.1 |
 | `fileResources.<key>` | any JSON | 否 | 键名非空且无首尾空白；值为应用自定义不透明非空合法 JSON（不要求对象形态或 `fileType`），原样保留，core 不读取、不解释、不哈希 | §4/§4.1 |
 
