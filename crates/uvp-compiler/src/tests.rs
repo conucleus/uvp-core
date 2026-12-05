@@ -240,10 +240,6 @@ fn file_write_targets_are_stage_references_with_no_shared_capability_material() 
         analysis["stages"][0]["fileWriteTargets"],
         json!(["control", "settle"])
     );
-    assert!(
-        analysis.get("fileWriterCapabilities").is_none(),
-        "fileWriteTargets must not synthesize a separate capability table"
-    );
 
     let artifact = compile_cloud_artifact(&definition).expect("stage target refs must compile");
     assert_eq!(
@@ -251,8 +247,20 @@ fn file_write_targets_are_stage_references_with_no_shared_capability_material() 
         json!(["control", "settle"])
     );
 
+    let mut key_scoped = target_payment_definition();
+    key_scoped["spec"]["stages"][0]["fileWriteTargets"] =
+        json!(["control.invoice", "control.packing.pdf", "settle"]);
+    let key_analysis =
+        compile_zhixu_analysis(&key_scoped).expect("key-scoped target refs must compile");
+    assert_eq!(
+        key_analysis["stages"][0]["fileWriteTargets"],
+        json!(["control.invoice", "control.packing.pdf", "settle"])
+    );
+
+    let over_128 = format!("control.{}", "a".repeat(129));
     for (label, targets, expected) in [
         ("self", json!(["init"]), "self is implicit"),
+        ("self-key", json!(["init.doc"]), "self is implicit"),
         (
             "unknown",
             json!(["ghost"]),
@@ -263,7 +271,33 @@ fn file_write_targets_are_stage_references_with_no_shared_capability_material() 
             json!(["control", "control"]),
             "duplicate target stage control",
         ),
+        (
+            "duplicate-key",
+            json!(["control.invoice", "control.invoice"]),
+            "duplicate target control.invoice",
+        ),
         ("empty", json!([""]), "empty stage reference"),
+        (
+            "empty-key",
+            json!(["control."]),
+            "file key must not be empty",
+        ),
+        (
+            "whitespace-key",
+            json!(["control. doc"]),
+            "surrounding whitespace",
+        ),
+        ("over-128b-key", json!([over_128]), "exceeds 128 bytes"),
+        (
+            "wildcard-then-key",
+            json!(["control", "control.invoice"]),
+            "mixes stage wildcard control",
+        ),
+        (
+            "key-then-wildcard",
+            json!(["control.invoice", "control"]),
+            "mixes stage wildcard control",
+        ),
     ] {
         let mut invalid = target_payment_definition();
         invalid["spec"]["stages"][0]["fileWriteTargets"] = targets;

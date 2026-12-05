@@ -185,7 +185,7 @@ onchain 实现层的附加接受域见 `uvp-chain.md`（uvp-eth 根）：
 `fileResources` 是资源声明，不是文件内容协议；`fileWriteTargets` 是阶段级写授权引用。二者在共享层的职责严格限于：
 
 - `fileResources.<key>`（与 `executor.selectableResource.<key>` 同口径）：键名必须非空且无首尾空白；值为任意非空合法 JSON（不要求对象形态，也不要求 `fileType` 字段），属应用自定义 opaque payload，core 原样透传，不读取、不解释、不哈希。
-- `fileWriteTargets`：每项引用本定义内的另一个阶段名，必须存在、不可重复、不可自指；本阶段自身隐式可写。它只声明"本阶段的当前 assigned supplier 可以写哪些目标阶段的文件映射"。
+- `fileWriteTargets`：每项为 `<stage>`（stage 级通配）或 `<stage>.<fileKey>`（key 级精确授权）；目标阶段须存在且不可自指，禁止重复及同一目标混用通配与精确 key；本阶段自身隐式可写。它只声明“本阶段的当前 assigned supplier 可以写哪些目标阶段（或指定 key）的文件映射”。
 
 写权在运行期直接复用阶段 supplier 授权：writer 阶段在本订单的当前 assigned supplier/role 即写权主体，换执行者即换写权。共享层不生成独立 capability、专用 writer 证明或文件哈希。
 
@@ -597,7 +597,7 @@ spec:
 | `stage.name` | string | 是 | 秩序内唯一 | §4 |
 | `stage.source` | string | 是 | ≤36B plain identifier | §4 |
 | `stage.selectedStages` | []string | 否 | `{stage}` 真实存在 | §4 |
-| `stage.fileWriteTargets` | []string | 否 | 引用本定义其他阶段名（唯一、不自指）；stage 级文件写 allowlist，写权复用 writer 阶段当前 assigned supplier 的阶段授权 | §4/§4.1 |
+| `stage.fileWriteTargets` | []string | 否 | `<stage>` 通配或 `<stage>.<fileKey>` 精确授权（唯一、不自指、禁通配与精确重叠）；写权复用 writer 阶段当前 assigned supplier 的阶段授权 | §4/§4.1 |
 | `stage.sendSignals[].name` | string | 是 | 裸名或两段式自指全名，归一唯一 | §4 |
 | `stage.sendSignals[].validWhen` | []string | 否 | 发射适格（过滤档）；每项完整 `{source}::{condition}`，header source 必须等于所属阶段 `source`（禁止跨 source） | §5.6 |
 | `stage.sendSignals[].trigger` | bool | 否 | `true` = 出生信号；条目须 ∈ sendSignals、同阶段不重复、编译期固定 | §4/§6 |

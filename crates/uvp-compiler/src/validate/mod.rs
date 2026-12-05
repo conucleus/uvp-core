@@ -13,6 +13,7 @@ const MAX_STAGE_SOURCE_BYTES: usize = 36;
 const MAX_SUPPLIER_ID_BYTES: usize = 36;
 const MAX_IDENTIFIER_BYTES: usize = 100;
 const MAX_SIGNAL_NAME_BYTES: usize = 100;
+const MAX_STAGE_FILE_KEY_BYTES: usize = 128;
 const NAME_SLUG_PATTERN: &str = "^[a-z][a-z0-9_-]{0,99}$";
 
 const MAX_STAGE_ENTRIES: usize = 256;
@@ -161,34 +162,89 @@ fn is_plain_source_identifier(value: &str) -> bool {
 
 fn validate_file_write_targets(stage: &ZhixuStage, stage_names: &BTreeSet<&str>) -> Vec<String> {
     let mut issues = Vec::new();
-    let mut seen = BTreeSet::new();
+    let mut seen_entries = BTreeSet::new();
+    let mut wildcards = BTreeSet::new();
+    let mut keyed_stages = BTreeSet::new();
     for target in &stage.file_write_targets {
-        if target.trim().is_empty() {
+        let (target_stage, file_key) = match target.split_once('.') {
+            Some((stage_name, key)) => (stage_name, Some(key)),
+            None => (target.as_str(), None),
+        };
+        if target_stage.trim().is_empty() {
             issues.push(format!(
                 "{}.fileWriteTargets contains an empty stage reference",
                 stage.name
             ));
             continue;
         }
-        if target == &stage.name {
+        if target_stage == stage.name {
             issues.push(format!(
                 "{}.fileWriteTargets must not reference the declaring stage itself (self is implicit)",
                 stage.name
             ));
             continue;
         }
-        if !stage_names.contains(target.as_str()) {
+        if !stage_names.contains(target_stage) {
             issues.push(format!(
                 "{}.fileWriteTargets references unknown stage {}",
-                stage.name, target
+                stage.name, target_stage
             ));
             continue;
         }
-        if !seen.insert(target.as_str()) {
-            issues.push(format!(
-                "{}.fileWriteTargets contains duplicate target stage {}",
-                stage.name, target
-            ));
+        if let Some(key) = file_key {
+            if key.trim().is_empty() {
+                issues.push(format!(
+                    "{}.fileWriteTargets[{target:?}] file key must not be empty",
+                    stage.name
+                ));
+                continue;
+            }
+            if key != key.trim() {
+                issues.push(format!(
+                    "{}.fileWriteTargets[{target:?}] file key has surrounding whitespace",
+                    stage.name
+                ));
+                continue;
+            }
+            if key.len() > MAX_STAGE_FILE_KEY_BYTES {
+                issues.push(format!(
+                    "{}.fileWriteTargets[{target:?}] file key exceeds {MAX_STAGE_FILE_KEY_BYTES} bytes",
+                    stage.name
+                ));
+                continue;
+            }
+        }
+        if !seen_entries.insert(target.as_str()) {
+            let msg = if file_key.is_none() {
+                format!(
+                    "{}.fileWriteTargets contains duplicate target stage {}",
+                    stage.name, target_stage
+                )
+            } else {
+                format!(
+                    "{}.fileWriteTargets contains duplicate target {}",
+                    stage.name, target
+                )
+            };
+            issues.push(msg);
+            continue;
+        }
+        if file_key.is_none() {
+            if keyed_stages.contains(target_stage) {
+                issues.push(format!(
+                    "{}.fileWriteTargets mixes stage wildcard {} with key-scoped target",
+                    stage.name, target_stage
+                ));
+            }
+            wildcards.insert(target_stage);
+        } else {
+            if wildcards.contains(target_stage) {
+                issues.push(format!(
+                    "{}.fileWriteTargets mixes stage wildcard {} with key-scoped target {}",
+                    stage.name, target_stage, target
+                ));
+            }
+            keyed_stages.insert(target_stage);
         }
     }
     issues

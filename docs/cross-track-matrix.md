@@ -33,7 +33,7 @@
 | `〔范围裁决〕` dynamic 阶段（无 `executor` 块、仅被 `selectedStages` 覆盖且声明 `receiveSignals`） | 接受（云 runtime 按云侧执行者解析承接） | 接受（须被静态执行者 `selectedStages` 可达；hook 带 `HOOK_FLAG_DYNAMIC_EXECUTOR` 位 32；运行期由 selector 在首信号前指派 `supplierId`，未指派 revert `StageSupplierNotAssigned`） | 两轨都接受该定义形态；运行期指派机制不同（云侧动态配置 vs 链上强注册 + 首信号前指派门） |
 | 同一 signalKey 被多个阶段/hook 观察 | 接受（依赖索引多对多，无阶段 owner） | 接受（依赖索引多对多，各阶段按自身物化位独立物化并宣告 `HookReady`） | 两轨同口径：多观察完全合法 |
 | `〔gas/DoS 边界〕` 依赖键总数 / 单键 hook 扇出 | 无此校验（云产物不设上限） | TS 预检 + 合约双闸（依赖键总数 ≤ 1024、单键 hook 扇出 ≤ 16） | 规模上限是链上防 DoS 成本边界，不改变语言语义 |
-| `spec.stages[].fileWriteTargets`（跨阶段文件写授权） | 接受：stage 级 allowlist（writer 阶段声明可写哪些目标阶段；self 隐式）；writer 阶段当前 assigned supplier 即写权主体，复用阶段 supplier 授权 | 接受：同一 allowlist 语义（writer→target 方向）；写权由 writer 阶段 `assigned supplier account` 承接，不生成独立 capability 叶 | 两轨同义；`fileWriteTargets` 只做定义级引用校验，运行期授权复用阶段 supplier 授权 |
+| `spec.stages[].fileWriteTargets`（跨阶段文件写授权） | 接受：`<stage>` 通配或 `<stage>.<fileKey>` 精确 allowlist（self 隐式，禁通配与精确重叠）；writer 阶段当前 assigned supplier 即写权主体，复用阶段 supplier 授权 | 接受：同一 allowlist 语义（writer→target 方向）；写权由 writer 阶段 `assigned supplier account` 承接 | 两轨同义；`fileWriteTargets` 只做定义级引用校验，运行期授权复用阶段 supplier 授权 |
 | `fileResources` 与 `selectableResource` 的声明边界 | 键名非空且无首尾空白，条目值为不透明非空合法 JSON（不要求对象形态或 `fileType`），原样保存 | 同左；键名非空且无首尾空白，条目值为不透明非空合法 JSON，不要求 `fileType` | 两轨同口径：静态与运行期统一为不透明 JSON payload，语义归应用仓 |
 | 文件写入模式（运行期） | bare signal、bare file、atomic signal+file、`fileWriteTargets` 跨阶段写四模式；file-only 不计业务信号、不跑 admission/hook | 同左四模式；signal 与 file 同笔原子生效，跨阶段写受 `fileWriteTargets` allowlist 约束 | 模式与授权语义同构；存储/事件/API 形态属实现层 |
 | 文件资源存储与完整性 | 运行期按 opaque `{key, payload}` 保存；不在共享层定义文件操作状态机、rolling/双哈希 | 同左；只保存 runtime 自有的 `{key, payload}`，同 key 覆盖，无 handle/版本号 | 跨轨不互认文件哈希；正文版本与完整性归应用/轨道，不得假设可读正文 |
@@ -53,7 +53,7 @@
 
 ### 2.2 文件资源与四模式（运行期）
 
-- **共享层边界**：`uvp-core` 只校验 `fileResources`/`selectableResource` 键名（非空、无首尾空白）与条目合法 JSON（不要求对象形态或 `fileType`），以及 `fileWriteTargets` 阶段引用（存在、不自指、唯一）；条目值属应用 opaque payload，原样透传，不读取、不解释、不哈希。
+- **共享层边界**：`uvp-core` 只校验 `fileResources`/`selectableResource` 键名（非空、无首尾空白）与条目合法 JSON（不要求对象形态或 `fileType`），以及 `fileWriteTargets` 引用（`<stage>` 或 `<stage>.<fileKey>`，存在、不自指、唯一、禁通配与精确重叠）；条目值属应用 opaque payload，原样透传，不读取、不解释、不哈希。
 - **四模式**：① bare signal——仅信号；② bare file——仅文件写入，不产生业务 signal、不计信号数、不跑 admission/hook；③ atomic signal+file——同一笔提交内信号与文件写入原子生效；④ `fileWriteTargets` 跨阶段写——writer 阶段的 allowlist 指定目标阶段，writer 阶段当前 assigned supplier 获得对目标阶段文件映射的写权，复用阶段 supplier 授权。
 - **授权**：本阶段自身隐式可写；跨阶段写只按 writer 阶段的 `fileWriteTargets` 判定，写权随该 writer 阶段在本订单的当前 assigned supplier 变化。不生成独立 capability 证明。
 - **存储**：运行期自行保存 opaque `{key, payload}`；文件正文版本、完整性、冲突策略由应用层/轨道存储决定，不在共享 DSL 或 core 中定义文件操作状态机、rolling/双哈希。
