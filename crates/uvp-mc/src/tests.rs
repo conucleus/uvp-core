@@ -139,15 +139,9 @@ fn one_sided_negative_gate_fails_claim_mutex() {
 
 #[test]
 fn or_predicate_witness_via_the_other_arm_is_not_pruned_away() {
-    // A5 回归钉：谓词 (arm_a | arm_b) 的见证可以只经 arm_b 臂。arm_a 的
-    // 正门 never 是永死意图（base 与 ~base 同时要求，任何状态都不适
-    // 格），arm_a 自身永不可落，其阻断项 lock 落地即把它永久关死；
-    // arm_b 的唯一正门恰是 lock。修复前（positive_signal_atoms 下降
-    // Or）must 含 arm_a：凡 lock 在案而 arm_a 缺席的后继（arm_a 永不可
-    // 落，即一切含 lock 的状态）都命中剪枝整枝丢弃——而 arm_b 的唯一
-    // 适格路径必经含 lock 的状态，见证被误剪、检查误 PASS。修复后 Or
-    // 不下降、must 为空、剪枝关闭：lock 落地、arm_b 随之落地、谓词
-    // ready，必报 Violation。
+    // 谓词 (arm_a | arm_b) 的见证可仅经 arm_b 臂可达：arm_a 永不可落且其
+    // 阻断项 lock 恰是 arm_b 的唯一正门。Or 不下降到 must 剪枝集，因此含
+    // lock 的路径不会被误剪，lock 落地后 arm_b 随之落地，必报 Violation。
     let definition = json!({
         "apiVersion": "uvp/v0",
         "kind": "Zhixu",
@@ -202,10 +196,8 @@ fn or_predicate_witness_via_the_other_arm_is_not_pruned_away() {
 
 #[test]
 fn conjunctive_predicate_pruning_keeps_its_reachability_verdict() {
-    // A5 正例：纯合取谓词的 must 剪枝语义不变。veto_p/veto_q 各带一枚
-    // 独立负门阻断项（must 非空、剪枝照常启用），但阻断项不落地时两者
-    // 双双适格、见证 {veto_p, veto_q} 可达——剪枝必须对这条路径保持沉
-    // 默，检查必报 Violation（合取臂原子是真必经项，收进 must 不误剪）。
+    // 纯合取谓词的合取臂原子进入 must 剪枝集；当独立负门阻断项未落地时，
+    // 见证 {veto_p, veto_q} 仍可达，剪枝不得误剪，检查必报 Violation。
     let definition = json!({
         "apiVersion": "uvp/v0",
         "kind": "Zhixu",
@@ -846,9 +838,8 @@ fn pruned_verdicts_match_exhaustive_exploration() {
     }
 }
 
-// 回归钉：Or 臂内的否定（aux | ~x）与正负同位（gate & (aux | ~gate)）都
-// 不是落地阻断项——修复前被当成阻断项整枝剪掉，admission_closed 与
-// bad_state 在这三处全部假 PASS。两形态现必须与穷举结论一致且判 Fail。
+// Or 臂内的否定（aux | ~x）与正负同位（gate & (aux | ~gate)）均不是落地
+// 阻断项，不可整枝剪除；admission_closed 与 bad_state 必须与穷举结论一致且判 Fail。
 #[test]
 fn or_arm_negation_and_same_site_polarity_match_exhaustive() {
     let shape_a = json!({

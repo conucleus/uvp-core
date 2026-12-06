@@ -321,13 +321,9 @@ mod tests {
 
     #[test]
     fn duplicate_fact_keeps_the_earliest_arrival_like_the_eval_api() {
-        // 判别形状：首条事实 T-10000s，其 +2h 成熟于 T-2800s（已过）；重
-        // 复事实 T-5000s 落在成熟裁决之后，且其自身 +2h（T+2200s）超出
-        // now。保最早 → 锚定 T-10000s，吸收环吃掉重复事实后在 T-2800s
-        // 裁决 READY；保最后（旧实现的覆盖写）→ horizon 闸在 T-5000s
-        // 先 break，随后锚被覆盖成 T-5000s、T+2200s 未到给 WAIT。两条
-        // 实现在此输入上真分叉——上一版测试输入（T-10800s/T-1800s）的
-        // 第二条落在成熟裁决之前，旧实现同样 READY，不具判别力。
+        // 首条事实 T-10000s 的 +2h 成熟于 T-2800s（已过），重复事实 T-5000s
+        // 落在其后且自身 +2h（T+2200s）超出 now：保留最早到达时间须裁决 READY，
+        // 若误按后到覆盖则给 WAIT。
         let outcome = walk(
             "src::b.approved + 2h",
             &[("b.approved", iso(10000)), ("b.approved", iso(5000))],
@@ -336,8 +332,7 @@ mod tests {
         .expect("replay must succeed");
         assert_eq!(
             outcome.status, STATUS_READY,
-            "重复事实归约须与 eval API 同语义（保最早 received_at）：\
-             双口径在此输入上分叉——保最后（旧实现覆盖写）给 wait，保最早给 ready"
+            "重复事实归约须与 eval API 同语义（保留最早 received_at）"
         );
     }
 

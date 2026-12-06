@@ -33,5 +33,5 @@ The current delay contract is part of the shared semantic surface:
 
 See [`docs/specs/subscription-mint-spec.md`](docs/specs/subscription-mint-spec.md)
 for the trigger birth and dock collaboration model and
-[`../uvp/zhixu-dsl-grammar.md`](../uvp/zhixu-dsl-grammar.md)
-for the Cloud-facing Zhixu DSL reference.
+[`docs/zhixu-dsl-grammar.md`](docs/zhixu-dsl-grammar.md)
+for the Zhixu DSL reference.
