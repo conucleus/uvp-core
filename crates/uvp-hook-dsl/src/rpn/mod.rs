@@ -2,7 +2,7 @@
 //! 单一语义权威，与 `evaluation` 模块、`UVPHookEvaluator.sol` 和
 //! `UVPInstructionValidator.sol` 共守四态、锚点、延时与衰减否决语义。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -807,15 +807,8 @@ struct StackFrame {
     depth: usize,
 }
 
-pub fn evaluate_rpn_rule(
-    instructions: &[RpnInstruction],
-    signals: &[RpnSignalFact],
-    now: u64,
-) -> std::result::Result<RpnEvalResult, RpnError> {
-    let root = decode_rpn_to_ast(instructions)?;
-    let fact_map = build_fact_map(signals)?;
-    let ast = eval_node(&root, &fact_map, now)?;
-    Ok(RpnEvalResult {
+fn build_eval_result(ast: EvaluatedAstNode) -> RpnEvalResult {
+    RpnEvalResult {
         uvp_core_version: CORE_VERSION.to_string(),
         semantic_version: SEMANTIC_VERSION.to_string(),
         state: ast.state(),
@@ -823,19 +816,12 @@ pub fn evaluate_rpn_rule(
         expires_at: ast.expires_at(),
         anchor_at: ast.anchor_at(),
         ast,
-    })
+    }
 }
 
-pub fn evaluate_rpn_rule_request(
-    request: &RpnEvalRequest,
-) -> std::result::Result<RpnEvalResult, RpnError> {
-    evaluate_rpn_rule(&request.instructions, &request.signals, request.now)
-}
-
-pub fn evaluate_rpn_rule_wire_json(input_json: &str) -> std::result::Result<String, String> {
-    let result = serde_json::from_str::<RpnEvalRequest>(input_json)
-        .map_err(|err| RpnError::InvalidRequestJson(err.to_string()))
-        .and_then(|req| evaluate_rpn_rule_request(&req));
+fn encode_rpn_eval_wire_json(
+    result: std::result::Result<RpnEvalResult, RpnError>,
+) -> std::result::Result<String, String> {
     match result {
         Ok(output) => serde_json::to_string(&output).map_err(|err| {
             let payload = RpnErrorPayload {
@@ -857,6 +843,150 @@ pub fn evaluate_rpn_rule_wire_json(input_json: &str) -> std::result::Result<Stri
             }))
         }
     }
+}
+
+pub fn evaluate_rpn_rule(
+    instructions: &[RpnInstruction],
+    signals: &[RpnSignalFact],
+    now: u64,
+) -> std::result::Result<RpnEvalResult, RpnError> {
+    let root = decode_rpn_to_ast(instructions)?;
+    let fact_map = build_fact_map(signals, now)?;
+    let ast = eval_node(&root, &fact_map, now)?;
+    Ok(build_eval_result(ast))
+}
+
+pub fn evaluate_rpn_rule_request(
+    request: &RpnEvalRequest,
+) -> std::result::Result<RpnEvalResult, RpnError> {
+    evaluate_rpn_rule(&request.instructions, &request.signals, request.now)
+}
+
+pub fn evaluate_rpn_rule_wire_json(input_json: &str) -> std::result::Result<String, String> {
+    let result = serde_json::from_str::<RpnEvalRequest>(input_json)
+        .map_err(|err| RpnError::InvalidRequestJson(err.to_string()))
+        .and_then(|req| evaluate_rpn_rule_request(&req));
+    encode_rpn_eval_wire_json(result)
+}
+
+fn collect_referenced_timestamps(
+    node: &RpnAstNode,
+    facts: &BTreeMap<(String, String), u64>,
+    timestamps: &mut BTreeSet<u64>,
+) {
+    match node {
+        RpnAstNode::Signal {
+            source_id,
+            signal_id,
+            ..
+        } => {
+            let key = normalized_key(source_id, signal_id);
+            if let Some(&ts) = facts.get(&key) {
+                timestamps.insert(ts);
+            }
+        }
+        RpnAstNode::Not(inner) | RpnAstNode::Delay { expr: inner, .. } => {
+            collect_referenced_timestamps(inner, facts, timestamps);
+        }
+        RpnAstNode::And(terms) | RpnAstNode::Or(terms) => {
+            for term in terms {
+                collect_referenced_timestamps(term, facts, timestamps);
+            }
+        }
+    }
+}
+
+fn min_active_delay_due(node: &EvaluatedAstNode) -> Option<u64> {
+    match node {
+        EvaluatedAstNode::Signal { .. } => None,
+        EvaluatedAstNode::Not { expr, .. } => min_active_delay_due(expr),
+        EvaluatedAstNode::Delay {
+            state, ready_at, ..
+        } => {
+            if *state == EvalState::Wait {
+                *ready_at
+            } else {
+                None
+            }
+        }
+        EvaluatedAstNode::And { terms, .. } | EvaluatedAstNode::Or { terms, .. } => {
+            terms.iter().filter_map(min_active_delay_due).min()
+        }
+    }
+}
+
+fn is_dock_window_terminal(node: &EvaluatedAstNode) -> bool {
+    match node.state() {
+        EvalState::Impossible => true,
+        EvalState::Ready => node.anchor_at().is_some_and(|anchor| anchor > 0),
+        EvalState::Wait | EvalState::NeedsMore => false,
+    }
+}
+
+pub fn evaluate_dock_window(
+    instructions: &[RpnInstruction],
+    signals: &[RpnSignalFact],
+    now: u64,
+) -> std::result::Result<RpnEvalResult, RpnError> {
+    let root = decode_rpn_to_ast(instructions)?;
+    let fact_map = build_fact_map(signals, now)?;
+
+    let mut timestamp_set = BTreeSet::new();
+    collect_referenced_timestamps(&root, &fact_map, &mut timestamp_set);
+    let timestamps: Vec<u64> = timestamp_set.into_iter().collect();
+
+    let mut ast: Option<EvaluatedAstNode> = None;
+    let mut next_delay_due: Option<u64> = None;
+    let mut current_time: u64 = 0;
+    let mut ts_idx: usize = 0;
+    let max_steps = instructions.len() + 1;
+
+    for _ in 0..max_steps {
+        let mut next_time: Option<u64> = timestamps.get(ts_idx).copied();
+
+        if let Some(due) = next_delay_due {
+            if due > current_time && due <= now && next_time.map_or(true, |t| due < t) {
+                next_time = Some(due);
+            }
+        }
+
+        let Some(eval_time) = next_time else {
+            break;
+        };
+
+        if timestamps.get(ts_idx).copied() == Some(eval_time) {
+            ts_idx += 1;
+        }
+
+        current_time = eval_time;
+        let evaluated = eval_node(&root, &fact_map, current_time)?;
+        next_delay_due = min_active_delay_due(&evaluated);
+        let terminal = is_dock_window_terminal(&evaluated);
+        ast = Some(evaluated);
+        if terminal {
+            break;
+        }
+    }
+
+    let final_ast = match ast {
+        Some(evaluated) if is_dock_window_terminal(&evaluated) || current_time >= now => evaluated,
+        _ => eval_node(&root, &fact_map, now)?,
+    };
+
+    Ok(build_eval_result(final_ast))
+}
+
+pub fn evaluate_dock_window_request(
+    request: &RpnEvalRequest,
+) -> std::result::Result<RpnEvalResult, RpnError> {
+    evaluate_dock_window(&request.instructions, &request.signals, request.now)
+}
+
+pub fn evaluate_dock_window_wire_json(input_json: &str) -> std::result::Result<String, String> {
+    let result = serde_json::from_str::<RpnEvalRequest>(input_json)
+        .map_err(|err| RpnError::InvalidRequestJson(err.to_string()))
+        .and_then(|req| evaluate_dock_window_request(&req));
+    encode_rpn_eval_wire_json(result)
 }
 
 fn validate_signal_identity(source_id: &str, signal_id: &str) -> std::result::Result<(), RpnError> {
@@ -918,6 +1048,7 @@ fn normalized_key(source_id: &str, signal_id: &str) -> (String, String) {
 
 fn build_fact_map(
     signals: &[RpnSignalFact],
+    now: u64,
 ) -> std::result::Result<BTreeMap<(String, String), u64>, RpnError> {
     let mut map = BTreeMap::new();
     for fact in signals {
@@ -927,6 +1058,9 @@ fn build_fact_map(
                 source_id: fact.source_id.clone(),
                 signal_id: fact.signal_id.clone(),
             });
+        }
+        if fact.submitted_at > now {
+            continue;
         }
         let key = normalized_key(&fact.source_id, &fact.signal_id);
         map.entry(key)
@@ -1128,7 +1262,7 @@ fn eval_node(
             signal_name,
         } => {
             let key = normalized_key(source_id, signal_id);
-            let submitted_at = facts.get(&key).copied();
+            let submitted_at = facts.get(&key).copied().filter(|&ts| ts <= now);
             let val = eval_signal_value(submitted_at);
             Ok(EvaluatedAstNode::Signal {
                 source_id: source_id.clone(),

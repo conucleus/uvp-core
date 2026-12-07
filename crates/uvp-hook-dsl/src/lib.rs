@@ -30,6 +30,7 @@ pub use evaluation::{
 };
 pub use parser::{parse_hook, parse_hook_expr_with_spans, ParseHookOutput, ParseHookRequest};
 pub use rpn::{
+    evaluate_dock_window, evaluate_dock_window_request, evaluate_dock_window_wire_json,
     evaluate_rpn_rule, evaluate_rpn_rule_request, evaluate_rpn_rule_wire_json, EvaluatedAstNode,
     RpnError, RpnErrorPayload, RpnEvalRequest, RpnEvalResult, RpnInstruction, RpnSignalFact,
     MAX_HOOK_DELAY_SECONDS, MAX_INSTRUCTION_DEPTH,

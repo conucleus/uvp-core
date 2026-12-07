@@ -254,7 +254,7 @@ fn lossless_ast_preserves_every_node_state_for_decaying_veto_and_nested_branches
 
     let signals = vec![
         fact(&src_lower, &sig1_lower, 100),
-        fact(&src_upper, &sig2, 150),
+        fact(&src_upper, &sig2, 135),
         fact(&src_lower, &sig3, 120),
         fact(&src_lower, &sig4, 125),
     ];
@@ -300,7 +300,7 @@ fn lossless_ast_preserves_every_node_state_for_decaying_veto_and_nested_branches
     assert_eq!(*or_ready_at, Some(120));
     assert_eq!(*or_anchor_at, Some(120));
     assert_eq!(or_terms[0].state(), EvalState::Ready);
-    assert_eq!(or_terms[0].anchor_at(), Some(150));
+    assert_eq!(or_terms[0].anchor_at(), Some(135));
     assert_eq!(or_terms[1].state(), EvalState::Ready);
     assert_eq!(or_terms[1].anchor_at(), Some(120));
 
@@ -427,9 +427,12 @@ fn u64_max_boundary_and_overflow_never_wrap_or_panic() {
         RpnInstruction::Delay { delay_seconds: 5 },
     ];
 
-    let overflow_err =
-        evaluate_rpn_rule(&instructions, &[fact("buyer", "pay.cmp", u64::MAX - 4)], 10)
-            .expect_err("anchor + delay > u64::MAX must error");
+    let overflow_err = evaluate_rpn_rule(
+        &instructions,
+        &[fact("buyer", "pay.cmp", u64::MAX - 4)],
+        u64::MAX,
+    )
+    .expect_err("anchor + delay > u64::MAX must error");
     assert_eq!(overflow_err.code(), "DELAY_OVERFLOW");
     assert_eq!(
         overflow_err,
