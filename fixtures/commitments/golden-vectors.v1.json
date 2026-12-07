@@ -1306,8 +1306,8 @@
         }
       },
       "expected": {
-        "dkid": "zd-7503afc4a3d1dddc8f1fdd84c80fc9fa",
-        "docHash": "0x7503afc4a3d1dddc8f1fdd84c80fc9fa10f259085839f7fc97a4a590de3398bb",
+        "dkid": "zd-3bc8ddb3a7eb27f95e3dbb3c29ff6781",
+        "docHash": "0x3bc8ddb3a7eb27f95e3dbb3c29ff678107748e38176cff92b45a81f8c68ed91d",
         "from": {
           "zhixu": "zx-38925e0ae478cb1fad9a64e980dc02f0",
           "source": "atelier",
@@ -1544,8 +1544,8 @@
         }
       },
       "expected": {
-        "dkid": "zd-8298840c6f05f22e1e0f4f73150ea246",
-        "docHash": "0x8298840c6f05f22e1e0f4f73150ea246ec2c591a638f34daf765ac5abee3e400",
+        "dkid": "zd-29f8674fb95afeca63a4adcef2a54fdd",
+        "docHash": "0x29f8674fb95afeca63a4adcef2a54fdd8d8e2efc11e4658d5a268b36791b2f1e",
         "from": {
           "zhixu": "zx-38925e0ae478cb1fad9a64e980dc02f0",
           "source": "atelier",
@@ -1825,8 +1825,8 @@
         }
       },
       "expected": {
-        "dkid": "zd-559ef5efa66c01ad943963136319381d",
-        "docHash": "0x559ef5efa66c01ad943963136319381d833c3c7ce1e7d787dfe7daaef72155ad",
+        "dkid": "zd-6af46ea2e46bead0b848621b3728a839",
+        "docHash": "0x6af46ea2e46bead0b848621b3728a8392ea281cc478dcaacc39520c5fadc82fc",
         "from": {
           "zhixu": "zx-38925e0ae478cb1fad9a64e980dc02f0",
           "source": "atelier",

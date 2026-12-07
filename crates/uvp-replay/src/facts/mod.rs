@@ -11,7 +11,22 @@ use crate::{value_i64, value_str, ReplayError, Result};
 pub(crate) struct OracleState {
     pub(crate) plans: BTreeMap<String, Value>,
     pub(crate) orders: BTreeMap<String, OracleOrderState>,
-    pub(crate) order_trigger_tx: BTreeMap<String, String>,
+    pub(crate) order_triggers: BTreeMap<String, OrderTriggerRecord>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OrderTriggerRecord {
+    pub(crate) transaction_hash: String,
+    pub(crate) trigger_hook_id: Option<String>,
+    pub(crate) source_id: Option<String>,
+    pub(crate) signal_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BirthSignalRecord {
+    pub(crate) source_id: String,
+    pub(crate) signal_id: String,
+    pub(crate) trigger_hook_ids: Vec<String>,
 }
 
 #[derive(Default)]
@@ -22,6 +37,7 @@ pub(crate) struct OracleOrderState {
     pub(crate) signals: BTreeMap<String, Value>,
     pub(crate) hook_statuses: BTreeMap<String, HookRuntime>,
     pub(crate) materialized_stages: BTreeMap<String, bool>,
+    pub(crate) birth_signal: Option<BirthSignalRecord>,
 }
 
 #[derive(Clone)]

@@ -18,6 +18,7 @@ struct Vectors {
     schema_version: String,
     uid_vectors: Vec<UidCell>,
     cases: Vec<CommitmentCase>,
+    dock_vectors: Vec<DockVectorCell>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -191,6 +192,108 @@ fn plan_hash_preimages_rehash_to_every_pinned_cell() {
                 "{}: plan hash diverged from the pinned vector",
                 case.name
             );
+        }
+    }
+}
+
+#[test]
+fn dock_identity_matches_every_pinned_cell() {
+    let vectors: Vectors = serde_json::from_str(VECTORS).expect("commitment vectors should decode");
+    assert!(
+        !vectors.dock_vectors.is_empty(),
+        "dockVectors must not be empty"
+    );
+    for cell in &vectors.dock_vectors {
+        let identity = uvp_ir::derive_dock_identity(&cell.input.dock).unwrap();
+        assert_eq!(
+            identity.dkid, cell.expected.dkid,
+            "{}: dkid diverged from the pinned vector",
+            cell.name
+        );
+        assert_eq!(
+            identity.doc_hash, cell.expected.doc_hash,
+            "{}: docHash diverged from the pinned vector",
+            cell.name
+        );
+        assert_eq!(
+            uvp_ir::derive_definition_uid(&cell.input.from).unwrap(),
+            cell.expected.from.zhixu,
+            "{}: from.zhixu uid diverged from the pinned vector",
+            cell.name
+        );
+        assert_eq!(
+            uvp_ir::keccak256_utf8_hex(&cell.expected.from.source),
+            cell.expected.from.source_id,
+            "{}: from.sourceId diverged from the pinned vector",
+            cell.name
+        );
+        assert_eq!(
+            uvp_ir::derive_definition_uid(&cell.input.to).unwrap(),
+            cell.expected.to.zhixu,
+            "{}: to.zhixu uid diverged from the pinned vector",
+            cell.name
+        );
+        assert_eq!(
+            uvp_ir::keccak256_utf8_hex(&cell.expected.to.stage),
+            cell.expected.to.stage_id,
+            "{}: to.stageId diverged from the pinned vector",
+            cell.name
+        );
+        assert_eq!(
+            uvp_ir::keccak256_utf8_hex(&cell.expected.to.source),
+            cell.expected.to.source_id,
+            "{}: to.sourceId diverged from the pinned vector",
+            cell.name
+        );
+        for output in &cell.expected.outputs {
+            let full_output_signal = format!("{}.{}", cell.expected.to.stage, output.signal);
+            assert_eq!(
+                uvp_ir::keccak256_utf8_hex(&full_output_signal),
+                output.signal_id,
+                "{}: output {} signalId diverged",
+                cell.name,
+                output.signal
+            );
+            assert_eq!(
+                output.source_id, cell.expected.to.source_id,
+                "{}: output {} sourceId diverged",
+                cell.name, output.signal
+            );
+            assert_eq!(
+                output.stage_id, cell.expected.to.stage_id,
+                "{}: output {} stageId diverged",
+                cell.name, output.signal
+            );
+            assert_eq!(
+                output.target_order_relation, 0,
+                "{}: output {} targetOrderRelation diverged",
+                cell.name, output.signal
+            );
+            for atom in &output.atoms {
+                assert_eq!(
+                    uvp_ir::keccak256_utf8_hex(&atom.source),
+                    atom.source_id,
+                    "{}: atom sourceId diverged",
+                    cell.name
+                );
+                assert_eq!(
+                    uvp_ir::keccak256_utf8_hex(&atom.stage),
+                    atom.stage_id,
+                    "{}: atom stageId diverged",
+                    cell.name
+                );
+                assert_eq!(
+                    uvp_ir::keccak256_utf8_hex(&format!("{}.{}", atom.stage, atom.signal)),
+                    atom.signal_id,
+                    "{}: atom signalId diverged",
+                    cell.name
+                );
+                assert_eq!(
+                    atom.target_order_relation, 0,
+                    "{}: atom targetOrderRelation diverged",
+                    cell.name
+                );
+            }
         }
     }
 }

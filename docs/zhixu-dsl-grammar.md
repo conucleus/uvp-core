@@ -139,7 +139,7 @@ Dock 是独立的外围控制器规格文档，不在 `Zhixu.spec` 内：`apiVer
 |---|---|---|---|
 | `spec.stages` | `array` | 是 | 至少 1 个。 |
 | `spec.stages[].name` | `string` | 是 | 秩序内全局不可重复。 |
-| `spec.stages[].fileWriteTargets` | `[]string` | 否 | 跨阶段文件写 **stage 级 allowlist**（"我能写谁"，与 `selectedStages` 同构）：每项引用本定义内另一个阶段名，表示本阶段获准写该目标阶段的文件映射；本阶段自身隐式可写，不得自引用。项须真实存在、不得重复；运行期以 writer 阶段在本订单的**当前 assigned supplier** 作为写权主体（换执行者即换写权），直接复用阶段 supplier 授权。字段参与定义身份派生（§2.1）；文件写入的四种运行期模式见 §4.1。 |
+| `spec.stages[].fileWriteTargets` | `[]string` | 否 | 跨阶段文件写 allowlist（"我能写谁"，与 `selectedStages` 同构）：每项为 `<stage>`（stage 级通配）或 `<stage>.<fileKey>`（key 级精确授权），表示本阶段获准写该目标阶段的文件映射（或指定 key）；本阶段自身隐式可写，不得自引用。目标阶段须真实存在、项不得重复且禁止同一目标混用通配与精确 key；运行期以 writer 阶段在本订单的**当前 assigned supplier** 作为写权主体（换执行者即换写权），直接复用阶段 supplier 授权。字段参与定义身份派生（§2.1）；文件写入的四种运行期模式见 §4.1。 |
 
 **Dock 文档**（独立于 Zhixu 的外围控制器规格）：`kind: Dock` 的 `spec.from`/`spec.to`/`spec.signalMap` 声明静态 A→B 发射条件，由 `uvp-core analyzeDock` 解析，见 §7。
 
@@ -229,7 +229,7 @@ duration     := positiveInteger ("s" | "m" | "h" | "d")
 - `~` 只表达"在正向信号到达/求值时刻之前仍未出现"；操作数必须是裸信号引用（组合子式不允许；单独 `~A` 无意义直接拒绝）。需要"组合未发生"语义时，把各正向延时条件与逐信号否定条件并列书写。延时表达式作为操作数的唯一例外是否定位延时负门（§5.5）。
 - `|` 的每个分支都必须包含至少一个正向信号锚点：`~A | B`、`~A | ~B` 都被拒绝。
 - 延时必须大于零、无前导零/小数/负数、单位只能 `s/m/h/d`；换算为秒溢出或超过 30 天上限（`2592000s`）编译期拒绝。
-- 解析嵌套深度上限 120（Rust `uvp-core` 的 `MAX_PARSE_DEPTH`；深层括号或连续 `~` 会打满解析栈）。
+- 嵌套深度双闸：DSL 源码表达式解析嵌套深度上限 58（Rust `uvp-hook-dsl` 解析器 `MAX_EXPRESSION_NESTING = 58`，深层括号或连续 `~` 在解析期即拒绝）；编译产物 AST / RPN 指令树深度上限 120（`MAX_PARSE_DEPTH = 120` / `MAX_INSTRUCTION_DEPTH = 120`，用于云侧 AST 解码、RPN 求值、重放 oracle 与链上合约注册防御纵深）。
 - 求值期 `anchor + durationSeconds` 溢出（含历史持久化的超限定义）返回求值错误，进入有界失败路径，不允许 panic 跨 FFI 边界 abort 进程。
 - 延时只绑定它前面的原子或括号表达式：`A +14d & ~B` 只延时 `A`；要延时整个组合写 `(A & B) +14d`。
 - 延时操作数必须包含至少一个正向信号锚点；只有否定条件不能作为计时起点。

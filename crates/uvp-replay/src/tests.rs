@@ -477,7 +477,7 @@ fn wait_reemission_on_due_at_only_change_pairs_cleanly() {
 }
 
 #[test]
-fn poke_before_due_or_not_waiting_is_skipped() {
+fn poke_before_due_or_not_waiting_reports_mismatch() {
     let events = vec![
         json!({
             "eventName": "PlanRegistered",
@@ -597,7 +597,7 @@ fn poke_before_due_or_not_waiting_is_skipped() {
         events,
         &ReplayOptions {
             sort: None,
-            strict: Some(true),
+            strict: Some(false),
         },
     )
     .unwrap();
@@ -606,7 +606,9 @@ fn poke_before_due_or_not_waiting_is_skipped() {
     assert_eq!(observed[0]["eventName"], "HookStatusChanged");
     assert_eq!(observed[0]["status"], "wait");
     assert_eq!(observed[1]["eventName"], "HookReady");
-    assert_eq!(result["mismatches"].as_array().map(Vec::len), Some(0));
+    let mismatches = result["mismatches"].as_array().unwrap();
+    assert_eq!(mismatches.len(), 1, "mismatches: {mismatches:?}");
+    assert_eq!(mismatches[0]["reason"], "unexpected-timer-poke");
 }
 
 #[test]

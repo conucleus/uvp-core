@@ -1207,6 +1207,49 @@
         "readyAt": "2026-04-27T00:00:00.000Z",
         "expiresAt": null
       }
+    },
+    {
+      "name": "future positive fact is ignored as needs_more",
+      "profile": "evm_strict",
+      "hookName": "FUTURE_POS",
+      "hook": "buyer::pay.cmp",
+      "now": "2026-04-27T00:00:05.000Z",
+      "signals": [
+        {
+          "source": "buyer",
+          "signalName": "pay.cmp",
+          "receivedAt": "2026-04-27T00:00:10.000Z"
+        }
+      ],
+      "expect": {
+        "state": "needs_more",
+        "readyAt": null,
+        "expiresAt": null
+      }
+    },
+    {
+      "name": "future negative fact is ignored so positive guard stays ready",
+      "profile": "evm_strict",
+      "hookName": "FUTURE_NEG",
+      "hook": "buyer::pay.cmp & ~refund.cmp",
+      "now": "2026-04-27T00:00:05.000Z",
+      "signals": [
+        {
+          "source": "buyer",
+          "signalName": "pay.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "source": "buyer",
+          "signalName": "refund.cmp",
+          "receivedAt": "2026-04-27T00:00:10.000Z"
+        }
+      ],
+      "expect": {
+        "state": "ready",
+        "readyAt": "2026-04-27T00:00:00.000Z",
+        "expiresAt": null
+      }
     }
   ],
   "invalidCases": [

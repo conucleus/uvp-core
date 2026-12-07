@@ -398,9 +398,10 @@ fn irrelevant_epoch_is_invisible_to_evaluation() {
     let mut with_late_noise = with_early_noise.clone();
     with_early_noise.fact_epochs[held] = Some(0);
     with_early_noise.fact_epochs[approved] = Some(0);
+    with_early_noise.now = 7;
     with_late_noise.fact_epochs[held] = Some(7);
     with_late_noise.fact_epochs[approved] = Some(0);
-    with_late_noise.now = 0;
+    with_late_noise.now = 7;
 
     let universe_key: std::collections::BTreeSet<usize> = (0..vocab.facts.len()).collect();
     let relevant =

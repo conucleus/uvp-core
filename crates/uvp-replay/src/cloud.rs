@@ -4,7 +4,7 @@
 //! 链轨以链上事件流为真理源做观察级 diff，云轨以 DB 事实日志为真理源
 //! 做终态 diff——两者输入域与输出域互不重叠，不共享状态模型。
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -38,6 +38,8 @@ pub struct CloudReplayFact {
 #[serde(rename_all = "camelCase")]
 pub struct CloudReplayOutcome {
     pub status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due_at: Option<String>,
 }
 
 pub const STATUS_READY: &str = "ready";
@@ -83,6 +85,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
     let mut status = STATUS_INIT;
     let mut terminal = false;
     let mut in_maturity_grace = false;
+    let mut wait_due_at: Option<DateTime<Utc>> = None;
     let mut index = 0usize;
     while index < facts.len() {
         if terminal {
@@ -91,7 +94,15 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
         let (name, arrived_at) = facts[index].clone();
         signals.entry(name).or_insert(arrived_at);
         index += 1;
-        let mut step = eval_step(&decoded, &signals, arrived_at, &mut status, &mut terminal)?;
+        let mut current_at = arrived_at;
+        let mut step = eval_step(
+            &decoded,
+            &signals,
+            current_at,
+            &mut status,
+            &mut terminal,
+            &mut wait_due_at,
+        )?;
         while !terminal {
             let (mut due_at, slack_ms) = match step.state {
                 EvalState::Wait => {
@@ -101,10 +112,12 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
                     (due_at, MATURITY_DECISION_SLACK_MS)
                 }
                 EvalState::Ready => {
-                    let Some(expires_at) = step.expires_at else {
+                    let Some(boundary) =
+                        next_ready_boundary(&decoded, &signals, current_at, &step)?
+                    else {
                         break;
                     };
-                    (expires_at, 0)
+                    (boundary, 0)
                 }
                 EvalState::Impossible | EvalState::NeedsMore => break,
             };
@@ -114,13 +127,21 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
                 let (name, arrived_at) = facts[index].clone();
                 signals.entry(name).or_insert(arrived_at);
                 index += 1;
-                step = eval_step(&decoded, &signals, arrived_at, &mut status, &mut terminal)?;
+                current_at = arrived_at;
+                step = eval_step(
+                    &decoded,
+                    &signals,
+                    current_at,
+                    &mut status,
+                    &mut terminal,
+                    &mut wait_due_at,
+                )?;
                 if terminal || step.state != expected_state {
                     break;
                 }
                 let next_due = match expected_state {
                     EvalState::Wait => step.ready_at,
-                    EvalState::Ready => step.expires_at,
+                    EvalState::Ready => next_ready_boundary(&decoded, &signals, current_at, &step)?,
                     EvalState::Impossible | EvalState::NeedsMore => None,
                 };
                 if let Some(new_due_at) = next_due {
@@ -135,7 +156,9 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
             if terminal || step.state != expected_state {
                 continue;
             }
-            if expected_state == EvalState::Ready && step.expires_at.is_none() {
+            if expected_state == EvalState::Ready
+                && next_ready_boundary(&decoded, &signals, current_at, &step)?.is_none()
+            {
                 break;
             }
             if decision_at > now {
@@ -143,6 +166,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
                 // 不超前时钟求值、也不在宽限窗内提前截断为 now 造成 ready↔cxl 非单调翻转。
                 if slack_ms > 0 && now >= due_at {
                     in_maturity_grace = true;
+                    wait_due_at = Some(due_at);
                 }
                 break;
             }
@@ -151,16 +175,48 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
                 signals.entry(name).or_insert(arrived_at);
                 index += 1;
             }
-            step = eval_step(&decoded, &signals, decision_at, &mut status, &mut terminal)?;
+            current_at = decision_at;
+            step = eval_step(
+                &decoded,
+                &signals,
+                current_at,
+                &mut status,
+                &mut terminal,
+                &mut wait_due_at,
+            )?;
         }
         if in_maturity_grace {
             break;
         }
     }
     if !terminal && !in_maturity_grace {
-        eval_step(&decoded, &signals, now, &mut status, &mut terminal)?;
+        eval_step(
+            &decoded,
+            &signals,
+            now,
+            &mut status,
+            &mut terminal,
+            &mut wait_due_at,
+        )?;
     }
-    Ok(CloudReplayOutcome { status })
+    let due_at = if status == STATUS_WAIT {
+        wait_due_at.map(format_cloud_time)
+    } else {
+        None
+    };
+    Ok(CloudReplayOutcome { status, due_at })
+}
+
+fn next_ready_boundary(
+    decoded: &DecodedCompiledHook,
+    signals: &BTreeMap<String, DateTime<Utc>>,
+    at: DateTime<Utc>,
+    step: &uvp_hook_dsl::HookEval,
+) -> Result<Option<DateTime<Utc>>> {
+    let inner_delay_due = decoded
+        .min_active_delay_due(signals, at)
+        .map_err(|err| ReplayError::Message(err.to_string()))?;
+    Ok([step.expires_at, inner_delay_due].into_iter().flatten().min())
 }
 
 fn decision_time(due_at: DateTime<Utc>, slack_ms: i64) -> Result<DateTime<Utc>> {
@@ -182,6 +238,7 @@ fn eval_step(
     at: DateTime<Utc>,
     status: &mut &'static str,
     terminal: &mut bool,
+    wait_due_at: &mut Option<DateTime<Utc>>,
 ) -> Result<uvp_hook_dsl::HookEval> {
     let evaluated = decoded
         .eval(signals, at)
@@ -190,15 +247,32 @@ fn eval_step(
         EvalState::Ready => {
             *status = STATUS_READY;
             *terminal = evaluated.ready_at.is_some();
+            *wait_due_at = None;
         }
         EvalState::Impossible => {
             *status = STATUS_CXL;
             *terminal = true;
+            *wait_due_at = None;
         }
-        EvalState::Wait => *status = STATUS_WAIT,
-        EvalState::NeedsMore => *status = STATUS_INIT,
+        EvalState::Wait => {
+            *status = STATUS_WAIT;
+            *wait_due_at = evaluated.ready_at;
+        }
+        EvalState::NeedsMore => {
+            *status = STATUS_INIT;
+            *wait_due_at = None;
+        }
     }
     Ok(evaluated)
+}
+
+fn format_cloud_time(ts: DateTime<Utc>) -> String {
+    let fmt = if ts.timestamp_subsec_nanos().is_multiple_of(1_000_000) {
+        SecondsFormat::Millis
+    } else {
+        SecondsFormat::AutoSi
+    };
+    ts.to_rfc3339_opts(fmt, true)
 }
 
 fn parse_cloud_time(value: &str) -> Result<DateTime<Utc>> {
@@ -295,11 +369,17 @@ mod tests {
     fn unexpired_wait_closes_as_wait_at_now() {
         let outcome = walk(
             "src::b.approved + 1h",
-            &[("b.approved", iso(1800))],
-            &iso(0),
+            &[("b.approved", "2026-04-27T00:00:00.000Z".to_string())],
+            "2026-04-27T00:30:00.000Z",
         )
         .expect("replay must succeed");
         assert_eq!(outcome.status, STATUS_WAIT);
+        assert_eq!(
+            outcome.due_at.as_deref(),
+            Some("2026-04-27T01:00:00.000Z")
+        );
+        let serialized = serde_json::to_value(&outcome).expect("serialize outcome");
+        assert_eq!(serialized["dueAt"], "2026-04-27T01:00:00.000Z");
     }
 
     #[test]
@@ -311,12 +391,16 @@ mod tests {
         )
         .expect("replay must succeed");
         assert_eq!(outcome.status, STATUS_READY);
+        assert_eq!(outcome.due_at, None);
+        let serialized = serde_json::to_value(&outcome).expect("serialize outcome");
+        assert!(serialized.get("dueAt").is_none());
     }
 
     #[test]
     fn empty_fact_log_stays_non_terminal() {
         let outcome = walk(READY_FIRST, &[], &iso(0)).expect("replay must succeed");
         assert_eq!(outcome.status, STATUS_INIT);
+        assert_eq!(outcome.due_at, None);
     }
 
     #[test]
@@ -425,25 +509,18 @@ mod tests {
             ("c.veto", "2026-04-27T00:00:00.0005Z".to_string()),
         ];
         // 在 [due_at, due_at + 1ms) 宽限窗内保持 wait，不提前落盘 ready，也不超前时钟求值。
-        assert_eq!(
-            walk(hook, &facts, "2026-04-27T00:00:05.000Z")
-                .expect("replay at due_at")
-                .status,
-            STATUS_WAIT
-        );
-        assert_eq!(
-            walk(hook, &facts, "2026-04-27T00:00:05.0002Z")
-                .expect("replay inside grace window")
-                .status,
-            STATUS_WAIT
-        );
+        let at_due = walk(hook, &facts, "2026-04-27T00:00:05.000Z").expect("replay at due_at");
+        assert_eq!(at_due.status, STATUS_WAIT);
+        assert_eq!(at_due.due_at.as_deref(), Some("2026-04-27T00:00:05.000Z"));
+        let in_grace =
+            walk(hook, &facts, "2026-04-27T00:00:05.0002Z").expect("replay inside grace window");
+        assert_eq!(in_grace.status, STATUS_WAIT);
+        assert_eq!(in_grace.due_at.as_deref(), Some("2026-04-27T00:00:05.000Z"));
         // 宽限期满（due_at + 1ms）及之后稳定落定 cxl，零非单调翻转。
-        assert_eq!(
-            walk(hook, &facts, "2026-04-27T00:00:05.001Z")
-                .expect("replay at decision_at")
-                .status,
-            STATUS_CXL
-        );
+        let at_decision =
+            walk(hook, &facts, "2026-04-27T00:00:05.001Z").expect("replay at decision_at");
+        assert_eq!(at_decision.status, STATUS_CXL);
+        assert_eq!(at_decision.due_at, None);
         assert_eq!(
             walk(hook, &facts, "2026-04-27T00:00:05.002Z")
                 .expect("replay after decision_at")

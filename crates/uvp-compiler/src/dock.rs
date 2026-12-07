@@ -54,9 +54,9 @@ pub(crate) fn dock_error(issues: &[DockIssue]) -> CompilerError {
 pub fn compile_dock_artifact(dock_value: &Value, published_value: &Value) -> DockResult<Value> {
     let dock = parse_dock_document(dock_value)?;
     let published = parse_published(published_value)?;
-    let from_source = dock.spec.from.source.trim();
-    let from_zhixu_uid = dock.spec.from.zhixu.trim();
-    let to_zhixu_uid = dock.spec.to.zhixu.trim();
+    let from_source = dock.spec.from.source.as_str();
+    let from_zhixu_uid = dock.spec.from.zhixu.as_str();
+    let to_zhixu_uid = dock.spec.to.zhixu.as_str();
 
     let mut issues = Vec::new();
     let from_definition = resolve_published(
@@ -90,7 +90,7 @@ pub fn compile_dock_artifact(dock_value: &Value, published_value: &Value) -> Doc
         ));
     }
 
-    let to_stage_name = dock.spec.to.stage.trim();
+    let to_stage_name = dock.spec.to.stage.as_str();
     let Some(to_stage) = to_definition
         .spec
         .stages
@@ -205,12 +205,24 @@ fn parse_dock_document(value: &Value) -> DockResult<DockDefinition> {
             "spec.from.source",
             "from.source must be non-empty",
         ));
+    } else if dock.spec.from.source != dock.spec.from.source.trim() {
+        issues.push(DockIssue::new(
+            "DK005",
+            "spec.from.source",
+            "from.source must not have surrounding whitespace",
+        ));
     }
     if dock.spec.to.stage.trim().is_empty() {
         issues.push(DockIssue::new(
             "DK006",
             "spec.to.stage",
             "to.stage must be non-empty",
+        ));
+    } else if dock.spec.to.stage != dock.spec.to.stage.trim() {
+        issues.push(DockIssue::new(
+            "DK006",
+            "spec.to.stage",
+            "to.stage must not have surrounding whitespace",
         ));
     }
     if dock.spec.signal_map.is_empty() {
@@ -279,7 +291,6 @@ fn parse_published(value: &Value) -> DockResult<BTreeMap<String, ZhixuDefinition
             .get("uid")
             .and_then(Value::as_str)
             .unwrap_or_default()
-            .trim()
             .to_string();
         if !is_definition_uid(&uid) {
             issues.push(DockIssue::new(
@@ -405,15 +416,23 @@ fn compile_output(
         )]);
     }
 
-    let expression = raw_expression.trim();
-    if expression.is_empty() {
+    if raw_expression.trim().is_empty() {
         return Err(vec![DockIssue::new(
             "DK012",
             &base_path,
             "validWhen expression must be non-empty",
         )]);
     }
-    let hook = format!("{}::{expression}", dock.spec.from.source.trim());
+    if raw_expression != raw_expression.trim() {
+        return Err(vec![DockIssue::new(
+            "DK012",
+            &base_path,
+            "validWhen expression must not have surrounding whitespace",
+        )]);
+    }
+    let expression = raw_expression;
+    let from_source = dock.spec.from.source.as_str();
+    let hook = format!("{from_source}::{expression}");
     let parsed = match parse_hook(ParseHookRequest {
         profile: Profile::EvmStrict,
         gate: Gate::Filter,
@@ -445,7 +464,6 @@ fn compile_output(
         )]);
     }
 
-    let from_source = dock.spec.from.source.trim();
     let mut issues = Vec::new();
     let mut atoms = Vec::with_capacity(atom_names.len());
     for atom in &atom_names {

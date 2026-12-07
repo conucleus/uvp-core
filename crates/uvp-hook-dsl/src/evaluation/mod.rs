@@ -80,8 +80,32 @@ impl DecodedCompiledHook {
         signals: &BTreeMap<String, DateTime<Utc>>,
         now: DateTime<Utc>,
     ) -> Result<HookEval> {
-        let entries = signals
+        let entries = self.signal_entries(signals, now);
+        let evaluated = eval_expr(&self.expr, &self.source, &entries, now)?;
+        Ok(HookEval {
+            state: evaluated.state,
+            ready_at: evaluated.ready_at,
+            expires_at: evaluated.expires_at,
+        })
+    }
+
+    pub fn min_active_delay_due(
+        &self,
+        signals: &BTreeMap<String, DateTime<Utc>>,
+        now: DateTime<Utc>,
+    ) -> Result<Option<DateTime<Utc>>> {
+        let entries = self.signal_entries(signals, now);
+        min_active_delay_due_expr(&self.expr, &self.source, &entries, now)
+    }
+
+    fn signal_entries(
+        &self,
+        signals: &BTreeMap<String, DateTime<Utc>>,
+        now: DateTime<Utc>,
+    ) -> BTreeMap<String, SignalEntry> {
+        signals
             .iter()
+            .filter(|(_, received_at)| **received_at <= now)
             .map(|(name, received_at)| {
                 (
                     signal_key(&self.source, name),
@@ -92,13 +116,36 @@ impl DecodedCompiledHook {
                     },
                 )
             })
-            .collect::<BTreeMap<_, _>>();
-        let evaluated = eval_expr(&self.expr, &self.source, &entries, now)?;
-        Ok(HookEval {
-            state: evaluated.state,
-            ready_at: evaluated.ready_at,
-            expires_at: evaluated.expires_at,
-        })
+            .collect()
+    }
+}
+
+fn min_active_delay_due_expr(
+    expr: &Expr,
+    source: &str,
+    signals: &BTreeMap<String, SignalEntry>,
+    now: DateTime<Utc>,
+) -> Result<Option<DateTime<Utc>>> {
+    match expr {
+        Expr::Signal(_) => Ok(None),
+        Expr::Not(inner) => min_active_delay_due_expr(inner, source, signals, now),
+        Expr::Delay { .. } => {
+            let evaluated = eval_expr(expr, source, signals, now)?;
+            if evaluated.state == EvalState::Wait {
+                Ok(evaluated.ready_at)
+            } else {
+                Ok(None)
+            }
+        }
+        Expr::And(terms) | Expr::Or(terms) => {
+            let mut min_due: Option<DateTime<Utc>> = None;
+            for term in terms {
+                if let Some(due) = min_active_delay_due_expr(term, source, signals, now)? {
+                    min_due = Some(min_due.map_or(due, |cur| cur.min(due)));
+                }
+            }
+            Ok(min_due)
+        }
     }
 }
 

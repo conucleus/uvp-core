@@ -396,7 +396,7 @@
         "rust"
       ],
       "sources": {
-        "rust": "crates/uvp-hook-dsl/src/lib.rs parse（hook_name 1..=36）"
+        "rust": "crates/uvp-hook-dsl/src/parser/mod.rs parse_hook（hook_name 1..=36）"
       },
       "ruling": "receiveSignals 键 ≤36 字节。rust 在 parse 期以 hook_name 名义拒绝；go 在 schema validator 以 DDL 名义拒绝（CompileHook 经 FFI 亦会拒）。"
     },
@@ -420,7 +420,7 @@
         "rust"
       ],
       "sources": {
-        "rust": "crates/uvp-hook-dsl/src/lib.rs parse（标头 source ≤36）"
+        "rust": "crates/uvp-hook-dsl/src/parser/mod.rs parse_hook（标头 source ≤36）"
       },
       "ruling": "hook 标头 source 类 ≤36 字节；落库列 hook_dependency.source_zhixu_id 实宽 VARCHAR(64)（uvp/database/core-ddl.sql），36 字节编译期上限三线一致且严于列宽，注记按 DDL 真源修正。"
     },
@@ -444,7 +444,7 @@
         "rust"
       ],
       "sources": {
-        "rust": "crates/uvp-hook-dsl/src/lib.rs parse（is_plain_identifier）"
+        "rust": "crates/uvp-hook-dsl/src/parser/mod.rs parse_hook（is_plain_identifier）"
       },
       "ruling": "单线登记：rust 在 parse 期拒绝空格/Unicode/额外分隔符；go/ts 无独立校验（go 经 FFI 继承，但无本线错误文案）。"
     },
@@ -471,7 +471,7 @@
         "ts"
       ],
       "sources": {
-        "rust": "crates/uvp-hook-dsl/src/lib.rs MAX_DELAY_SECONDS = 30*24*60*60",
+        "rust": "crates/uvp-hook-dsl/src/parser/mod.rs MAX_DELAY_SECONDS = 30*24*60*60",
         "go": "pkg/hookdsl/hookdsl.go MaxDelaySeconds = 30*24*60*60（判定在 uvp-core FFI）",
         "ts": "packages/compiler/src/onchain/validate/limits.ts MAX_ONCHAIN_HOOK_DELAY_SECONDS = 2_592_000（镜像 UVPStateMachine.MAX_HOOK_DELAY_SECONDS，reverts HookDelayTooLong）"
       },
@@ -678,10 +678,10 @@
       "surface": "executorRoutes 携带的 supplierType 无合约闭集守卫：任意字符串可进链上承诺",
       "mirrors": {
         "rust": "mirrored:rule executor-supplier-type-closed-enum",
-        "go": "none（不校验闭集）",
+        "go": "mirrored（pkg/compiler/input/enums.go 严格枚举闭集校验，不 trim）",
         "ts": "mirrored（onchain-hook-plan compileSupplierRoute 编译入口与 validateOnchainExecutorRoutes 制品边界双面精确匹配（不 trim））"
       },
-      "note": "合约侧守卫与 Go 线镜像待补。supplierType 闭集成员由 uvp-core/fixtures/closed-sets/closed-sets.v1.json 的 supplierTypes 语料钉死（rust uvp-model 与 TS compiler 两侧测试逐元素相等比对，改语料必须同改两侧实现）。fileResources 与 selectableResource 条目均为不透明 JSON，协议与编译器不要求也不解释 fileType。"
+      "note": "合约侧守卫待补；rust/go/ts 三线已实现严格闭集镜像。supplierType 闭集成员由 uvp-core/fixtures/closed-sets/closed-sets.v1.json 的 supplierTypes 语料钉死（rust uvp-model 与 TS compiler 两侧测试逐元素相等比对，改语料必须同改两侧实现）。fileResources 与 selectableResource 条目均为不透明 JSON，协议与编译器不要求也不解释 fileType。"
     }
   ]
 }
