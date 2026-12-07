@@ -7,7 +7,10 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use uvp_hook_dsl::ParseHookOutput;
 use uvp_model::{ZhixuDefinition, ZhixuExecutor, ZhixuStage};
 
-use crate::lower::{parse_hook_for_compiler, value_str, StageEntry};
+use crate::lower::{
+    build_selected_stage_bindings, flatten_stages, parse_hook_for_compiler, value_str, StageEntry,
+};
+use crate::{join_issues_bounded, CompilerError, Result};
 
 const MAX_STAGE_SOURCE_BYTES: usize = 36;
 const MAX_SUPPLIER_ID_BYTES: usize = 36;
@@ -18,6 +21,48 @@ const NAME_SLUG_PATTERN: &str = "^[a-z][a-z0-9_-]{0,99}$";
 
 const MAX_STAGE_ENTRIES: usize = 256;
 const MAX_HOOKS: usize = 512;
+
+pub(crate) struct ValidatedDefinition {
+    pub(crate) definition: ZhixuDefinition,
+    pub(crate) stage_entries: Vec<StageEntry>,
+    pub(crate) selected_stage_bindings: Vec<Value>,
+}
+
+pub(crate) fn validate_shared_definition(definition_value: &Value) -> Result<ValidatedDefinition> {
+    let definition: ZhixuDefinition = serde_json::from_value(definition_value.clone())
+        .map_err(|err| CompilerError::Message(format!("invalid Zhixu definition: {err}")))?;
+    let issues = validate_zhixu_shape(&definition);
+    if !issues.is_empty() {
+        return Err(CompilerError::Issues(join_issues_bounded(&issues)));
+    }
+
+    let stage_entries = flatten_stages(&definition)?;
+    let stage_ids = stage_entries
+        .iter()
+        .map(|entry| entry.stage_identifier.clone())
+        .collect::<BTreeSet<_>>();
+    let selected_stage_bindings = build_selected_stage_bindings(&stage_entries, &stage_ids)?;
+
+    let mut validation_issues = Vec::new();
+    validation_issues.extend(validate_stage_executors(
+        &stage_entries,
+        &selected_stage_bindings,
+    ));
+    validation_issues.extend(validate_stage_triggers(&stage_entries));
+    validation_issues.extend(validate_receive_signal_keys(&stage_entries));
+    validation_issues.extend(validate_receive_signal_references(&stage_entries));
+    if !validation_issues.is_empty() {
+        return Err(CompilerError::Issues(join_issues_bounded(
+            &validation_issues,
+        )));
+    }
+
+    Ok(ValidatedDefinition {
+        definition,
+        stage_entries,
+        selected_stage_bindings,
+    })
+}
 
 pub(crate) fn validate_zhixu_shape(definition: &ZhixuDefinition) -> Vec<String> {
     let mut issues = Vec::new();
@@ -44,9 +89,6 @@ pub(crate) fn validate_zhixu_shape(definition: &ZhixuDefinition) -> Vec<String> 
     }
     if definition.spec.platform.platform_type.trim().is_empty() {
         issues.push("spec.platform must be an object with a non-empty type".to_string());
-    }
-    if definition.spec.nucleation.id.trim().is_empty() {
-        issues.push("spec.nucleation.id must be non-empty".to_string());
     }
     if definition.spec.stages.is_empty() {
         issues.push("spec.stages must contain at least one stage".to_string());

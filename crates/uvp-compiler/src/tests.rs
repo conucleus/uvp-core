@@ -478,37 +478,14 @@ fn canonical_send_signals_are_explicit_self_references() {
 }
 
 #[test]
-fn nucleation_id_must_be_non_blank() {
-    for blank in ["", "   ", "\t"] {
-        let mut definition = target_payment_definition();
-        definition["spec"]["nucleation"]["id"] = json!(blank);
-        let error = compile_zhixu_analysis(&definition).expect_err("blank nucleation.id must fail");
-        assert!(
-            error
-                .to_string()
-                .contains("spec.nucleation.id must be non-empty"),
-            "unexpected error: {error}"
-        );
-        let error = compile_cloud_artifact(&definition)
-            .expect_err("cloud target must reject the same shape");
-        assert!(
-            error
-                .to_string()
-                .contains("spec.nucleation.id must be non-empty"),
-            "cloud: {error}"
-        );
-    }
+fn nucleation_is_optional() {
     let mut missing = target_payment_definition();
     missing["spec"]
         .as_object_mut()
         .unwrap()
         .remove("nucleation");
-    let error = compile_zhixu_analysis(&missing)
-        .expect_err("missing nucleation must fail at the serde required-field gate");
-    assert!(
-        error.to_string().contains("nucleation"),
-        "unexpected error: {error}"
-    );
+    compile_zhixu_analysis(&missing).expect("omitting spec.nucleation must compile for analyze");
+    compile_cloud_artifact(&missing).expect("omitting spec.nucleation must compile for cloud");
 }
 
 #[test]

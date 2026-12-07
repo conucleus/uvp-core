@@ -52,10 +52,10 @@ fn struct_field_sets_match_the_pinned_corpus() {
                 version: Some("v1".to_string()),
                 params: [("p".to_string(), "q".to_string())].into_iter().collect(),
             },
-            nucleation: Nucleation {
+            nucleation: Some(Nucleation {
                 id: "core".to_string(),
                 params: [("p".to_string(), "q".to_string())].into_iter().collect(),
-            },
+            }),
             stages: vec![ZhixuStage {
                 name: "main".to_string(),
                 source: "buyer".to_string(),
@@ -86,7 +86,10 @@ fn struct_field_sets_match_the_pinned_corpus() {
         ("metadata", keys_of(&root.metadata)),
         ("spec", keys_of(&root.spec)),
         ("platform", keys_of(&root.spec.platform)),
-        ("nucleation", keys_of(&root.spec.nucleation)),
+        (
+            "nucleation",
+            keys_of(root.spec.nucleation.as_ref().unwrap()),
+        ),
         ("stage", keys_of(&root.spec.stages[0])),
         (
             "sendSignalEntry",

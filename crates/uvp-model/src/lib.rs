@@ -25,7 +25,8 @@ pub struct ZhixuDefinition {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ZhixuSpec {
     pub platform: ZhixuPlatform,
-    pub nucleation: Nucleation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nucleation: Option<Nucleation>,
     #[serde(default)]
     pub stages: Vec<ZhixuStage>,
 }

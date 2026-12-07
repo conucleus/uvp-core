@@ -35,7 +35,7 @@ fn rejects_deeply_nested_expressions_instead_of_overflowing() {
         hook: deep,
     })
     .unwrap_err();
-    assert!(err.to_string().contains("maximum depth of 120"));
+    assert!(err.to_string().contains("maximum depth of 58"));
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn parse_depth_cap_keeps_parseable_hooks_evaluable_through_json() {
         hook: illegal,
     })
     .unwrap_err();
-    assert!(err.to_string().contains("maximum depth of 120"));
+    assert!(err.to_string().contains("maximum depth of 58"));
 }
 
 #[test]

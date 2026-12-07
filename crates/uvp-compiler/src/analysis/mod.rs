@@ -4,68 +4,39 @@
 
 use serde_json::{json, Map, Value};
 use uvp_hook_dsl::Profile;
-use uvp_model::ZhixuDefinition;
 
 use crate::artifact::{build_signal_admissions, build_signal_capabilities};
-use crate::lower::{
-    build_selected_stage_bindings, flatten_stages, normalize_platform_value,
-    parse_hook_for_compiler, StageEntry,
-};
-use crate::validate::{
-    validate_onchain_stage_materialization, validate_receive_signal_keys,
-    validate_receive_signal_references, validate_stage_executors, validate_stage_triggers,
-    validate_zhixu_shape,
-};
+use crate::lower::{normalize_platform_value, parse_hook_for_compiler, StageEntry};
+use crate::validate::{validate_onchain_stage_materialization, validate_shared_definition};
 use crate::{join_issues_bounded, CompilerError, Result};
 
 pub(crate) const ZHIXU_ANALYSIS_SCHEMA_VERSION: &str = "uvp.zhixuAnalysis.v1";
 
 pub fn compile_zhixu_analysis(definition_value: &Value) -> Result<Value> {
-    let definition: ZhixuDefinition = serde_json::from_value(definition_value.clone())
-        .map_err(|err| CompilerError::Message(format!("invalid Zhixu definition: {err}")))?;
-    let issues = validate_zhixu_shape(&definition);
-    if !issues.is_empty() {
-        return Err(CompilerError::Issues(join_issues_bounded(&issues)));
-    }
-
-    let stage_entries = flatten_stages(&definition)?;
-    let stage_ids = stage_entries
-        .iter()
-        .map(|entry| entry.stage_identifier.clone())
-        .collect::<std::collections::BTreeSet<_>>();
-    let selected_stage_bindings = build_selected_stage_bindings(&stage_entries, &stage_ids)?;
-
-    let mut validation_issues = Vec::new();
-    validation_issues.extend(validate_stage_executors(
-        &stage_entries,
-        &selected_stage_bindings,
-    ));
-    validation_issues.extend(validate_onchain_stage_materialization(&stage_entries));
-    validation_issues.extend(validate_stage_triggers(&stage_entries));
-    validation_issues.extend(validate_receive_signal_keys(&stage_entries));
-    validation_issues.extend(validate_receive_signal_references(&stage_entries));
-    if !validation_issues.is_empty() {
+    let validated = validate_shared_definition(definition_value)?;
+    let materialization_issues = validate_onchain_stage_materialization(&validated.stage_entries);
+    if !materialization_issues.is_empty() {
         return Err(CompilerError::Issues(join_issues_bounded(
-            &validation_issues,
+            &materialization_issues,
         )));
     }
 
-    let platform = normalize_platform_value(&definition.spec.platform)?;
+    let platform = normalize_platform_value(&validated.definition.spec.platform)?;
 
-    let mut stages = Vec::with_capacity(stage_entries.len());
-    for entry in &stage_entries {
+    let mut stages = Vec::with_capacity(validated.stage_entries.len());
+    for entry in &validated.stage_entries {
         stages.push(stage_analysis(entry)?);
     }
 
-    let signal_capabilities = build_signal_capabilities(&stage_entries)?;
-    let admissions = build_signal_admissions(&stage_entries, Profile::EvmStrict)?;
+    let signal_capabilities = build_signal_capabilities(&validated.stage_entries)?;
+    let admissions = build_signal_admissions(&validated.stage_entries, Profile::EvmStrict)?;
 
     Ok(json!({
         "schemaVersion": ZHIXU_ANALYSIS_SCHEMA_VERSION,
-        "zhixuName": definition.metadata.name,
+        "zhixuName": validated.definition.metadata.name,
         "platform": platform,
         "stages": stages,
-        "selectedStageBindings": selected_stage_bindings,
+        "selectedStageBindings": validated.selected_stage_bindings,
         "signalCapabilities": signal_capabilities,
         "admissions": admissions,
     }))

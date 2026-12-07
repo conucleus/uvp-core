@@ -86,6 +86,7 @@ pub fn parse_hook(req: ParseHookRequest) -> Result<ParseHookOutput> {
 }
 
 pub(crate) const MAX_PARSE_DEPTH: usize = 120;
+const MAX_EXPRESSION_NESTING: usize = 58;
 
 pub(crate) fn validate_hook_name(hook_name: &str) -> Result<()> {
     if hook_name.trim().is_empty() || hook_name.len() > 36 {
@@ -193,10 +194,10 @@ impl<'a> Parser<'a> {
 
     fn guard_depth<T>(&mut self, parse: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         self.depth += 1;
-        if self.depth > MAX_PARSE_DEPTH {
+        if self.depth > MAX_EXPRESSION_NESTING {
             self.depth -= 1;
             return Err(HookError::Message(format!(
-                "hook expression nesting exceeds the maximum depth of {MAX_PARSE_DEPTH}"
+                "hook expression nesting exceeds the maximum depth of {MAX_EXPRESSION_NESTING}"
             )));
         }
         let result = parse(self);
@@ -205,7 +206,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse(&mut self) -> Result<Expr> {
-        let expr = self.guard_depth(|parser| parser.parse_or())?;
+        let expr = self.parse_or()?;
         self.skip_ws();
         if !self.at_end() {
             return Err(HookError::Message(format!(
@@ -218,10 +219,6 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_or(&mut self) -> Result<Expr> {
-        self.guard_depth(|parser| parser.parse_or_inner())
-    }
-
-    fn parse_or_inner(&mut self) -> Result<Expr> {
         self.skip_ws();
         let start = self.index;
         let mut terms = vec![self.parse_and()?];
@@ -239,9 +236,9 @@ impl<'a> Parser<'a> {
     fn parse_and(&mut self) -> Result<Expr> {
         self.skip_ws();
         let start = self.index;
-        let mut terms = vec![self.guard_depth(|parser| parser.parse_unary())?];
+        let mut terms = vec![self.parse_unary()?];
         while self.consume("&") {
-            terms.push(self.guard_depth(|parser| parser.parse_unary())?);
+            terms.push(self.parse_unary()?);
         }
         Ok(if terms.len() == 1 {
             terms.remove(0)
@@ -283,7 +280,7 @@ impl<'a> Parser<'a> {
     fn parse_primary(&mut self) -> Result<Expr> {
         self.skip_ws();
         if self.consume("(") {
-            let expr = self.parse_or()?;
+            let expr = self.guard_depth(|parser| parser.parse_or())?;
             if !self.consume(")") {
                 return Err(HookError::Message(format!(
                     "expected ')' at {}",

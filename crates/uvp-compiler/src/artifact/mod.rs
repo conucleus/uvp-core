@@ -5,56 +5,25 @@
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use uvp_hook_dsl::{parse_hook, DependencyKind, Gate, ParseHookRequest, Profile};
-use uvp_model::{ZhixuDefinition, ZhixuSendSignal};
+use uvp_model::ZhixuSendSignal;
 
-use crate::lower::{
-    build_selected_stage_bindings, flatten_stages, normalize_platform_value, parse_hook_for_cloud,
-    value_str, StageEntry,
-};
+use crate::lower::{normalize_platform_value, parse_hook_for_cloud, value_str, StageEntry};
 use crate::validate::{
-    valid_identifier_part, valid_signal_declaration, validate_receive_signal_keys,
-    validate_receive_signal_references, validate_stage_executors, validate_stage_triggers,
-    validate_zhixu_shape,
+    valid_identifier_part, valid_signal_declaration, validate_shared_definition,
 };
-use crate::{join_issues_bounded, CompilerError, Result};
+use crate::{CompilerError, Result};
 
 pub const CLOUD_ARTIFACT_SCHEMA_VERSION: &str = "uvp.cloudArtifact.v1";
 
 pub fn compile_cloud_artifact(definition_value: &Value) -> Result<Value> {
-    let definition: ZhixuDefinition = serde_json::from_value(definition_value.clone())
-        .map_err(|err| CompilerError::Message(format!("invalid Zhixu definition: {err}")))?;
-    let issues = validate_zhixu_shape(&definition);
-    if !issues.is_empty() {
-        return Err(CompilerError::Issues(join_issues_bounded(&issues)));
-    }
-
-    let stage_entries = flatten_stages(&definition)?;
-    let stage_ids = stage_entries
-        .iter()
-        .map(|entry| entry.stage_identifier.clone())
-        .collect::<BTreeSet<_>>();
-    let selected_stage_bindings = build_selected_stage_bindings(&stage_entries, &stage_ids)?;
-
-    let mut validation_issues = Vec::new();
-    validation_issues.extend(validate_stage_executors(
-        &stage_entries,
-        &selected_stage_bindings,
-    ));
-    validation_issues.extend(validate_stage_triggers(&stage_entries));
-    validation_issues.extend(validate_receive_signal_keys(&stage_entries));
-    validation_issues.extend(validate_receive_signal_references(&stage_entries));
-    if !validation_issues.is_empty() {
-        return Err(CompilerError::Issues(join_issues_bounded(
-            &validation_issues,
-        )));
-    }
-    build_signal_capabilities(&stage_entries)?;
-    let admissions = build_signal_admissions(&stage_entries, Profile::CloudCompat)?;
-    let platform = normalize_platform_value(&definition.spec.platform)?;
+    let validated = validate_shared_definition(definition_value)?;
+    build_signal_capabilities(&validated.stage_entries)?;
+    let admissions = build_signal_admissions(&validated.stage_entries, Profile::CloudCompat)?;
+    let platform = normalize_platform_value(&validated.definition.spec.platform)?;
     let mut stages = Vec::new();
     let mut hooks = Vec::new();
 
-    for entry in &stage_entries {
+    for entry in &validated.stage_entries {
         stages.push(cloud_stage_artifact(entry)?);
         for (hook_name, raw_expression) in &entry.stage.receive_signals {
             hooks.push(cloud_hook_artifact(
@@ -69,7 +38,7 @@ pub fn compile_cloud_artifact(definition_value: &Value) -> Result<Value> {
 
     let artifact = json!({
         "schemaVersion": CLOUD_ARTIFACT_SCHEMA_VERSION,
-        "zhixuName": definition.metadata.name,
+        "zhixuName": validated.definition.metadata.name,
         "platform": platform,
         "stages": stages,
         "hooks": hooks,
