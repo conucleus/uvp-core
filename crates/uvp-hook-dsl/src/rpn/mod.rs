@@ -103,7 +103,7 @@ pub enum RpnError {
     InvalidNotOperand,
     #[error("DELAY delaySeconds must be greater than zero")]
     DelayZero,
-    #[error("DELAY delaySeconds {delay_seconds} exceeds maximum {max_delay_seconds}s (30d)")]
+    #[error("DELAY delaySeconds {delay_seconds} exceeds maximum {max_delay_seconds}s (1825d)")]
     DelayTooLong {
         delay_seconds: u64,
         max_delay_seconds: u64,

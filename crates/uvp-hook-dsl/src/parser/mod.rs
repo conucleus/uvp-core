@@ -378,7 +378,7 @@ impl<'a> Parser<'a> {
     }
 }
 
-pub(crate) const MAX_DELAY_SECONDS: i64 = 30 * 24 * 60 * 60;
+pub(crate) const MAX_DELAY_SECONDS: i64 = 1825 * 24 * 60 * 60;
 
 pub(crate) fn duration_to_seconds(duration: &str) -> Result<i64> {
     if duration.len() < 2 {
@@ -409,7 +409,7 @@ pub(crate) fn duration_to_seconds(duration: &str) -> Result<i64> {
         .ok_or_else(|| HookError::Message(format!("duration is too large: {duration}")))?;
     if seconds > MAX_DELAY_SECONDS {
         return Err(HookError::Message(format!(
-            "duration {duration} exceeds the maximum allowed delay of {MAX_DELAY_SECONDS}s (30d)"
+            "duration {duration} exceeds the maximum allowed delay of {MAX_DELAY_SECONDS}s (1825d)"
         )));
     }
     Ok(seconds)

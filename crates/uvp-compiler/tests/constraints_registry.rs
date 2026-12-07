@@ -503,9 +503,9 @@ fn rust_probes() -> Vec<(String, Probe)> {
     probes.push((
         "hook-delay-seconds-range".into(),
         (
-            || probe_hook("evm_strict", "TIMEOUT", "buyer::(pay.cmp +2592000s)"),
-            || probe_hook("evm_strict", "TIMEOUT", "buyer::(pay.cmp +2592001s)"),
-            "exceeds the maximum allowed delay of 2592000s",
+            || probe_hook("evm_strict", "TIMEOUT", "buyer::(pay.cmp +157680000s)"),
+            || probe_hook("evm_strict", "TIMEOUT", "buyer::(pay.cmp +157680001s)"),
+            "exceeds the maximum allowed delay of 157680000s",
         ),
     ));
 

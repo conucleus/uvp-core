@@ -456,14 +456,14 @@
         "type": "integer_range",
         "params": {
           "min": 1,
-          "max": 2592000,
-          "maxHuman": "30d（30*24*60*60）"
+          "max": 157680000,
+          "maxHuman": "1825d（1825*24*60*60）"
         }
       },
       "error": {
-        "rust": "exceeds the maximum allowed delay of 2592000s；零延时文案 invalid duration",
-        "go": "exceeds the maximum allowed delay of 2592000s（经 uvp-core FFI；本地常量 pkg/hookdsl MaxDelaySeconds 同值）；零延时文案 invalid duration",
-        "ts": "delaySeconds must be a positive safe integer；上限文案 must not exceed 2592000 (contract MAX_HOOK_DELAY_SECONDS = 30 days, reverts HookDelayTooLong)"
+        "rust": "exceeds the maximum allowed delay of 157680000s；零延时文案 invalid duration",
+        "go": "exceeds the maximum allowed delay of 157680000s（经 uvp-core FFI；本地常量 pkg/contractapi MaxDelaySeconds 同值）；零延时文案 invalid duration",
+        "ts": "delaySeconds must be a positive safe integer；上限文案 must not exceed 157680000 (contract MAX_HOOK_DELAY_SECONDS = 1825 days, reverts HookDelayTooLong)"
       },
       "applies": [
         "rust",
@@ -471,11 +471,11 @@
         "ts"
       ],
       "sources": {
-        "rust": "crates/uvp-hook-dsl/src/parser/mod.rs MAX_DELAY_SECONDS = 30*24*60*60",
-        "go": "pkg/hookdsl/hookdsl.go MaxDelaySeconds = 30*24*60*60（判定在 uvp-core FFI）",
-        "ts": "packages/compiler/src/onchain/validate/limits.ts MAX_ONCHAIN_HOOK_DELAY_SECONDS = 2_592_000（镜像 UVPStateMachine.MAX_HOOK_DELAY_SECONDS，reverts HookDelayTooLong）"
+        "rust": "crates/uvp-hook-dsl/src/parser/mod.rs MAX_DELAY_SECONDS = 1825*24*60*60",
+        "go": "pkg/contractapi/delay.go MaxDelaySeconds = 1825*24*60*60（判定在 uvp-core FFI）",
+        "ts": "packages/compiler/src/onchain/validate/limits.ts MAX_ONCHAIN_HOOK_DELAY_SECONDS = 157_680_000（镜像 UVPStateMachine.MAX_HOOK_DELAY_SECONDS，reverts HookDelayTooLong）"
       },
-      "ruling": "延时为正整数、上限 30 天=2592000 秒；三线同值，链上以 HookDelayTooLong 回滚为准。"
+      "ruling": "延时为正整数、上限 1825 天=157680000 秒；三线同值，链上以 HookDelayTooLong 回滚为准。"
     },
     {
       "id": "onchain-instruction-op-closed-enum",
@@ -648,7 +648,7 @@
     },
     {
       "id": "hook-delay-upper-bound",
-      "surface": "DELAY delaySeconds > MAX_HOOK_DELAY_SECONDS（30d）revert HookDelayTooLong（UVPStateMachine._validateHook）",
+      "surface": "DELAY delaySeconds > MAX_HOOK_DELAY_SECONDS（1825d）revert HookDelayTooLong（UVPStateMachine._validateHook）",
       "mirrors": {
         "rust": "mirrored:rule hook-delay-seconds-range",
         "go": "mirrored:rule hook-delay-seconds-range",

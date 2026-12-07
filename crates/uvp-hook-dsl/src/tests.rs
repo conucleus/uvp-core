@@ -291,7 +291,7 @@ fn delay_ready_at_overflow_evaluates_to_error_instead_of_panic() {
         now: "2026-04-27T00:00:01.000Z".to_string(),
     })
     .unwrap_err();
-    assert!(err.to_string().contains("30d"), "unexpected error: {err}");
+    assert!(err.to_string().contains("1825d"), "unexpected error: {err}");
 }
 
 #[test]
@@ -474,7 +474,7 @@ fn duration_with_multibyte_tail_fails_bounded_instead_of_panicking() {
     }
     assert!(duration_to_seconds("10x").is_err());
     assert_eq!(duration_to_seconds("48h").unwrap(), 48 * 60 * 60);
-    assert_eq!(duration_to_seconds("30d").unwrap(), 30 * 24 * 60 * 60);
+    assert_eq!(duration_to_seconds("1825d").unwrap(), 1825 * 24 * 60 * 60);
 }
 
 #[test]

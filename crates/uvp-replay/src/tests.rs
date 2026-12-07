@@ -2083,12 +2083,12 @@ fn plan_registered_event(plan: Value) -> Value {
 }
 
 #[test]
-fn delay_cap_30d_is_enforced_at_registration() {
+fn delay_cap_1825d_is_enforced_at_registration() {
     let over = watcher_plan(
         "pay#TIMEOUT",
         json!([
             { "op": "SIGNAL", "signalKey": "0x50" },
-            { "op": "DELAY", "delaySeconds": 2592001 }
+            { "op": "DELAY", "delaySeconds": 157680001 }
         ]),
     );
     let error = replay_chain_events(
@@ -2102,7 +2102,7 @@ fn delay_cap_30d_is_enforced_at_registration() {
     assert!(
         error
             .to_string()
-            .contains("exceeds the maximum allowed delay of 2592000s (30d)"),
+            .contains("exceeds the maximum allowed delay of 157680000s (1825d)"),
         "{error}"
     );
 
@@ -2110,7 +2110,7 @@ fn delay_cap_30d_is_enforced_at_registration() {
         "pay#TIMEOUT",
         json!([
             { "op": "SIGNAL", "signalKey": "0x50" },
-            { "op": "DELAY", "delaySeconds": 2592000 }
+            { "op": "DELAY", "delaySeconds": 157680000 }
         ]),
     );
     replay_chain_events(
@@ -2120,7 +2120,7 @@ fn delay_cap_30d_is_enforced_at_registration() {
             strict: Some(true),
         },
     )
-    .expect("a 30d delay sits exactly at the contract cap and must register");
+    .expect("a 1825d delay sits exactly at the contract cap and must register");
 }
 
 #[test]
@@ -2680,15 +2680,15 @@ fn admission_not_vocabulary_and_delay_bounds_are_enforced_at_registration() {
         "zero: {error}"
     );
 
-    let over_30d = admission_plan(json!([admission_entry(
-        "over_30d",
+    let over_1825d = admission_plan(json!([admission_entry(
+        "over_1825d",
         json!([
             { "op": "SIGNAL", "signalKey": "0x50" },
-            { "op": "DELAY", "delaySeconds": 2592001 }
+            { "op": "DELAY", "delaySeconds": 157680001 }
         ])
     )]));
     let error = replay_chain_events(
-        vec![plan_registered_event(over_30d)],
+        vec![plan_registered_event(over_1825d)],
         &ReplayOptions {
             sort: None,
             strict: Some(true),
@@ -2697,9 +2697,9 @@ fn admission_not_vocabulary_and_delay_bounds_are_enforced_at_registration() {
     .unwrap_err();
     assert!(
         error.to_string().contains(
-            "DELAY delaySeconds 2592001 exceeds the maximum allowed delay of 2592000s (30d)"
+            "DELAY delaySeconds 157680001 exceeds the maximum allowed delay of 157680000s (1825d)"
         ),
-        "over_30d: {error}"
+        "over_1825d: {error}"
     );
 }
 
