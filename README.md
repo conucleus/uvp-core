@@ -7,10 +7,11 @@ Exported surfaces:
 - `uvp-hook-dsl`: Hook DSL parser, dependency extractor, and evaluator.
 - `uvp-ffi`: C ABI for Go cgo callers.
 - `uvp-node`: N-API module for Node/TypeScript callers.
+- `uvp-wasm`: WebAssembly module for browser-safe four-state RPN evaluation and hook diagnosis.
 - `uvp-cli`: command-line oracle for fixtures and CI.
 - `uvp-model`: shared definition object model (serde types for Zhixu/Supplier definitions).
 - `uvp-ir`: canonical identifiers and UID domain primitives.
-- `uvp-compiler`: definition-to-artifact compiler (hook plan / cloud artifact) behind the compile gate.
+- `uvp-compiler`: definition-to-artifact compiler (zhixu analysis / cloud artifact / dock artifact) behind the compile gate.
 - `uvp-replay`: replay oracle family for chain-track and cloud-track evaluation diff.
 - `uvp-mc`: exhaustive model checker for zhixu definitions.
 
@@ -31,7 +32,7 @@ The current delay contract is part of the shared semantic surface:
 - Runtime evaluation uses the compiled AST and signal timestamps; Cloud adapters
   persist waits in `hook_state` rather than creating one thread per wait.
 
-See [`docs/specs/subscription-mint-spec.md`](docs/specs/subscription-mint-spec.md)
-for the trigger birth and dock collaboration model and
-[`docs/zhixu-dsl-grammar.md`](docs/zhixu-dsl-grammar.md)
-for the Zhixu DSL reference.
+See [`docs/zhixu-dsl-grammar.md`](docs/zhixu-dsl-grammar.md)
+for the Zhixu DSL reference and
+[`docs/cross-track-matrix.md`](docs/cross-track-matrix.md)
+for the two-track acceptance matrix.
