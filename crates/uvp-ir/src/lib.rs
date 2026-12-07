@@ -132,6 +132,7 @@ fn strip_dock_display_fields(mut dock: Value) -> Value {
     {
         metadata.remove("name");
         metadata.remove("annotations");
+        metadata.remove("labels");
     }
     dock
 }
@@ -148,7 +149,7 @@ fn keccak_hex(preimage: &str) -> String {
 }
 
 fn content_digest(domain: &str, document: &Value, strip: fn(Value) -> Value) -> Result<String> {
-    let stripped = strip(canonicalize(document)?);
+    let stripped = strip(document.clone());
     let canonical = canonical_stringify(&stripped)?;
     Ok(keccak_hex(&format!("{domain}:{canonical}")))
 }
@@ -339,7 +340,7 @@ mod tests {
     }
 
     #[test]
-    fn dock_identity_keeps_labels_and_ignores_display_fields() {
+    fn dock_identity_ignores_display_fields_including_labels() {
         let dock = json!({
             "apiVersion": "uvp/v0",
             "kind": "Dock",
@@ -349,20 +350,28 @@ mod tests {
         let renamed = json!({
             "apiVersion": "uvp/v0",
             "kind": "Dock",
-            "metadata": {"name": "renamed", "annotations": {"note": "v2"}, "labels": {"domain": "demo"}},
+            "metadata": {"name": "renamed", "annotations": {"note": "v2"}, "labels": {"domain": "other"}},
             "spec": {"from": {"zhixu": "zx-a", "source": "a"}}
         });
-        let relabeled = json!({
+        let empty_labels = json!({
             "apiVersion": "uvp/v0",
             "kind": "Dock",
-            "metadata": {"name": "renamed", "labels": {"domain": "other"}},
+            "metadata": {"name": "a_to_b", "labels": {}},
             "spec": {"from": {"zhixu": "zx-a", "source": "a"}}
+        });
+        let changed_spec = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Dock",
+            "metadata": {"name": "a_to_b"},
+            "spec": {"from": {"zhixu": "zx-a", "source": "b"}}
         });
         let base = derive_dock_identity(&dock).unwrap();
         let same = derive_dock_identity(&renamed).unwrap();
-        let changed = derive_dock_identity(&relabeled).unwrap();
+        let same_empty = derive_dock_identity(&empty_labels).unwrap();
+        let changed = derive_dock_identity(&changed_spec).unwrap();
         assert!(base.dkid.starts_with("zd-") && base.dkid.len() == 35);
         assert_eq!(base, same);
+        assert_eq!(base, same_empty);
         assert_ne!(base.doc_hash, changed.doc_hash);
         assert_ne!(base.dkid, changed.dkid);
     }
