@@ -556,19 +556,11 @@ fn semantic_key(expr: &Expr) -> String {
         } => format!("({})+{}s", semantic_key(expr), duration_seconds),
         Expr::And(terms) => format!(
             "({})",
-            terms
-                .iter()
-                .map(semantic_key)
-                .collect::<Vec<_>>()
-                .join("&")
+            terms.iter().map(semantic_key).collect::<Vec<_>>().join("&")
         ),
         Expr::Or(terms) => format!(
             "({})",
-            terms
-                .iter()
-                .map(semantic_key)
-                .collect::<Vec<_>>()
-                .join("|")
+            terms.iter().map(semantic_key).collect::<Vec<_>>().join("|")
         ),
     }
 }

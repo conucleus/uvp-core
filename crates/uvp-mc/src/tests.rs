@@ -404,8 +404,7 @@ fn irrelevant_epoch_is_invisible_to_evaluation() {
     with_late_noise.now = 7;
 
     let universe_key: std::collections::BTreeSet<usize> = (0..vocab.facts.len()).collect();
-    let relevant =
-        crate::explore::relevant_epoch_mask(&vocab, &vocab.delay_sites, &universe_key);
+    let relevant = crate::explore::relevant_epoch_mask(&vocab, &vocab.delay_sites, &universe_key);
     let times_a = with_early_noise.signal_times(&vocab);
     let times_b = with_late_noise.signal_times(&vocab);
     assert_eq!(
@@ -518,8 +517,9 @@ fn check_delay_sites_do_not_bleed_across_sibling_checks() {
         predicate: Some("buyer::(lane.a + 10s) & lane.b".to_string()),
         intents: vec![],
     };
-    let vocab = crate::vocab::Vocabulary::build(&definition, &[check_plain.clone(), check_delayed.clone()])
-        .expect("vocab builds");
+    let vocab =
+        crate::vocab::Vocabulary::build(&definition, &[check_plain.clone(), check_delayed.clone()])
+            .expect("vocab builds");
     assert!(
         vocab.delay_sites_for(Some(&check_plain)).is_empty(),
         "plain check must not inherit delay sites from sibling check"
@@ -1064,7 +1064,10 @@ fn deadlock_free_catches_trapped_state_with_no_path_to_target() {
         max_states: None,
     })
     .expect("deadlock_free check must run cleanly");
-    assert!(!report.passed, "trapped freeze state must fail deadlock_free");
+    assert!(
+        !report.passed,
+        "trapped freeze state must fail deadlock_free"
+    );
     assert_eq!(report.checks[0].status, Status::Fail);
 }
 
@@ -1139,5 +1142,9 @@ fn send_only_cloud_definition_builds_and_checks() {
     assert!(vocab.declared.contains("s::s.a"));
     assert!(vocab.declared.contains("s::s.b"));
     let report = run(definition, Vec::new());
-    assert!(report.passed, "send-only cloud bare run must pass: {:?}", report.checks);
+    assert!(
+        report.passed,
+        "send-only cloud bare run must pass: {:?}",
+        report.checks
+    );
 }

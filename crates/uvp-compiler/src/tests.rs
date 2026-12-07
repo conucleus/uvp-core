@@ -1087,7 +1087,9 @@ fn admission_cross_source_valid_when_is_forbidden() {
         ("analyze", compile_zhixu_analysis(&definition)),
         ("cloud", compile_cloud_artifact(&definition)),
     ] {
-        let error = result.expect_err(&format!("single-item cross-source validWhen must fail ({target})"));
+        let error = result.expect_err(&format!(
+            "single-item cross-source validWhen must fail ({target})"
+        ));
         assert!(
             error.to_string().contains(
                 "D032 settle.sendSignals[cmp].validWhen[0]: cross-source validWhen is forbidden (expected owning stage source payment, got seller)"

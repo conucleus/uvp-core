@@ -945,7 +945,7 @@ pub fn evaluate_dock_window(
         let mut next_time: Option<u64> = timestamps.get(ts_idx).copied();
 
         if let Some(due) = next_delay_due {
-            if due > current_time && due <= now && next_time.map_or(true, |t| due < t) {
+            if due > current_time && due <= now && next_time.is_none_or(|t| due < t) {
                 next_time = Some(due);
             }
         }

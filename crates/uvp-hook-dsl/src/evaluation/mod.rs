@@ -610,7 +610,8 @@ fn eval_expr(
                             None => has_unbounded_ready = true,
                             Some(expires_at) => {
                                 max_expires = Some(
-                                    max_expires.map_or(expires_at, |current| current.max(expires_at)),
+                                    max_expires
+                                        .map_or(expires_at, |current| current.max(expires_at)),
                                 );
                             }
                         }

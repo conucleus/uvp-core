@@ -491,9 +491,19 @@ stages:
         "expected exactly 5 UVP-L030 findings (seq yes, seq 010, flow yes, flow on, nested flow 010), got: {messages:?}"
     );
     assert!(diagnostics.iter().all(|d| d.code == "UVP-L030"));
-    assert!(messages.iter().any(|m| m.contains("`yes`") && m.contains("line 2")));
-    assert!(messages.iter().any(|m| m.contains("`010`") && m.contains("line 3")));
-    assert!(messages.iter().any(|m| m.contains("`yes`") && m.contains("line 8")));
-    assert!(messages.iter().any(|m| m.contains("`on`") && m.contains("line 8")));
-    assert!(messages.iter().any(|m| m.contains("`010`") && m.contains("line 10")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("`yes`") && m.contains("line 2")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("`010`") && m.contains("line 3")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("`yes`") && m.contains("line 8")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("`on`") && m.contains("line 8")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("`010`") && m.contains("line 10")));
 }

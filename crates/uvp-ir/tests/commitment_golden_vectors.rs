@@ -161,7 +161,6 @@ fn definition_uid_matches_every_pinned_cell() {
     );
 }
 
-
 #[test]
 fn plan_hash_preimages_rehash_to_every_pinned_cell() {
     let vectors: Vectors = serde_json::from_str(VECTORS).expect("commitment vectors should decode");

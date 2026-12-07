@@ -216,7 +216,10 @@ fn next_ready_boundary(
     let inner_delay_due = decoded
         .min_active_delay_due(signals, at)
         .map_err(|err| ReplayError::Message(err.to_string()))?;
-    Ok([step.expires_at, inner_delay_due].into_iter().flatten().min())
+    Ok([step.expires_at, inner_delay_due]
+        .into_iter()
+        .flatten()
+        .min())
 }
 
 fn decision_time(due_at: DateTime<Utc>, slack_ms: i64) -> Result<DateTime<Utc>> {
@@ -374,10 +377,7 @@ mod tests {
         )
         .expect("replay must succeed");
         assert_eq!(outcome.status, STATUS_WAIT);
-        assert_eq!(
-            outcome.due_at.as_deref(),
-            Some("2026-04-27T01:00:00.000Z")
-        );
+        assert_eq!(outcome.due_at.as_deref(), Some("2026-04-27T01:00:00.000Z"));
         let serialized = serde_json::to_value(&outcome).expect("serialize outcome");
         assert_eq!(serialized["dueAt"], "2026-04-27T01:00:00.000Z");
     }

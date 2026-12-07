@@ -77,6 +77,7 @@ fn main() -> ExitCode {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_check(
     definition_path: Option<String>,
     request_path: Option<String>,
@@ -219,8 +220,7 @@ fn run_lint(definition_path: &str) -> ExitCode {
         let value: serde_json::Value =
             serde_json::from_str(&output).expect("lint envelope should parse");
         println!("{output}");
-        if value["ok"] == serde_json::json!(true)
-            && value["value"]["ok"] == serde_json::json!(true)
+        if value["ok"] == serde_json::json!(true) && value["value"]["ok"] == serde_json::json!(true)
         {
             Ok(())
         } else {

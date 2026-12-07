@@ -221,7 +221,11 @@ pub(crate) fn record_signal_and_evaluate(
     if birth_channel {
         let trigger_hook_ids = trigger_hooks
             .iter()
-            .filter_map(|hook| hook.get("hookId").and_then(Value::as_str).map(str::to_string))
+            .filter_map(|hook| {
+                hook.get("hookId")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
             .collect::<Vec<_>>();
         let birth = BirthSignalRecord {
             source_id: source_id.to_string(),
