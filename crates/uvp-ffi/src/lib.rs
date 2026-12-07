@@ -12,9 +12,9 @@ fn to_rust_string(ptr: *const c_char) -> String {
 }
 
 fn into_c_string(value: String) -> *mut c_char {
-    let mut bytes = value.replace('\0', "\\u0000").into_bytes();
-    bytes.push(0);
-    unsafe { CString::from_vec_unchecked(bytes) }.into_raw()
+    CString::new(value.replace('\0', "\\u0000"))
+        .expect("NUL escaped")
+        .into_raw()
 }
 
 fn guard_ffi_panic(operation: &str, action: impl FnOnce() -> String) -> String {

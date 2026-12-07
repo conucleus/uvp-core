@@ -836,7 +836,7 @@
       "profile": "cloud_compat",
       "hookName": "BOTH",
       "hook": "buyer::(a.cmp +5s) & (b.cmp +10s) & c.cmp",
-      "now": "2026-04-27T00:00:00.000Z",
+      "now": "2026-04-27T00:00:00.900Z",
       "signals": [
         {
           "source": "buyer",

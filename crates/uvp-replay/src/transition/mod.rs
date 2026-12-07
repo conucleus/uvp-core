@@ -24,18 +24,19 @@ pub(crate) fn absorb_chain_observation(
         }
         "HookStatusChanged" => {
             let status = value_str(event, "status")?.to_string();
+            let key = format!(
+                "{}#{}",
+                order_key(value_str(event, "planId")?, value_str(event, "orderId")?),
+                value_str(event, "hookId")?
+            );
             if status == "ready" || status == "init" {
+                last_status.remove(&key);
                 return Ok(());
             }
             let due_at = event
                 .get("dueAt")
                 .and_then(Value::as_str)
                 .map(str::to_string);
-            let key = format!(
-                "{}#{}",
-                order_key(value_str(event, "planId")?, value_str(event, "orderId")?),
-                value_str(event, "hookId")?
-            );
             if last_status
                 .get(&key)
                 .is_some_and(|(previous_status, previous_due)| {

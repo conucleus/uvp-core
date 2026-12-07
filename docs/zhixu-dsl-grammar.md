@@ -20,7 +20,7 @@
 
 ## 0. 版本、范围与阅读路径
 
-- 覆盖对象：`kind: Zhixu`（核心秩序定义），以及作为双轨共享外围控制器规格的 `kind: Dock`（由 `uvp-core analyzeDock` 解析为 `uvp.dock.v1`，协议内核无 `supplierType: dock` / 内核态 `dock_link`，见 §7）。云轨另有运行时注册对象 `kind: Supplier`（形态与机制见 `uvp-cloud.md`）；链上轨道没有 `Supplier` 顶层对象——供应商档案、KYC/KYB、handler、能力标签与审核材料都是 Store 链下数据，链上只有 `UVPIdentityRegistry` 的 supplier 命名空间记录的 SID（UUID 编码的 `bytes32`）、其唯一 supplier account 与 `pending/active/suspended/revoked` 状态（见 `uvp-chain.md` 与 `docs/engineering/supplier-identity-model.md`）。
+- 覆盖对象：`kind: Zhixu`（核心秩序定义），以及作为双轨共享外围控制器规格的 `kind: Dock`（由 `uvp-core analyzeDock` 解析为 `uvp.dock.v1`，协议内核无 `supplierType: dock` / 内核态 `dock_link`，见 §7）。云轨另有运行时注册对象 `kind: Supplier`（形态与机制见 `uvp-cloud.md`）；链上轨道没有 `Supplier` 顶层对象——供应商档案、KYC/KYB、handler、能力标签与审核材料都是联邦 Store 链下数据（法务/合规背书与吊销分别由链下独立联邦 Store/CA 层与链上 `UVPComplianceAnchor` 承载），链上只有无许可、无 owner、无状态机的 2 态 `UVPIdentityRegistry` 记录的永久 1:1 `SID ↔ account` 绑定（SID 为 UUID 编码的 `bytes32`，自注册或经 EIP-712/EIP-1271 代付自注册后即刻永久生效，无 `pending/suspended/revoked` 状态机，见 `uvp-chain.md` 与 `docs/engineering/supplier-identity-model.md`）。
 - 编译器注册类型为：`apiVersion: uvp/v0` + `kind: Zhixu`（大小写敏感）。
 - 产物版本：本册对应同一语义批的中性分析与产物面为 `uvp.zhixuAnalysis.v1`（定义级分析）、`uvp.cloudAst.v1`（云侧 hook AST）、`uvp.cloudArtifact.v1`（云侧编译产物）、`uvp.hookPlan.v1`（链侧 hook plan）与 `uvp.onchainHookPlan.v1`（链上注册产物）；同一语义只存在当前版本。
 - 编译器请求面：默认 target 为 `analyze`（共享校验 + 完整 hook IR：stages/hooks 的 `rawExpression`、`normalizedExpression`、AST 与 `dependencies`，出生信号集，EvmStrict `signalCapabilities` 与 admissions 表达式/AST）；另有 `cloud`/`cloud_db`（云轨产物）。链侧 `hook_plan` lowering 归链轨 TS 编译器，本仓不再产出 legacy 产物。
@@ -49,9 +49,9 @@
 
 - **秩序（Zhixu）**：一份可复用的定义文档，声明一组阶段与它们的协作规则；内容派生身份（§2）。
 - **阶段（stage）**：秩序内一台完备的状态机，`{stage}` 单段寻址、秩序内全局唯一。
-- **因果链归属（`source`）**：同一份秩序内可以并存多条相互独立的**因果链**（Causal Chain），`stage.source` 用来标明该阶段属于哪一条因果链。例如在交易市场中，买方「借钱筹资 → 清点需求」是一条锚定买方的独立因果链（`buyer`），卖方「清洗商品 → 装箱」是另一条独立因果链（`seller`），它们天生各自独立演化，并不天然绑定同一笔交易；直到价格簿撮合成功后，才通过 Dock 或新秩序把两条因果链关联起来，生发出包含支付、运输等阶段的 `deal` 因果链。因此 `source` 不是物理发信地址，而是**因果来源归属**——在表达式中写 `buyer::...`，表示明确等待 `buyer` 这条因果链上的事实。
+- **因果链归属（`source`）**：同一份秩序内可以并存多条相互独立的**因果链**（Causal Chain），`stage.source` 用来标明该阶段属于哪一条因果链。例如在交易市场中，买方「借钱筹资 → 清点需求」是一条锚定买方的独立因果链（`buyer`），卖方「清洗商品 → 装箱」是另一条独立因果链（`seller`），它们天生各自独立演化，并不天然绑定同一笔交易；直到价格簿撮合成功后，才通过 Dock 或新秩序把两条因果链关联起来，生发出包含支付、运输等阶段的 `deal` 因果链。因此 `source` 不是物理发信地址，而是**因果来源归属**——在表达式中写 `buyer::...`，表示明确等待 `buyer` 这条因果链上的事实。**跨 `source` 公理**：不同 `source` 代表彼此独立的因果链，**跨 `source` 不存在逻辑运算**（单表达式锁定单一 `source`，以及 `validWhen` 禁止跨 `source` 的 `D032` 校验，均是刻意的设计护栏而非临时限制）；跨 `source` 交互本质上是纯事件唤醒——例如平台阶段在 `receiveSignals` 中分别监听独立的 `buyer::...` 与 `seller::...` 通道，在引擎之外完成撮合/业务裁决，再通过 `deal` 等出生信号（`trigger: true`）创建新订单。
 - **信号事实（signal fact）**：已经发生、不可改写的事件。事实在提交时确定其锚定订单：携带订单号的信号落在该订单；空订单号的出生信号在出生时由运行期生成订单号（按显式幂等键去重），并成为该订单的首条事实（§6）。
-- **执行者（executor）**：**角色，不是实体**——它只是“某个订单的某个 stage 当前由哪个 supplier 负责”的关系：`executor(orderId, stageId) = assignedSupplier(orderId, stageId)`。executor 没有自己的 ID、地址、表或余额；定义面写静态 `supplierID` 的阶段由该 supplier 承接，dynamic 阶段的 supplier 在订单运行期按单指派（stage→SID）。需要地址时按 assigned SID 的 supplier account 解析；各轨主体形态见实现层文档（链轨：SID 是 UUID 编码的 `bytes32`，supplierId→account 永久绑定，formal 使用要求 SID active——见 `uvp-chain.md`）。
+- **执行者（executor）**：**角色，不是实体**——它只是“某个订单的某个 stage 当前由哪个 supplier 负责”的关系：`executor(orderId, stageId) = assignedSupplier(orderId, stageId)`。executor 没有自己的 ID、地址、表或余额；定义面写静态 `supplierID` 的阶段由该 supplier 承接，dynamic 阶段的 supplier 在订单运行期按单指派（stage→SID）。需要地址时按 assigned SID 的 supplier account 解析；各轨主体形态见实现层文档（链轨：SID 是 UUID 编码的 `bytes32`，在无许可 2 态 `UVPIdentityRegistry` 中永久 1:1 绑定 `SID ↔ account`，注册即永久生效——见 `uvp-chain.md`）。
 - **订单（order）**：定义的一次执行轨迹；订单号由运行期生成（随机/nonce），调用方不可自报，出生去重依赖显式幂等键（§6.3/§6.4）。
 
 跨 zhixu 协作由三个正交问题构成，每个问题有专属机制——**这张表是全册的地图**：
@@ -172,7 +172,7 @@ Dock 是独立的外围控制器规格文档，不在 `Zhixu.spec` 内：`apiVer
 - 阶段完全不给出 `executor` 块时是 **dynamic 阶段**：必须可被其他阶段通过 `selectedStages` 覆盖到，否则编译拒绝（"没有分配 executor，也没有被 selectedStages 引用"）。覆盖解决的是"无 executor 块"的可达性与选择权归属，不豁免静态执行者的 supplierID 存在性；链轨把它作为 dynamic 阶段接受，并在订单运行期由 selector 按单指派 supplierId（详见 `uvp-chain.md` §2）。
 - 出生集非空的阶段由静态执行者承接（`supplierType` 为 `individual`/`organization`、`supplierID` 非空）；出生权只落在这类执行者上（协议内核无 `supplierType: dock`，见 §7）。
 - ⚠ **阶段物化门（onchain 接受域，core 裁决、`analyze` 内执行）**：uvp-core 在 `analyze` 的链轨接受域执行该闸——链上阶段只能由本阶段 order-trigger（出生槽位）hook 或 EMIT_READY hook 物化，每个阶段都必须具备至少一个物化路径：既无出生信号又无 `receiveSignals` 的阶段编译为零 hook、永不可物化且无恢复路径，整体拒绝；**不给出 `executor` 块的阶段是 dynamic 阶段，由自身 receive hook 的 EMIT_READY 物化**（TS lowering 产物带 dynamic executor 位 32，plan 不为它写 default supplier/route/binding），不再按“无 executor 即纯 watcher 死锁”拒绝，但执行者拓扑仍要求它被其他阶段的 `selectedStages` 从静态执行者可达，且运行期在首个信号前必须由 selector 指派 supplierId；cloud 产物面免检。闸的完整叙述（EMIT_READY 编译形态、dynamic 阶段的 supplier 指派与 `StageSupplierNotAssigned`、`submitSignal` 恒 revert `UnknownHook` 等链上后果）见 `uvp-chain.md`。
-- ⚠ 表达"谁有权指定别的阶段执行者"只看 `selectedStages`；阶段执行者类型只看 `executor.supplierType`。链轨的 selector 必须是 selector 阶段当单的 assigned supplier account（无 orderCreator 旁路），被指派 SID 必须 active（`isActiveSupplier`）。
+- ⚠ 表达"谁有权指定别的阶段执行者"只看 `selectedStages`；阶段执行者类型只看 `executor.supplierType`。链轨的 selector 必须是 selector 阶段当单的 assigned supplier account（无 orderCreator 旁路），被指派 SID 必须已在 `UVPIdentityRegistry` 注册（`isActiveSupplier` 检查绑定非零）。
 - ⚠ 对会创建新订单的阶段，出生声明面只有出生信号一条建单通道：`sendSignals[].trigger: true`（空订单号提交时出生，§6）；dock 不创建订单（§7），`str`/`cmp` 等信号名没有内建建单语义，订单号不可自报（§1）。
 
 onchain 实现层的附加接受域见 `uvp-chain.md`（uvp-eth 根）：
@@ -236,7 +236,7 @@ duration     := positiveInteger ("s" | "m" | "h" | "d")
 
 **同单事实的引用规则**：hook 表达式只表达"在本订单上下文里某条事实是否已发生"；每个 `stage.signal` 目标必须在本定义内真实存在且属于其所属阶段声明的 `sendSignals`，头 source 必须与每个目标的 stage source 一致（§5.2）。它是订单内事实判定，不是逐事件通知；跨订单/跨秩序的事实级联只有静态 Dock 的发射条件映射（§7）。
 
-**同单 hook 的 header source 语义**：header source 类必须是本 zhixu 内声明的 source 类，且编译期硬校验它必须等于条件中引用的每个目标 stage 的 source（不一致直接拒绝）。它不要求等于接收阶段自身的 source——hook 在接收阶段所在订单的上下文内求值，订单对该 zhixu 的全部阶段可见。因此"hook header ≠ 接收阶段自身 source"合法，但语义是**在本订单上等一条落在别的 source 类上的信号**，不是"别的订单上每发生一次就通知我"——后者在语言层没有表达形态，事实级联只能走静态 Dock（§7）。
+**同单 hook 的 header source 语义**：header source 类必须是本 zhixu 内声明的 source 类，且编译期硬校验它必须等于条件中引用的每个目标 stage 的 source（不一致直接拒绝——单表达式锁定单一 `source`，体现 §1「不同 `source` 是独立因果链、跨 `source` 不存在逻辑运算」公理）。它不要求等于接收阶段自身的 source——hook 在接收阶段所在订单的上下文内求值，订单对该 zhixu 的全部阶段可见。因此"hook header ≠ 接收阶段自身 source"合法，但语义是**在本订单上通过独立 `receiveSignals` 通道做纯事件唤醒（等待落在别的 source 类上的信号）**，不是"跨 `source` 做逻辑组合"或"别的订单上每发生一次就通知我"——跨订单事实级联只能走静态 Dock（§7），跨 `source` 撮合由平台阶段分别监听各 `source` 通道并在引擎外裁决后以出生信号创建新订单。
 
 ### 5.3 示例（有效/无效）
 
@@ -348,7 +348,7 @@ sendSignals:
 
 ### 6.1 提交管线与出生判定
 
-一次 signal 提交的输入是 `(stage, signal, orderId?, payload, resources, submitter/signature)`；文件写入按 §4.1 的四模式提交——bare file 不进入本管线，atomic signal+file 的 signal 部分走本管线、文件部分与 signal 同笔原子生效。语言层裁决以下步骤（权限/签名/时限等请求级闸由各轨实现层负责——链轨的发信权按 source 阶段 assigned supplier account 校验（SID 必须 active），见 `uvp-chain.md` §6）：
+一次 signal 提交的输入是 `(stage, signal, orderId?, payload, resources, submitter/signature)`；文件写入按 §4.1 的四模式提交——bare file 不进入本管线，atomic signal+file 的 signal 部分走本管线、文件部分与 signal 同笔原子生效。语言层裁决以下步骤（权限/签名/时限等请求级闸由各轨实现层负责——链轨的发信权按 source 阶段 assigned supplier account 校验（SID 必须已在 `UVPIdentityRegistry` 注册），见 `uvp-chain.md` §6）：
 
 1. **成员检查**：stage 必须存在；`signal ∈ stage.sendSignals`，否则拒绝（具名 `SIGNAL_NOT_IN_SEND_SIGNALS` 一类入口错误）。
 2. **确定上下文**：`orderId` 为空 → **空订单上下文**（无 facts/files）；`orderId` 非空 → 订单必须存在，不存在即拒绝；随后在订单上下文求值。

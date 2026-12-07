@@ -136,7 +136,26 @@ pub fn semantic_fingerprint(expr: &Expr) -> String {
 }
 
 pub fn same_expr(a: &Expr, b: &Expr) -> bool {
-    a == b
+    match (a, b) {
+        (Expr::Signal(la), Expr::Signal(lb)) => la == lb,
+        (Expr::Not(la), Expr::Not(lb)) => same_expr(la, lb),
+        (Expr::And(la), Expr::And(lb)) | (Expr::Or(la), Expr::Or(lb)) => {
+            la.len() == lb.len() && la.iter().zip(lb.iter()).all(|(x, y)| same_expr(x, y))
+        }
+        (
+            Expr::Delay {
+                expr: la,
+                duration_seconds: da,
+                ..
+            },
+            Expr::Delay {
+                expr: lb,
+                duration_seconds: db,
+                ..
+            },
+        ) => da == db && same_expr(la, lb),
+        _ => false,
+    }
 }
 
 pub fn ready_implies(a: &Expr, b: &Expr) -> ProofResult {
@@ -526,10 +545,40 @@ fn expr_str(expr: &Expr) -> String {
     normalize_tight(expr)
 }
 
+fn semantic_key(expr: &Expr) -> String {
+    match expr {
+        Expr::Signal(signal) => signal.clone(),
+        Expr::Not(inner) => format!("~({})", semantic_key(inner)),
+        Expr::Delay {
+            expr,
+            duration_seconds,
+            ..
+        } => format!("({})+{}s", semantic_key(expr), duration_seconds),
+        Expr::And(terms) => format!(
+            "({})",
+            terms
+                .iter()
+                .map(semantic_key)
+                .collect::<Vec<_>>()
+                .join("&")
+        ),
+        Expr::Or(terms) => format!(
+            "({})",
+            terms
+                .iter()
+                .map(semantic_key)
+                .collect::<Vec<_>>()
+                .join("|")
+        ),
+    }
+}
+
 fn lint_duplicate_terms(group: &SpannedExpr, hook_name: &str, out: &mut Vec<LintDiagnostic>) {
     let mut seen: BTreeMap<String, Vec<&SpannedExpr>> = BTreeMap::new();
     for child in &group.children {
-        seen.entry(expr_str(&child.expr)).or_default().push(child);
+        seen.entry(semantic_key(&child.expr))
+            .or_default()
+            .push(child);
     }
     for (_, occurrences) in seen {
         if occurrences.len() < 2 {
@@ -612,7 +661,7 @@ fn lint_absorbed_terms(group: &SpannedExpr, hook_name: &str, out: &mut Vec<LintD
     let is_and = matches!(group.expr, Expr::And(_));
     for (index, left) in group.children.iter().enumerate() {
         for right in &group.children[index + 1..] {
-            if expr_str(&left.expr) == expr_str(&right.expr) {
+            if same_expr(&left.expr, &right.expr) {
                 continue;
             }
             if same_base_delays(&left.expr, &right.expr) {
@@ -694,114 +743,84 @@ fn lint_dominated_delays(group: &SpannedExpr, hook_name: &str, out: &mut Vec<Lin
     let mut delay_groups: BTreeMap<String, Vec<&SpannedExpr>> = BTreeMap::new();
     for child in &group.children {
         if let Expr::Delay { expr: base, .. } = &child.expr {
-            delay_groups.entry(expr_str(base)).or_default().push(child);
+            delay_groups
+                .entry(semantic_key(base))
+                .or_default()
+                .push(child);
         }
     }
     for (_, members) in delay_groups {
         if members.len() < 2 {
             continue;
         }
-        let durations: Vec<i64> = members
-            .iter()
-            .map(|member| match &member.expr {
-                Expr::Delay {
-                    duration_seconds, ..
-                } => *duration_seconds,
-                _ => 0,
-            })
-            .collect();
-        if durations.windows(2).all(|window| window[0] == window[1]) {
-            continue;
-        }
-        let dominated_index = if is_and {
-            durations
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, duration)| **duration)
-                .map(|(index, _)| index)
-        } else {
-            durations
-                .iter()
-                .enumerate()
-                .max_by_key(|(_, duration)| **duration)
-                .map(|(index, _)| index)
-        };
-        let Some(dominated_index) = dominated_index else {
-            continue;
-        };
-        let dominated = members[dominated_index];
-        let dominated_duration = match &dominated.expr {
+        let duration_of = |member: &&SpannedExpr| match &member.expr {
             Expr::Delay {
                 duration_seconds, ..
             } => *duration_seconds,
             _ => 0,
         };
-        let strictly_dominates = |candidate: i64| {
-            if is_and {
-                candidate > dominated_duration
-            } else {
-                candidate < dominated_duration
-            }
+        let dominator = if is_and {
+            members.iter().max_by_key(|member| duration_of(member))
+        } else {
+            members.iter().min_by_key(|member| duration_of(member))
         };
-        let dominator = members
-            .iter()
-            .enumerate()
-            .filter(|(index, member)| {
-                *index != dominated_index
-                    && matches!(&member.expr,
-                        Expr::Delay { duration_seconds, .. } if strictly_dominates(*duration_seconds))
-            })
-            .map(|(_, member)| member)
-            .max_by_key(|member| match &member.expr {
-                Expr::Delay {
-                    duration_seconds, ..
-                } => *duration_seconds,
-                _ => 0,
-            });
         let Some(dominator) = dominator else {
             continue;
         };
-        out.push(LintDiagnostic {
-            code: "UVP-L004",
-            severity: Severity::Warning,
-            category: Category::Temporal,
-            hook_name: Some(hook_name.to_string()),
-            message: format!(
-                "dominated delay in {} group: `{}` is dominated by `{}`",
-                group_kind(group),
-                expr_str(&dominated.expr),
-                expr_str(&dominator.expr)
-            ),
-            explanation: Some(if is_and {
-                "the conjunction only becomes ready after the longest delay, so the shorter \
-                 delay on the same operand is redundant"
-                    .to_string()
+        let dominator_duration = duration_of(dominator);
+        let is_dominated = |candidate: i64| {
+            if is_and {
+                candidate < dominator_duration
             } else {
-                "the disjunction becomes ready at the earliest branch, so the longer delay on \
-                 the same operand never uniquely fires"
-                    .to_string()
-            }),
-            primary_span: Some(dominated.span),
-            related_spans: vec![RelatedSpan {
-                span: dominator.span,
-                label: "dominating delay".to_string(),
-            }],
-            proof: Some(if is_and {
-                LintProof {
-                    kind: "ready_implication",
-                    rule: Some("delay_dominance"),
-                    premise: Some(expr_str(&dominator.expr)),
-                    conclusion: Some(expr_str(&dominated.expr)),
-                }
-            } else {
-                LintProof {
-                    kind: "ready_implication",
-                    rule: Some("delay_dominance"),
-                    premise: Some(expr_str(&dominated.expr)),
-                    conclusion: Some(expr_str(&dominator.expr)),
-                }
-            }),
-        });
+                candidate > dominator_duration
+            }
+        };
+        for dominated in &members {
+            if !is_dominated(duration_of(dominated)) {
+                continue;
+            }
+            out.push(LintDiagnostic {
+                code: "UVP-L004",
+                severity: Severity::Warning,
+                category: Category::Temporal,
+                hook_name: Some(hook_name.to_string()),
+                message: format!(
+                    "dominated delay in {} group: `{}` is dominated by `{}`",
+                    group_kind(group),
+                    expr_str(&dominated.expr),
+                    expr_str(&dominator.expr)
+                ),
+                explanation: Some(if is_and {
+                    "the conjunction only becomes ready after the longest delay, so the shorter \
+                     delay on the same operand is redundant"
+                        .to_string()
+                } else {
+                    "the disjunction becomes ready at the earliest branch, so the longer delay on \
+                     the same operand never uniquely fires"
+                        .to_string()
+                }),
+                primary_span: Some(dominated.span),
+                related_spans: vec![RelatedSpan {
+                    span: dominator.span,
+                    label: "dominating delay".to_string(),
+                }],
+                proof: Some(if is_and {
+                    LintProof {
+                        kind: "ready_implication",
+                        rule: Some("delay_dominance"),
+                        premise: Some(expr_str(&dominator.expr)),
+                        conclusion: Some(expr_str(&dominated.expr)),
+                    }
+                } else {
+                    LintProof {
+                        kind: "ready_implication",
+                        rule: Some("delay_dominance"),
+                        premise: Some(expr_str(&dominated.expr)),
+                        conclusion: Some(expr_str(&dominator.expr)),
+                    }
+                }),
+            });
+        }
     }
 }
 

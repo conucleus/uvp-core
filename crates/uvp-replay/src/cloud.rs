@@ -66,10 +66,11 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
                 fact.signal_name
             )));
         }
-        facts.push((
-            fact.signal_name.clone(),
-            parse_cloud_time(&fact.arrived_at)?,
-        ));
+        let arrived_at = parse_cloud_time(&fact.arrived_at)?;
+        if arrived_at > now {
+            continue;
+        }
+        facts.push((fact.signal_name.clone(), arrived_at));
     }
     // 走带防线：按 arrived_at 稳定排序。entry().or_insert 的「保最早」语
     // 义保的是先见值而非最小值——若调用方喂入乱序（后到事实时刻更早），
@@ -91,48 +92,56 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
         signals.entry(name).or_insert(arrived_at);
         index += 1;
         let mut step = eval_step(&decoded, &signals, arrived_at, &mut status, &mut terminal)?;
-        while !terminal && step.state == EvalState::Wait {
-            let Some(mut due_at) = step.ready_at else {
-                break;
+        while !terminal {
+            let (mut due_at, slack_ms) = match step.state {
+                EvalState::Wait => {
+                    let Some(due_at) = step.ready_at else {
+                        break;
+                    };
+                    (due_at, MATURITY_DECISION_SLACK_MS)
+                }
+                EvalState::Ready => {
+                    let Some(expires_at) = step.expires_at else {
+                        break;
+                    };
+                    (expires_at, 0)
+                }
+                EvalState::Impossible | EvalState::NeedsMore => break,
             };
-            let mut decision_at = due_at
-                .checked_add_signed(chrono::Duration::milliseconds(MATURITY_DECISION_SLACK_MS))
-                .ok_or_else(|| {
-                    ReplayError::Message(
-                        "maturity decision point overflows the replay timestamp range".to_string(),
-                    )
-                })?;
+            let mut decision_at = decision_time(due_at, slack_ms)?;
+            let expected_state = step.state;
             while index < facts.len() && facts[index].1 < due_at {
                 let (name, arrived_at) = facts[index].clone();
                 signals.entry(name).or_insert(arrived_at);
                 index += 1;
                 step = eval_step(&decoded, &signals, arrived_at, &mut status, &mut terminal)?;
-                if terminal || step.state != EvalState::Wait {
+                if terminal || step.state != expected_state {
                     break;
                 }
-                if let Some(new_due_at) = step.ready_at {
+                let next_due = match expected_state {
+                    EvalState::Wait => step.ready_at,
+                    EvalState::Ready => step.expires_at,
+                    EvalState::Impossible | EvalState::NeedsMore => None,
+                };
+                if let Some(new_due_at) = next_due {
                     if new_due_at != due_at {
                         due_at = new_due_at;
-                        decision_at = due_at
-                            .checked_add_signed(chrono::Duration::milliseconds(
-                                MATURITY_DECISION_SLACK_MS,
-                            ))
-                            .ok_or_else(|| {
-                                ReplayError::Message(
-                                    "maturity decision point overflows the replay timestamp range"
-                                        .to_string(),
-                                )
-                            })?;
+                        decision_at = decision_time(due_at, slack_ms)?;
                     }
+                } else {
+                    break;
                 }
             }
-            if terminal || step.state != EvalState::Wait {
+            if terminal || step.state != expected_state {
+                continue;
+            }
+            if expected_state == EvalState::Ready && step.expires_at.is_none() {
                 break;
             }
             if decision_at > now {
                 // 处于 [due_at, due_at + 1ms) 宽限窗内或尚未到达 due_at：保持 wait，
                 // 不超前时钟求值、也不在宽限窗内提前截断为 now 造成 ready↔cxl 非单调翻转。
-                if now >= due_at {
+                if slack_ms > 0 && now >= due_at {
                     in_maturity_grace = true;
                 }
                 break;
@@ -154,6 +163,19 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
     Ok(CloudReplayOutcome { status })
 }
 
+fn decision_time(due_at: DateTime<Utc>, slack_ms: i64) -> Result<DateTime<Utc>> {
+    if slack_ms == 0 {
+        return Ok(due_at);
+    }
+    due_at
+        .checked_add_signed(chrono::Duration::milliseconds(slack_ms))
+        .ok_or_else(|| {
+            ReplayError::Message(
+                "maturity decision point overflows the replay timestamp range".to_string(),
+            )
+        })
+}
+
 fn eval_step(
     decoded: &DecodedCompiledHook,
     signals: &BTreeMap<String, DateTime<Utc>>,
@@ -167,7 +189,7 @@ fn eval_step(
     match evaluated.state {
         EvalState::Ready => {
             *status = STATUS_READY;
-            *terminal = true;
+            *terminal = evaluated.ready_at.is_some();
         }
         EvalState::Impossible => {
             *status = STATUS_CXL;

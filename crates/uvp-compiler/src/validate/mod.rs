@@ -288,6 +288,11 @@ pub(crate) fn validate_stage_executors(entries: &[StageEntry], bindings: &[Value
                 "{}.executor.supplierID is required when supplierType is {:?}",
                 entry.stage_identifier, executor.supplier_type
             ));
+        } else if supplier_id != supplier_id.trim() {
+            issues.push(format!(
+                "{}.executor.supplierID {supplier_id:?} has surrounding whitespace",
+                entry.stage_identifier
+            ));
         } else if supplier_id.len() > MAX_SUPPLIER_ID_BYTES {
             issues.push(format!(
                 "{}.executor.supplierID {supplier_id:?} exceeds 36 bytes (uuid-length executor identity)",

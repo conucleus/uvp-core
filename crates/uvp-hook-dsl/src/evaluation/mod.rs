@@ -71,6 +71,7 @@ pub struct DecodedCompiledHook {
 pub struct HookEval {
     pub state: EvalState,
     pub ready_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<DateTime<Utc>>,
 }
 
 impl DecodedCompiledHook {
@@ -96,6 +97,7 @@ impl DecodedCompiledHook {
         Ok(HookEval {
             state: evaluated.state,
             ready_at: evaluated.ready_at,
+            expires_at: evaluated.expires_at,
         })
     }
 }
@@ -155,7 +157,7 @@ pub fn decode_compiled_hook(ast: &Value, gate: Gate) -> Result<DecodedCompiledHo
 pub fn eval_compiled_hook(req: EvalCompiledHookRequest) -> Result<EvalCompiledHookOutput> {
     let decoded = decode_compiled_hook(&req.ast, req.gate)?;
     let now = parse_time(&req.now, req.profile)?;
-    let signals = signal_map(req.signals, req.profile)?;
+    let signals = signal_map(req.signals, req.profile, now)?;
     let result = eval_expr(&decoded.expr, &decoded.source, &signals, now)?;
 
     Ok(EvalCompiledHookOutput {
@@ -178,7 +180,11 @@ fn format_eval_timestamp(ts: DateTime<Utc>) -> String {
     ts.to_rfc3339_opts(fmt, true)
 }
 
-fn signal_map(signals: Vec<SignalFact>, profile: Profile) -> Result<BTreeMap<String, SignalEntry>> {
+fn signal_map(
+    signals: Vec<SignalFact>,
+    profile: Profile,
+    now: DateTime<Utc>,
+) -> Result<BTreeMap<String, SignalEntry>> {
     let mut result = BTreeMap::new();
     for signal in signals {
         if !signal.source.is_empty()
@@ -196,6 +202,9 @@ fn signal_map(signals: Vec<SignalFact>, profile: Profile) -> Result<BTreeMap<Str
             )));
         }
         let received_at = parse_time(&signal.received_at, profile)?;
+        if received_at > now {
+            continue;
+        }
         result
             .entry(signal_key(&signal.source, &signal.signal_name))
             .and_modify(|existing: &mut SignalEntry| {
