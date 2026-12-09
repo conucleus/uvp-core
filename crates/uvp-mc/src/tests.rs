@@ -883,6 +883,31 @@ fn or_arm_negation_and_same_site_polarity_match_exhaustive() {
             }]
         }
     });
+    let shape_c = json!({
+        "apiVersion": "uvp/v0",
+        "kind": "Zhixu",
+        "metadata": {"name": "mc_shape_double_neg_delay"},
+        "spec": {
+            "platform": {"type": "cloud"},
+            "nucleation": {"id": "core_org"},
+            "stages": [{
+                "name": "lane",
+                "source": "buyer",
+                "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
+                "sendSignals": [
+                    {"name": "a"},
+                    {"name": "b"},
+                    {"name": "out", "validWhen": ["buyer::~((lane.a & ~lane.b) + 10s)"]}
+                ],
+                "receiveSignals": {"H": "buyer::lane.a"}
+            }]
+        }
+    });
+    let parsed_c = crate::vocab::parse_predicate("buyer::~((lane.a & ~lane.b) + 10s)")
+        .expect("double negation delay parses");
+    let pos_c = crate::vocab::positive_signal_atoms(&parsed_c.expr, "buyer");
+    assert!(pos_c.iter().any(|atom| atom == "buyer::lane.b"), "double-negated b must be positive: {pos_c:?}");
+    assert!(!pos_c.iter().any(|atom| atom == "buyer::lane.a"), "single-negated a must not be positive: {pos_c:?}");
     let cases: Vec<(serde_json::Value, Vec<Check>)> = vec![
         (
             shape_a,
@@ -910,6 +935,20 @@ fn or_arm_negation_and_same_site_polarity_match_exhaustive() {
                     intents: vec!["buyer::lane.out".to_string()],
                 },
                 check("b-bad", CheckKind::BadState, "buyer::lane.out"),
+            ],
+        ),
+        (
+            shape_c,
+            vec![
+                Check {
+                    id: "c-closed".to_string(),
+                    kind: CheckKind::AdmissionClosed,
+                    description: None,
+                    when: Some("buyer::lane.a".to_string()),
+                    predicate: None,
+                    intents: vec!["buyer::lane.out".to_string()],
+                },
+                check("c-bad", CheckKind::BadState, "buyer::lane.out"),
             ],
         ),
     ];
