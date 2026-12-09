@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
-    println!("cargo:rerun-if-env-changed=UVP_CORE_GIT_REV");
+    println!("cargo:rerun-if-env-changed=UVP_FFI_GIT_REV");
     let manifest_dir =
         PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"));
     let workspace_root = manifest_dir
@@ -16,21 +16,16 @@ fn main() {
 
     emit_git_rerun_triggers(&workspace_root);
 
-    let (git_rev, fingerprint) = match std::env::var("UVP_CORE_GIT_REV") {
-        Ok(rev) if !rev.trim().is_empty() => {
-            let trimmed = rev.trim().to_string();
-            (trimmed.clone(), format!("git-{trimmed}"))
-        }
+    let fingerprint = match std::env::var("UVP_FFI_GIT_REV") {
+        Ok(rev) if !rev.trim().is_empty() => format!("git-{}", rev.trim()),
         _ => match git_head_content_tree(&workspace_root) {
-            Some(rev) => (rev.clone(), format!("git-{rev}")),
-            None => {
-                let pkg_version =
-                    std::env::var("CARGO_PKG_VERSION").expect("cargo sets CARGO_PKG_VERSION");
-                (String::new(), format!("no-git-{pkg_version}"))
-            }
+            Some(rev) => format!("git-{rev}"),
+            None => format!(
+                "no-git-{}",
+                std::env::var("CARGO_PKG_VERSION").expect("cargo sets CARGO_PKG_VERSION")
+            ),
         },
     };
-    println!("cargo:rustc-env=UVP_CORE_GIT_REV={git_rev}");
     println!("cargo:rustc-env=UVP_BUILD_FINGERPRINT={fingerprint}");
 }
 

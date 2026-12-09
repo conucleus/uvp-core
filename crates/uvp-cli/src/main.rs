@@ -145,10 +145,13 @@ fn run_lint(path: &str, format: &str, deny: &[String]) -> ExitCode {
         }
     }
     let report = &value["value"];
-    if format == "json" {
-        println!("{}", serde_json::to_string(&value).unwrap_or(envelope));
-    } else {
-        print_lint_text(report);
+    match format {
+        "json" => println!("{}", serde_json::to_string(&value).unwrap_or(envelope)),
+        "text" => print_lint_text(report),
+        _ => {
+            eprintln!("error: unsupported --format value {format:?} (expected \"text\" or \"json\")");
+            return ExitCode::FAILURE;
+        }
     }
     match denied(&value, deny) {
         Ok(true) => ExitCode::FAILURE,

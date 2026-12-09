@@ -75,9 +75,13 @@
 
 定义身份是内容派生 uid `zx-<32hex>`——preimage 为定义文档 canonical JSON 剔除**展示字段与非逻辑选择器**（`metadata.name`、`metadata.annotations`、`metadata.labels`、`spec.platform`、`spec.nucleation`）后的形态，`keccak256("uvp:definition-uid:v2:" + canonical)` 取摘要前 32 hex。`spec.stages`、`spec.stages[].sendSignals`/`receiveSignals`/`executor`/`fileWriteTargets` 等定义逻辑的内容照常参与派生；`spec.platform` 的 `type`/`provider`/`network`/`version`/`params`、`spec.nucleation` 的 `id`/`params` 与 `metadata.labels` 一律不进入 preimage。因此同一份 Zhixu 逻辑在云轨与链轨之间移植（例如 `platform.type: cloud` ↔ `blockchain`、换 `network`、换 `nucleation.id`、换 labels）得到**完全相同**的 `definitionUid`，Dock 里的 `from.zhixu`/`to.zhixu` 引用无需随之更新；链轨 `planHash` 仍把 `platform` 纳入产物承诺（§3.2），跨轨/跨网移植会生成新的链轨 plan 身份，但定义 uid 不变。同一内容跨环境、跨轨得到同一 uid：重复发布是幂等 no-op，内容一变即新身份——不存在「重发布一个定义」的概念。唯一限定（YAML 裸标量）：「同一内容」以装载器解析后的结果为准——裸标量（`010`、`Y`/`yes`/`on`、`0b101`、`1_000` 一类）在 Rust / TS / Go 三轨装载器下解析结果真分歧（`uvp-core` `fixtures/yaml/yaml-scalar-parity.v1.json` 语料逐格钉住），同一 YAML 文件跨轨可派生出不同 uid；值位书写一律用带引号字符串是作者纪律（对照行见 `uvp-chain.md` 附录 B）。DSL 壳不携带任何身份——`metadata.uid` 一旦出现即按未知字段响亮拒绝（uvp-core `deny_unknown_fields` 口径），uid 恒由发布方按内容派生后写入，作者不手写。权威实现是 Rust `uvp_ir::derive_definition_uid`（domain 常量 `uvp:definition-uid:v2`）；链轨 TS 编译器同公式、共享金向量互钉（见 `uvp-chain.md`）。日志与错误消息按 `name(uid前8hex)` 渲染。云轨运行时零哈希，机器面寻址键即该 uid；跨秩序引用一律按 uid 精确指向（§7）。
 
-### 2.2 事实不可改写与 first-win
+### 2.2 事实不可改写、单信号全序与 first-win
 
-事实不是布尔值：布尔可以在 true/false 之间变化，已经发生的信号事实不能通过改写字段重新变成"没有发生"。同一事实的重复外部提交按 first-win 幂等吸收（不重复推进、不再过发射适格筛）——引擎内部写入口自带存在性预检，冲突即数据流事故；互斥事实按接收时序裁决——先成立者成为事实，后到者留在审计记录里但不再激活已判负的分支。表达式描述的是时间线上事实是否存在，不是可被后写值覆盖的 true/false。
+事实不是布尔值：布尔可以在 true/false 之间变化，已经发生的信号事实不能通过改写字段重新变成"没有发生"。
+
+**无批信号、单信号严格全序**：协议与引擎不存在「批信号（Batch）」概念，同一订单内也绝不存在「同一时刻并列受理的两条信号」。每条外部信号都是严格独立的原子事件，必须排队按受理序逐条过适格门、逐条落账、逐条推进求值——哪怕两条信号的墙钟时间戳偶然落在同一刻度，它们在因果模型上依然有严格先后，绝不合并为同一批。以 `A` 声明 `validWhen: ~B`、`B` 声明 `validWhen: A` 为例，先后顺序直接决定各自能否入库，因此任何语义推导、重放与实现都以单条串行受理为前提（另见 §5.6「无多信号批量提交」）。
+
+同一事实的重复外部提交按 first-win 幂等吸收（不重复推进、不再过发射适格筛）——引擎内部写入口自带存在性预检，冲突即数据流事故；互斥事实按接收时序裁决——先成立者成为事实，后到者留在审计记录里但不再激活已判负的分支。表达式描述的是时间线上事实是否存在，不是可被后写值覆盖的 true/false。
 
 ### 2.3 出生信号集不可变
 
@@ -131,7 +135,7 @@ Dock 是独立的外围控制器规格文档，不在 `Zhixu.spec` 内：`apiVer
 | `spec.platform.network` | `string` | 否 | 网络/运行域标签；无行为语义——不进入 `definitionUid`，随 platform 进入链轨 `planHash`，换网生成新的链轨 plan 身份但不改变定义 uid。 |
 | `spec.platform.version` / `.params` | `string` / `map` | 否 | 平台版本/扩展参数；同样不进入 `definitionUid`。 |
 
-**`spec.nucleation`**：`id`（必填，凝结核主体标识）+ `params`（可选）。凝结核字段是必填的形式面：**不参与定义身份派生**（§2.1），也无任何协议语义——预留、无行为。
+**`spec.nucleation`**：可选；若提供，`id`（凝结核主体标识）+ `params`（可选）。凝结核字段**不参与定义身份派生**（§2.1），也无任何协议语义——预留、无行为。
 
 **`spec.stages`**：
 
@@ -306,7 +310,7 @@ buyer::b.cmp & ~((a.cmp +5s) +10s)      # 否决位操作数内禁止嵌套延�
 | 语义 | 同单判决：事实到达/唤醒时求值，驱动推进 | 发射适格：外部提交到达时按 pre-state（不含本发）判定"此刻允不允许这一发" |
 | 正锚要求 | 根与 `\|` 分支必须含正向锚点 | 根与顶层 `\|` 无正锚要求——裸否定（`~A`）、裸衰减根（`buyer::~(validate.rejected + 14d)`）合法；但每个 `Delay` 操作数子树必须具备确定正锚（`Delay` 内 `\|` 各分支均须含正信号锚点，拒绝 `(~A)+5s` 与 `(~A \| B)+5s`） |
 | 否决位合法位 | 仅 `&` 直接子项 | 否定无位置限制——根位、`\|` 分支、`&` 子项均合法；仍拒三点：`~` 操作数词表与钩子位相同（裸信号或延时表达式——双重否定 `~(~A)`、组合否定 `~(A&B)` 拒），`Delay` 操作数须全分支有正锚，嵌套延时禁令两档同闸（延时操作数内不得再含延时节点，`(A & ~(B+14d))+5s` 按嵌套延时报错） |
-| 相同项 | duration 字面量语法与 30 天上限、`~` 操作数词表、两段式寻址与身份闸、深度上限 | 同左 |
+| 相同项 | duration 字面量语法与 1825 天上限、`~` 操作数词表、两段式寻址与身份闸、深度上限 | 同左 |
 
 **列表形态**：`validWhen` 是 `{source}::{condition}` 的完整表达式列表。逐项独立过筛（适格位是最宽容档，规则项内全覆盖）；**禁止跨 source 的 `validWhen`**——全体项 header source 必须等于所属阶段的 `source`（否则编译拒绝 `D032`）；编译期折叠为一棵 AND（N=1 形态不变），依赖取并集，`rawExpression` 逐项以数组保留进 admissions 供诊断。缺键=无条件发射；空数组/空项拒绝（提示删键）。
 
@@ -592,7 +596,7 @@ spec:
 | `metadata.labels` | map | 否 | 不参与定义身份派生（仅展示/检索） | §3.1 |
 | `metadata.annotations` | map | 否 | 不参与任何身份/哈希 | §3.1 |
 | `spec.platform.type` | string | 是 | 轨道声明（cloud/blockchain/cbdc；不参与 `definitionUid`，仅进入链轨 `planHash`——跨轨移植不产生新 UID） | §3.2 |
-| `spec.nucleation.id` | string | 是 | 凝结核标识 | §3.2 |
+| `spec.nucleation.id` | string | 否 | 凝结核标识（可选；不参与身份派生） | §3.2 |
 | `spec.stages` | array | 是 | 至少 1 个 | §3.2 |
 | `stage.name` | string | 是 | 秩序内唯一 | §4 |
 | `stage.source` | string | 是 | ≤36B plain identifier | §4 |

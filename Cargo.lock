@@ -772,7 +772,6 @@ name = "uvp-ffi"
 version = "0.1.0"
 dependencies = [
  "serde_json",
- "sha3",
  "uvp-compiler",
  "uvp-hook-dsl",
  "uvp-ir",
