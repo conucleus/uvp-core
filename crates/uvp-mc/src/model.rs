@@ -171,21 +171,26 @@ pub fn enabled_actions(
             .any(|(i, epoch)| universe[i] && relevant[i] && epoch.is_none());
         if at_boundary && has_unlanded_relevant {
             let mut cuts = vec![state.now, to_epoch];
-            let mut frontier: Vec<i64> = deadlines.clone();
-            let mut seen: BTreeSet<i64> = frontier.iter().copied().collect();
-            while let Some(point) = frontier.pop() {
-                for site in delay_sites {
-                    let dur_ms = site.duration_seconds.saturating_mul(MS_PER_SEC);
-                    if dur_ms <= 0 {
-                        continue;
-                    }
-                    let critical = point.saturating_sub(dur_ms);
-                    if critical > state.now && seen.insert(critical) {
-                        if critical < to_epoch {
-                            cuts.push(critical);
-                        }
-                        frontier.push(critical);
-                    }
+            // Each DelaySite can fire at most once along any trace (signals are monotonic),
+            // so backward multi-hop cut points subtract each site's duration at most once.
+            let mut reachable: BTreeSet<i64> = deadlines.iter().copied().collect();
+            for site in delay_sites {
+                let dur_ms = site.duration_seconds.saturating_mul(MS_PER_SEC);
+                if dur_ms <= 0 {
+                    continue;
+                }
+                let next_points: Vec<i64> = reachable
+                    .iter()
+                    .filter_map(|&point| {
+                        let critical = point.saturating_sub(dur_ms);
+                        (critical > state.now).then_some(critical)
+                    })
+                    .collect();
+                reachable.extend(next_points);
+            }
+            for critical in reachable {
+                if critical > state.now && critical < to_epoch {
+                    cuts.push(critical);
                 }
             }
             cuts.sort_unstable();
