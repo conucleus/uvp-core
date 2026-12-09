@@ -909,7 +909,8 @@ pub fn lint_yaml_ambiguous_scalars(raw: &str) -> Vec<LintDiagnostic> {
             continue;
         }
         if starts_block_scalar(stripped) {
-            block_parent_indent = Some(indent);
+            let content_offset = stripped.len() - strip_sequence_prefixes(stripped).len();
+            block_parent_indent = Some(indent + content_offset);
             continue;
         }
         scan_yaml_fragment(stripped, line_number + 1, &mut out);
@@ -945,35 +946,54 @@ fn is_block_scalar_indicator(value: &str) -> bool {
     true
 }
 
-fn strip_yaml_comment(line: &str) -> &str {
-    let bytes = line.as_bytes();
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut escaped = false;
-    for (index, &byte) in bytes.iter().enumerate() {
-        if in_double {
-            if escaped {
-                escaped = false;
+#[derive(Default)]
+struct QuoteState {
+    in_single: bool,
+    in_double: bool,
+    escaped: bool,
+}
+
+impl QuoteState {
+    fn step(&mut self, byte: u8) -> bool {
+        if self.in_double {
+            if self.escaped {
+                self.escaped = false;
             } else if byte == b'\\' {
-                escaped = true;
+                self.escaped = true;
             } else if byte == b'"' {
-                in_double = false;
+                self.in_double = false;
             }
-            continue;
+            return true;
         }
-        if in_single {
+        if self.in_single {
             if byte == b'\'' {
-                in_single = false;
+                self.in_single = false;
             }
-            continue;
+            return true;
         }
         match byte {
-            b'"' => in_double = true,
-            b'\'' => in_single = true,
-            b'#' if index == 0 || bytes[index - 1].is_ascii_whitespace() => {
-                return &line[..index];
+            b'"' => {
+                self.in_double = true;
+                true
             }
-            _ => {}
+            b'\'' => {
+                self.in_single = true;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+fn strip_yaml_comment(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut quotes = QuoteState::default();
+    for (index, &byte) in bytes.iter().enumerate() {
+        if quotes.step(byte) {
+            continue;
+        }
+        if byte == b'#' && (index == 0 || bytes[index - 1].is_ascii_whitespace()) {
+            return &line[..index];
         }
     }
     line
@@ -1005,7 +1025,7 @@ fn scan_yaml_fragment(fragment: &str, line_number: usize, out: &mut Vec<LintDiag
         return;
     }
     if let Some((key, value)) = split_yaml_entry(fragment) {
-        if key_is_merge_key(key) {
+        if key == "<<" {
             out.push(yaml_scalar_diagnostic("merge key", "<<", line_number));
             return;
         }
@@ -1021,9 +1041,6 @@ fn scan_yaml_fragment(fragment: &str, line_number: usize, out: &mut Vec<LintDiag
 
 fn scan_yaml_value(value: &str, line_number: usize, out: &mut Vec<LintDiagnostic>) {
     let value = value.trim();
-    if value.is_empty() || value.starts_with('\'') || value.starts_with('"') {
-        return;
-    }
     if let Some(inner) = strip_flow_delimiters(value) {
         for item in split_flow_items(inner) {
             scan_yaml_fragment(item, line_number, out);
@@ -1050,31 +1067,14 @@ fn strip_flow_delimiters(fragment: &str) -> Option<&str> {
 fn split_flow_items(inner: &str) -> Vec<&str> {
     let mut items = Vec::new();
     let bytes = inner.as_bytes();
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut escaped = false;
+    let mut quotes = QuoteState::default();
     let mut depth = 0usize;
     let mut start = 0usize;
     for (index, &byte) in bytes.iter().enumerate() {
-        if in_double {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                in_double = false;
-            }
-            continue;
-        }
-        if in_single {
-            if byte == b'\'' {
-                in_single = false;
-            }
+        if quotes.step(byte) {
             continue;
         }
         match byte {
-            b'"' => in_double = true,
-            b'\'' => in_single = true,
             b'{' | b'[' => depth += 1,
             b'}' | b']' => depth = depth.saturating_sub(1),
             b',' if depth == 0 => {
@@ -1090,30 +1090,13 @@ fn split_flow_items(inner: &str) -> Vec<&str> {
 
 fn split_yaml_entry(line: &str) -> Option<(&str, &str)> {
     let bytes = line.as_bytes();
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut escaped = false;
+    let mut quotes = QuoteState::default();
     let mut depth = 0usize;
     for (index, &byte) in bytes.iter().enumerate() {
-        if in_double {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                in_double = false;
-            }
-            continue;
-        }
-        if in_single {
-            if byte == b'\'' {
-                in_single = false;
-            }
+        if quotes.step(byte) {
             continue;
         }
         match byte {
-            b'"' => in_double = true,
-            b'\'' => in_single = true,
             b'{' | b'[' => depth += 1,
             b'}' | b']' => depth = depth.saturating_sub(1),
             b':' if depth == 0 && bytes.get(index + 1).is_none_or(|b| b.is_ascii_whitespace()) => {
@@ -1130,10 +1113,6 @@ fn split_yaml_entry(line: &str) -> Option<(&str, &str)> {
     None
 }
 
-fn key_is_merge_key(key: &str) -> bool {
-    key == "<<"
-}
-
 fn single_bare_scalar(value: &str) -> Option<&str> {
     let value = value.trim();
     if value.is_empty()
@@ -1147,11 +1126,12 @@ fn single_bare_scalar(value: &str) -> Option<&str> {
 }
 
 fn ambiguous_scalar_kind(token: &str) -> Option<&'static str> {
-    let body = token.strip_prefix(['+', '-']).unwrap_or(token);
-    let lower = body.to_ascii_lowercase();
-    if matches!(lower.as_str(), "y" | "yes" | "on" | "n" | "no" | "off") {
+    let lower_token = token.to_ascii_lowercase();
+    if matches!(lower_token.as_str(), "y" | "yes" | "on" | "n" | "no" | "off") {
         return Some("yaml-1.1 boolean word");
     }
+    let body = token.strip_prefix(['+', '-']).unwrap_or(token);
+    let lower = body.to_ascii_lowercase();
     if matches!(lower.as_str(), ".inf" | ".nan") {
         return Some("non-finite float literal");
     }
