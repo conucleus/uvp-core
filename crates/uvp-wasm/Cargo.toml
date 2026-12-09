@@ -1,0 +1,14 @@
+[package]
+name = "uvp-wasm"
+description = "WebAssembly binding for the UVP RPN four-state evaluator."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+uvp-hook-dsl.workspace = true
+wasm-bindgen = "0.2"

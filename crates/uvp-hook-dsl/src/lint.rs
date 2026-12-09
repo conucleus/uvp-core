@@ -136,7 +136,26 @@ pub fn semantic_fingerprint(expr: &Expr) -> String {
 }
 
 pub fn same_expr(a: &Expr, b: &Expr) -> bool {
-    a == b
+    match (a, b) {
+        (Expr::Signal(la), Expr::Signal(lb)) => la == lb,
+        (Expr::Not(la), Expr::Not(lb)) => same_expr(la, lb),
+        (Expr::And(la), Expr::And(lb)) | (Expr::Or(la), Expr::Or(lb)) => {
+            la.len() == lb.len() && la.iter().zip(lb.iter()).all(|(x, y)| same_expr(x, y))
+        }
+        (
+            Expr::Delay {
+                expr: la,
+                duration_seconds: da,
+                ..
+            },
+            Expr::Delay {
+                expr: lb,
+                duration_seconds: db,
+                ..
+            },
+        ) => da == db && same_expr(la, lb),
+        _ => false,
+    }
 }
 
 pub fn ready_implies(a: &Expr, b: &Expr) -> ProofResult {
@@ -191,7 +210,7 @@ fn implies(a: &Expr, b: &Expr, budget: &mut usize) -> ProofResult {
                 return ProofResult::Proven(ProofReason::DelayReady);
             }
         }
-        Expr::Signal(_) | Expr::Subscription { .. } | Expr::Not(_) => {}
+        Expr::Signal(_) | Expr::Not(_) => {}
     }
     match b {
         Expr::Or(b_terms) => {
@@ -213,7 +232,7 @@ fn implies(a: &Expr, b: &Expr, budget: &mut usize) -> ProofResult {
                 return ProofResult::Proven(ProofReason::AndMember);
             }
         }
-        Expr::Signal(_) | Expr::Subscription { .. } | Expr::Not(_) | Expr::Delay { .. } => {}
+        Expr::Signal(_) | Expr::Not(_) | Expr::Delay { .. } => {}
     }
     ProofResult::Unknown
 }
@@ -242,7 +261,7 @@ fn forced_positive(expr: &Expr, out: &mut BTreeSet<String>) {
         Expr::Signal(signal) => {
             out.insert(signal.clone());
         }
-        Expr::Subscription { .. } | Expr::Not(_) => {}
+        Expr::Not(_) => {}
         Expr::Delay { expr: inner, .. } => forced_positive(inner, out),
         Expr::And(terms) => {
             for term in terms {
@@ -260,7 +279,7 @@ fn forced_negative(expr: &Expr, out: &mut BTreeSet<String>) {
                 out.insert(signal.clone());
             }
         }
-        Expr::Signal(_) | Expr::Subscription { .. } => {}
+        Expr::Signal(_) => {}
         Expr::Delay { expr: inner, .. } => forced_negative(inner, out),
         Expr::And(terms) => {
             for term in terms {
@@ -288,7 +307,7 @@ pub fn contradicts(a: &Expr, b: &Expr) -> Option<String> {
 
 fn provably_impossible(expr: &Expr) -> bool {
     match expr {
-        Expr::Signal(_) | Expr::Subscription { .. } | Expr::Not(_) => false,
+        Expr::Signal(_) | Expr::Not(_) => false,
         Expr::Delay { expr: inner, .. } => provably_impossible(inner),
         Expr::And(terms) => {
             terms.iter().any(provably_impossible)
@@ -304,7 +323,7 @@ fn provably_impossible(expr: &Expr) -> bool {
 
 fn boolean_depth(expr: &Expr) -> usize {
     match expr {
-        Expr::Signal(_) | Expr::Subscription { .. } => 0,
+        Expr::Signal(_) => 0,
         Expr::Not(inner) => boolean_depth(inner),
         Expr::Delay { expr: inner, .. } => boolean_depth(inner),
         Expr::And(terms) | Expr::Or(terms) => {
@@ -334,7 +353,7 @@ impl SpannedExpr {
         spans: &mut std::iter::Copied<std::slice::Iter<'_, Span>>,
     ) -> Option<SpannedExpr> {
         let children = match expr {
-            Expr::Signal(_) | Expr::Subscription { .. } => Vec::new(),
+            Expr::Signal(_) => Vec::new(),
             Expr::Not(inner) => vec![Self::try_build(inner, spans)?],
             Expr::And(terms) | Expr::Or(terms) => terms
                 .iter()
@@ -352,7 +371,7 @@ impl SpannedExpr {
 
     fn spanless(expr: &Expr) -> SpannedExpr {
         let children = match expr {
-            Expr::Signal(_) | Expr::Subscription { .. } => Vec::new(),
+            Expr::Signal(_) => Vec::new(),
             Expr::Not(inner) => vec![Self::spanless(inner)],
             Expr::And(terms) | Expr::Or(terms) => terms.iter().map(Self::spanless).collect(),
             Expr::Delay { expr: inner, .. } => vec![Self::spanless(inner)],
@@ -419,10 +438,54 @@ pub fn lint_hook(
     lint_hook_with_condition(profile, gate, hook_name, hook).map(|result| result.report)
 }
 
-pub fn lint_spanned_tree(tree: &SpannedExpr, hook_name: &str) -> Vec<LintDiagnostic> {
-    if matches!(tree.expr, Expr::Subscription { .. }) {
-        return Vec::new();
+/// 同单 hook 挂在接收阶段上时的 header source 语境检查：普通 hook 的
+/// header source 可以合法地不等于接收阶段自身的 source——语义是「在本订
+/// 单上等一条落在别处的跨源信号」，不是「别处每发生一次就通知我」。作者
+/// 极易混写且写混后 hook 永远等不到、无报警，故 advisory 只警不拒。
+pub fn header_source_diagnostic(
+    hook_source: &str,
+    receiving_source: &str,
+    hook_name: &str,
+) -> Option<LintDiagnostic> {
+    if hook_source.is_empty() || receiving_source.is_empty() || hook_source == receiving_source {
+        return None;
     }
+    Some(LintDiagnostic {
+        code: "UVP-L023",
+        severity: Severity::Warning,
+        category: Category::Maintainability,
+        hook_name: Some(hook_name.to_string()),
+        message: format!(
+            "hook header source `{hook_source}` differs from the receiving stage source \
+             `{receiving_source}`"
+        ),
+        explanation: Some(format!(
+            "legal, but this waits for a cross-source signal landing under `{hook_source}` \
+             on this order; it is not \"notify me on every occurrence elsewhere\" — the hook \
+             only fires when the `{hook_source}` fact arrives on this very order"
+        )),
+        primary_span: None,
+        related_spans: Vec::new(),
+        proof: None,
+    })
+}
+
+pub fn lint_hook_in_stage(
+    profile: Profile,
+    gate: crate::Gate,
+    hook_name: &str,
+    hook: &str,
+    receiving_source: &str,
+) -> Result<HookLintResult, LintError> {
+    let mut result = lint_hook_with_condition(profile, gate, hook_name, hook)?;
+    if let Some(diagnostic) = header_source_diagnostic(&result.source, receiving_source, hook_name)
+    {
+        result.report.diagnostics.push(diagnostic);
+    }
+    Ok(result)
+}
+
+pub fn lint_spanned_tree(tree: &SpannedExpr, hook_name: &str) -> Vec<LintDiagnostic> {
     let expensive = tree.node_count() <= MAX_LINT_NODES;
     let mut diagnostics = Vec::new();
     if boolean_depth(&tree.expr) > MAX_LINT_BOOLEAN_DEPTH {
@@ -482,10 +545,32 @@ fn expr_str(expr: &Expr) -> String {
     normalize_tight(expr)
 }
 
+fn semantic_key(expr: &Expr) -> String {
+    match expr {
+        Expr::Signal(signal) => signal.clone(),
+        Expr::Not(inner) => format!("~({})", semantic_key(inner)),
+        Expr::Delay {
+            expr,
+            duration_seconds,
+            ..
+        } => format!("({})+{}s", semantic_key(expr), duration_seconds),
+        Expr::And(terms) => format!(
+            "({})",
+            terms.iter().map(semantic_key).collect::<Vec<_>>().join("&")
+        ),
+        Expr::Or(terms) => format!(
+            "({})",
+            terms.iter().map(semantic_key).collect::<Vec<_>>().join("|")
+        ),
+    }
+}
+
 fn lint_duplicate_terms(group: &SpannedExpr, hook_name: &str, out: &mut Vec<LintDiagnostic>) {
     let mut seen: BTreeMap<String, Vec<&SpannedExpr>> = BTreeMap::new();
     for child in &group.children {
-        seen.entry(expr_str(&child.expr)).or_default().push(child);
+        seen.entry(semantic_key(&child.expr))
+            .or_default()
+            .push(child);
     }
     for (_, occurrences) in seen {
         if occurrences.len() < 2 {
@@ -568,7 +653,7 @@ fn lint_absorbed_terms(group: &SpannedExpr, hook_name: &str, out: &mut Vec<LintD
     let is_and = matches!(group.expr, Expr::And(_));
     for (index, left) in group.children.iter().enumerate() {
         for right in &group.children[index + 1..] {
-            if expr_str(&left.expr) == expr_str(&right.expr) {
+            if same_expr(&left.expr, &right.expr) {
                 continue;
             }
             if same_base_delays(&left.expr, &right.expr) {
@@ -650,114 +735,84 @@ fn lint_dominated_delays(group: &SpannedExpr, hook_name: &str, out: &mut Vec<Lin
     let mut delay_groups: BTreeMap<String, Vec<&SpannedExpr>> = BTreeMap::new();
     for child in &group.children {
         if let Expr::Delay { expr: base, .. } = &child.expr {
-            delay_groups.entry(expr_str(base)).or_default().push(child);
+            delay_groups
+                .entry(semantic_key(base))
+                .or_default()
+                .push(child);
         }
     }
     for (_, members) in delay_groups {
         if members.len() < 2 {
             continue;
         }
-        let durations: Vec<i64> = members
-            .iter()
-            .map(|member| match &member.expr {
-                Expr::Delay {
-                    duration_seconds, ..
-                } => *duration_seconds,
-                _ => 0,
-            })
-            .collect();
-        if durations.windows(2).all(|window| window[0] == window[1]) {
-            continue;
-        }
-        let dominated_index = if is_and {
-            durations
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, duration)| **duration)
-                .map(|(index, _)| index)
-        } else {
-            durations
-                .iter()
-                .enumerate()
-                .max_by_key(|(_, duration)| **duration)
-                .map(|(index, _)| index)
-        };
-        let Some(dominated_index) = dominated_index else {
-            continue;
-        };
-        let dominated = members[dominated_index];
-        let dominated_duration = match &dominated.expr {
+        let duration_of = |member: &&SpannedExpr| match &member.expr {
             Expr::Delay {
                 duration_seconds, ..
             } => *duration_seconds,
             _ => 0,
         };
-        let strictly_dominates = |candidate: i64| {
-            if is_and {
-                candidate > dominated_duration
-            } else {
-                candidate < dominated_duration
-            }
+        let dominator = if is_and {
+            members.iter().max_by_key(|member| duration_of(member))
+        } else {
+            members.iter().min_by_key(|member| duration_of(member))
         };
-        let dominator = members
-            .iter()
-            .enumerate()
-            .filter(|(index, member)| {
-                *index != dominated_index
-                    && matches!(&member.expr,
-                        Expr::Delay { duration_seconds, .. } if strictly_dominates(*duration_seconds))
-            })
-            .map(|(_, member)| member)
-            .max_by_key(|member| match &member.expr {
-                Expr::Delay {
-                    duration_seconds, ..
-                } => *duration_seconds,
-                _ => 0,
-            });
         let Some(dominator) = dominator else {
             continue;
         };
-        out.push(LintDiagnostic {
-            code: "UVP-L004",
-            severity: Severity::Warning,
-            category: Category::Temporal,
-            hook_name: Some(hook_name.to_string()),
-            message: format!(
-                "dominated delay in {} group: `{}` is dominated by `{}`",
-                group_kind(group),
-                expr_str(&dominated.expr),
-                expr_str(&dominator.expr)
-            ),
-            explanation: Some(if is_and {
-                "the conjunction only becomes ready after the longest delay, so the shorter \
-                 delay on the same operand is redundant"
-                    .to_string()
+        let dominator_duration = duration_of(dominator);
+        let is_dominated = |candidate: i64| {
+            if is_and {
+                candidate < dominator_duration
             } else {
-                "the disjunction becomes ready at the earliest branch, so the longer delay on \
-                 the same operand never uniquely fires"
-                    .to_string()
-            }),
-            primary_span: Some(dominated.span),
-            related_spans: vec![RelatedSpan {
-                span: dominator.span,
-                label: "dominating delay".to_string(),
-            }],
-            proof: Some(if is_and {
-                LintProof {
-                    kind: "ready_implication",
-                    rule: Some("delay_dominance"),
-                    premise: Some(expr_str(&dominator.expr)),
-                    conclusion: Some(expr_str(&dominated.expr)),
-                }
-            } else {
-                LintProof {
-                    kind: "ready_implication",
-                    rule: Some("delay_dominance"),
-                    premise: Some(expr_str(&dominated.expr)),
-                    conclusion: Some(expr_str(&dominator.expr)),
-                }
-            }),
-        });
+                candidate > dominator_duration
+            }
+        };
+        for dominated in &members {
+            if !is_dominated(duration_of(dominated)) {
+                continue;
+            }
+            out.push(LintDiagnostic {
+                code: "UVP-L004",
+                severity: Severity::Warning,
+                category: Category::Temporal,
+                hook_name: Some(hook_name.to_string()),
+                message: format!(
+                    "dominated delay in {} group: `{}` is dominated by `{}`",
+                    group_kind(group),
+                    expr_str(&dominated.expr),
+                    expr_str(&dominator.expr)
+                ),
+                explanation: Some(if is_and {
+                    "the conjunction only becomes ready after the longest delay, so the shorter \
+                     delay on the same operand is redundant"
+                        .to_string()
+                } else {
+                    "the disjunction becomes ready at the earliest branch, so the longer delay on \
+                     the same operand never uniquely fires"
+                        .to_string()
+                }),
+                primary_span: Some(dominated.span),
+                related_spans: vec![RelatedSpan {
+                    span: dominator.span,
+                    label: "dominating delay".to_string(),
+                }],
+                proof: Some(if is_and {
+                    LintProof {
+                        kind: "ready_implication",
+                        rule: Some("delay_dominance"),
+                        premise: Some(expr_str(&dominator.expr)),
+                        conclusion: Some(expr_str(&dominated.expr)),
+                    }
+                } else {
+                    LintProof {
+                        kind: "ready_implication",
+                        rule: Some("delay_dominance"),
+                        premise: Some(expr_str(&dominated.expr)),
+                        conclusion: Some(expr_str(&dominator.expr)),
+                    }
+                }),
+            });
+        }
     }
 }
 
@@ -832,6 +887,292 @@ fn lint_excessive_operand_count(group: &SpannedExpr, hook_name: &str) -> LintDia
                 .to_string(),
         ),
         primary_span: Some(group.span),
+        related_spans: Vec::new(),
+        proof: None,
+    }
+}
+
+pub fn lint_yaml_ambiguous_scalars(raw: &str) -> Vec<LintDiagnostic> {
+    let mut out = Vec::new();
+    let mut block_parent_indent: Option<usize> = None;
+    for (line_number, line) in raw.lines().enumerate() {
+        let indent = line.bytes().take_while(|&b| b == b' ').count();
+        let trimmed = line.trim();
+        if let Some(parent_indent) = block_parent_indent {
+            if trimmed.is_empty() || indent > parent_indent {
+                continue;
+            }
+            block_parent_indent = None;
+        }
+        let stripped = strip_yaml_comment(line).trim();
+        if stripped.is_empty() {
+            continue;
+        }
+        if starts_block_scalar(stripped) {
+            let content_offset = stripped.len() - strip_sequence_prefixes(stripped).len();
+            block_parent_indent = Some(indent + content_offset);
+            continue;
+        }
+        scan_yaml_fragment(stripped, line_number + 1, &mut out);
+    }
+    out
+}
+
+fn starts_block_scalar(stripped: &str) -> bool {
+    let candidate = strip_sequence_prefixes(stripped).trim();
+    let rhs = match split_yaml_entry(candidate) {
+        Some((_, value)) => value,
+        None => candidate,
+    };
+    is_block_scalar_indicator(rhs)
+}
+
+fn is_block_scalar_indicator(value: &str) -> bool {
+    let Some(rest) = value.strip_prefix(['|', '>']) else {
+        return false;
+    };
+    if rest.is_empty() {
+        return true;
+    }
+    let mut saw_chomp = false;
+    let mut saw_indent = false;
+    for ch in rest.chars() {
+        match ch {
+            '+' | '-' if !saw_chomp => saw_chomp = true,
+            '1'..='9' if !saw_indent => saw_indent = true,
+            _ => return false,
+        }
+    }
+    true
+}
+
+#[derive(Default)]
+struct QuoteState {
+    in_single: bool,
+    in_double: bool,
+    escaped: bool,
+}
+
+impl QuoteState {
+    fn step(&mut self, byte: u8) -> bool {
+        if self.in_double {
+            if self.escaped {
+                self.escaped = false;
+            } else if byte == b'\\' {
+                self.escaped = true;
+            } else if byte == b'"' {
+                self.in_double = false;
+            }
+            return true;
+        }
+        if self.in_single {
+            if byte == b'\'' {
+                self.in_single = false;
+            }
+            return true;
+        }
+        match byte {
+            b'"' => {
+                self.in_double = true;
+                true
+            }
+            b'\'' => {
+                self.in_single = true;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+fn strip_yaml_comment(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut quotes = QuoteState::default();
+    for (index, &byte) in bytes.iter().enumerate() {
+        if quotes.step(byte) {
+            continue;
+        }
+        if byte == b'#' && (index == 0 || bytes[index - 1].is_ascii_whitespace()) {
+            return &line[..index];
+        }
+    }
+    line
+}
+
+fn strip_sequence_prefixes(mut fragment: &str) -> &str {
+    loop {
+        fragment = fragment.trim_start();
+        if let Some(rest) = fragment
+            .strip_prefix("- ")
+            .or_else(|| fragment.strip_prefix("-\t"))
+        {
+            fragment = rest;
+        } else {
+            return fragment;
+        }
+    }
+}
+
+fn scan_yaml_fragment(fragment: &str, line_number: usize, out: &mut Vec<LintDiagnostic>) {
+    let fragment = strip_sequence_prefixes(fragment).trim();
+    if fragment.is_empty() {
+        return;
+    }
+    if let Some(inner) = strip_flow_delimiters(fragment) {
+        for item in split_flow_items(inner) {
+            scan_yaml_fragment(item, line_number, out);
+        }
+        return;
+    }
+    if let Some((key, value)) = split_yaml_entry(fragment) {
+        if key == "<<" {
+            out.push(yaml_scalar_diagnostic("merge key", "<<", line_number));
+            return;
+        }
+        scan_yaml_value(value, line_number, out);
+        return;
+    }
+    if let Some(token) = single_bare_scalar(fragment) {
+        if let Some(kind) = ambiguous_scalar_kind(token) {
+            out.push(yaml_scalar_diagnostic(kind, token, line_number));
+        }
+    }
+}
+
+fn scan_yaml_value(value: &str, line_number: usize, out: &mut Vec<LintDiagnostic>) {
+    let value = value.trim();
+    if let Some(inner) = strip_flow_delimiters(value) {
+        for item in split_flow_items(inner) {
+            scan_yaml_fragment(item, line_number, out);
+        }
+        return;
+    }
+    if let Some(token) = single_bare_scalar(value) {
+        if let Some(kind) = ambiguous_scalar_kind(token) {
+            out.push(yaml_scalar_diagnostic(kind, token, line_number));
+        }
+    }
+}
+
+fn strip_flow_delimiters(fragment: &str) -> Option<&str> {
+    let wrapped = (fragment.starts_with('{') && fragment.ends_with('}'))
+        || (fragment.starts_with('[') && fragment.ends_with(']'));
+    if wrapped && fragment.len() >= 2 {
+        Some(&fragment[1..fragment.len() - 1])
+    } else {
+        None
+    }
+}
+
+fn split_flow_items(inner: &str) -> Vec<&str> {
+    let mut items = Vec::new();
+    let bytes = inner.as_bytes();
+    let mut quotes = QuoteState::default();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (index, &byte) in bytes.iter().enumerate() {
+        if quotes.step(byte) {
+            continue;
+        }
+        match byte {
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            b',' if depth == 0 => {
+                items.push(inner[start..index].trim());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    items.push(inner[start..].trim());
+    items
+}
+
+fn split_yaml_entry(line: &str) -> Option<(&str, &str)> {
+    let bytes = line.as_bytes();
+    let mut quotes = QuoteState::default();
+    let mut depth = 0usize;
+    for (index, &byte) in bytes.iter().enumerate() {
+        if quotes.step(byte) {
+            continue;
+        }
+        match byte {
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            b':' if depth == 0 && bytes.get(index + 1).is_none_or(|b| b.is_ascii_whitespace()) => {
+                let key = line[..index].trim();
+                let value = line[index + 1..].trim();
+                if key.is_empty() {
+                    return None;
+                }
+                return Some((key, value));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn single_bare_scalar(value: &str) -> Option<&str> {
+    let value = value.trim();
+    if value.is_empty()
+        || value.starts_with('\'')
+        || value.starts_with('"')
+        || value.chars().any(char::is_whitespace)
+    {
+        return None;
+    }
+    Some(value)
+}
+
+fn ambiguous_scalar_kind(token: &str) -> Option<&'static str> {
+    let lower_token = token.to_ascii_lowercase();
+    if matches!(lower_token.as_str(), "y" | "yes" | "on" | "n" | "no" | "off") {
+        return Some("yaml-1.1 boolean word");
+    }
+    let body = token.strip_prefix(['+', '-']).unwrap_or(token);
+    let lower = body.to_ascii_lowercase();
+    if matches!(lower.as_str(), ".inf" | ".nan") {
+        return Some("non-finite float literal");
+    }
+    if body.len() > 2
+        && (body.starts_with("0b") || body.starts_with("0B"))
+        && body[2..].chars().all(|ch| ch == '0' || ch == '1')
+    {
+        return Some("binary-prefixed integer");
+    }
+    if body.len() > 1 && body.starts_with('0') && body[1..].chars().all(|ch| ch.is_ascii_digit()) {
+        return Some("leading-zero integer");
+    }
+    let mut chars = body.chars();
+    if let Some(first) = chars.next() {
+        if first.is_ascii_digit()
+            && body.contains('_')
+            && body.chars().all(|ch| ch.is_ascii_digit() || ch == '_')
+            && !body.starts_with('_')
+            && !body.ends_with('_')
+        {
+            return Some("underscore-grouped integer");
+        }
+    }
+    None
+}
+
+fn yaml_scalar_diagnostic(kind: &'static str, token: &str, line: usize) -> LintDiagnostic {
+    LintDiagnostic {
+        code: "UVP-L030",
+        severity: Severity::Warning,
+        category: Category::Maintainability,
+        hook_name: None,
+        message: format!("ambiguous YAML scalar `{token}` ({kind}) on line {line}"),
+        explanation: Some(
+            "bare scalars of this shape resolve differently across the track loaders \
+             (leading zero / base prefix / underscores / YAML 1.1 boolean words / non-finite \
+             floats / merge keys), so the same document can silently derive different \
+             definition identities per track; quote the value to pin its form"
+                .to_string(),
+        ),
+        primary_span: None,
         related_spans: Vec::new(),
         proof: None,
     }

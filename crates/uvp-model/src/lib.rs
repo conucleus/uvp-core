@@ -25,11 +25,10 @@ pub struct ZhixuDefinition {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ZhixuSpec {
     pub platform: ZhixuPlatform,
-    pub nucleation: Nucleation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nucleation: Option<Nucleation>,
     #[serde(default)]
     pub stages: Vec<ZhixuStage>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub dock_interface: BTreeMap<String, DockInterfaceSpec>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,8 +59,6 @@ pub struct Nucleation {
 pub struct ZhixuStage {
     pub name: String,
     pub source: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mint: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub executor: Option<ZhixuExecutor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -72,6 +69,34 @@ pub struct ZhixuStage {
     pub receive_signals: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub file_resources: BTreeMap<String, Value>,
+    /// Stage-level file-write target allowlist: references to other stages in this
+    /// definition whose files this stage may write (self is implicit). Run-time
+    /// authorization reuses this stage's assigned supplier/role.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "deserialize_file_write_targets"
+    )]
+    pub file_write_targets: Vec<String>,
+}
+
+fn deserialize_file_write_targets<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Vec::<Value>::deserialize(deserializer)?;
+    let mut targets = Vec::with_capacity(raw.len());
+    for (index, entry) in raw.into_iter().enumerate() {
+        match entry {
+            Value::String(target) => targets.push(target),
+            other => {
+                return Err(serde::de::Error::custom(format!(
+                    "spec.stages[].fileWriteTargets[{index}] must be a stage-name string, found {other}"
+                )))
+            }
+        }
+    }
+    Ok(targets)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -80,6 +105,28 @@ pub struct ZhixuSendSignal {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub valid_when: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trigger: bool,
+}
+
+impl ZhixuStage {
+    pub fn has_trigger(&self) -> bool {
+        self.send_signals.iter().any(|signal| signal.trigger)
+    }
+
+    pub fn trigger_signal_names(&self) -> Vec<String> {
+        self.send_signals
+            .iter()
+            .filter(|signal| signal.trigger)
+            .map(|signal| {
+                if signal.name.contains('.') {
+                    signal.name.clone()
+                } else {
+                    format!("{}.{}", self.name, signal.name)
+                }
+            })
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -93,41 +140,43 @@ pub struct ZhixuExecutor {
     )]
     pub supplier_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub zhixu_executor_config: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selectable_resource: Option<Value>,
 }
 
-pub const SUPPLIER_TYPES: [&str; 3] = ["individual", "organization", "zhixu"];
+pub const SUPPLIER_TYPES: [&str; 2] = ["individual", "organization"];
 
 pub fn is_known_supplier_type(value: &str) -> bool {
     SUPPLIER_TYPES.contains(&value)
 }
 
-pub const FILE_TYPES: [&str; 4] = ["local", "http", "txcloud", "plain_text"];
-
-pub fn is_known_file_type(value: &str) -> bool {
-    FILE_TYPES.contains(&value)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct DockDefinition {
+    pub api_version: String,
+    pub kind: String,
+    pub metadata: ObjectMeta,
+    pub spec: DockSpec,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct DockInterfaceSpec {
-    pub order_modes: Vec<String>,
-    #[serde(default)]
-    pub inputs: BTreeMap<String, DockInputPortSource>,
-    #[serde(default)]
-    pub outputs: BTreeMap<String, DockOutputPortSource>,
+pub struct DockSpec {
+    pub from: DockFrom,
+    pub to: DockTo,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub signal_map: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct DockInputPortSource {
-    pub hook: String,
+pub struct DockFrom {
+    pub zhixu: String,
+    pub source: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct DockOutputPortSource {
-    pub signal: String,
+pub struct DockTo {
+    pub zhixu: String,
+    pub stage: String,
 }

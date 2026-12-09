@@ -1,7 +1,7 @@
 {
   "version": "uvp.constraints.v1",
   "title": "UVP 跨语言验证约束注册表",
-  "description": "跨轨接受面约束的单一出处。三线 validator（Rust: uvp-core crates/uvp-compiler + uvp-hook-dsl；Go: pkg/compiler/validator + pkg/compiler；TS: uvp-protocol packages/compiler）共用的长度/枚举/字符集/取值域规则在此登记；params 一律从各线代码实测抄录。三线一致性 harness（uvp-protocol packages/compiler/test、uvp-core crates/uvp-compiler/tests、Go pkg/compiler/validator）钉住本文件的 version 与 sha256 并逐 rule 生成边界探针打真 validator：任何一处改表，三线测试同声报警。",
+  "description": "跨轨接受面约束的单一出处。三线 validator（Rust: uvp-core crates/uvp-compiler + uvp-hook-dsl；Go: uvp 仓 pkg/compiler + uvp-utils pkg/uvpcore/ffi（经 uvp-core FFI 继承）；TS: uvp-protocol packages/compiler）共用的长度/枚举/字符集/取值域规则在此登记；params 一律从各线代码实测抄录。三线一致性 harness（Rust: uvp-core crates/uvp-compiler/tests；TS: uvp-protocol packages/compiler/test；Go: uvp-utils pkg/uvpcore/ffi constraints_meta_test.go）钉住本文件：Rust/TS 钉 version 与 sha256 并逐 rule 生成边界探针打真 validator，Go 钉 meta schemaVersion 与内容 sha256；任何一处改表，三线测试同声报警。",
   "constraintTypes": [
     "max_length",
     "min_length",
@@ -15,7 +15,7 @@
     "error.<line> 存真实错误码/错误名/错误消息锚点（harness 断言用子串匹配）；line 未实现时为 null 且不出现在 applies。",
     "lineParams 只在某线实测参数与 ruling 参数不一致时登记（不对称登记，漂移现场存档）；缺省表示该线与 constraint.params 一致。",
     "go 线的 hook DSL 约束经 pkg/hookdsl → uvp-core FFI 继承（uvpcore.ParseHook），Go 本地另有防御纵深校验，两者都登记在 error.go / notes。",
-    "rejectionSurfaces 是合约拒绝面×实现线镜像状态矩阵（雏形）：登记 Solidity 拒绝面真源与 rust/go/ts 三线镜像状态（mirrored / inherit-ffi / none），供镜像债对账；矩阵不驱动探针，改表由三线 sha256 钉报警。"
+    "rejectionSurfaces 是合约拒绝面×实现线镜像状态矩阵（雏形）：登记 Solidity 拒绝面真源与 rust/go/ts 三线镜像状态（mirrored / inherit-ffi / none），供镜像债对账；矩阵不驱动探针，改表由三线 sha256 钉（Rust uvp-core crates/uvp-compiler/tests、TS uvp-protocol packages/compiler/test、Go uvp-utils pkg/uvpcore/ffi）报警。"
   ],
   "rules": [
     {
@@ -320,7 +320,7 @@
       "sources": {
         "rust": "crates/uvp-compiler/src/validate/mod.rs validate_stage_executors（MAX_SUPPLIER_ID_BYTES）"
       },
-      "ruling": "≤36 字节（UUID 长度）：云侧 definitions 引用的 supplier 注册 objectId 为 uuid v4（36），链侧 store 默认生成式 supplier-<shorthex>≤28，两轨定义 fixture 全为短 slug。定义内执行者引用统一为 UUID 长度身份，超长引用在共享编译校验拒绝（hook_plan/cloud 两目标同闸）；store 治理面的 supplierId（1-128 URL-safe）不进定义，不在本约束射程。"
+      "ruling": "≤36 字节（UUID 长度）：云侧 definitions 引用的 supplier 注册 objectId 为 uuid v4（36），链侧 store 默认生成式 supplier-<shorthex>≤28，两轨定义 fixture 全为短 slug。定义内执行者引用统一为 UUID 长度身份，超长引用在共享编译校验拒绝（analyze/cloud 两目标同闸）；store 治理面的 supplierId（1-128 URL-safe）不进定义，不在本约束射程。"
     },
     {
       "id": "executor-supplier-type-closed-enum",
@@ -331,8 +331,7 @@
         "params": {
           "values": [
             "individual",
-            "organization",
-            "zhixu"
+            "organization"
           ],
           "trim": false,
           "corpus": "uvp-core/fixtures/closed-sets/closed-sets.v1.json（schemaVersion uvp.closedSets.v1；rust uvp-model SUPPLIER_TYPES 与 TS compiler SUPPLIER_TYPES 两侧测试对同一语料逐元素相等比对）",
@@ -348,9 +347,9 @@
         "rust"
       ],
       "sources": {
-        "rust": "crates/uvp-compiler/src/validate/mod.rs validate_zhixu_shape（闭集常量 uvp_model::SUPPLIER_TYPES；fileType 同族规则见 file-resource-type-closed-enum）"
+        "rust": "crates/uvp-compiler/src/validate/mod.rs validate_zhixu_shape（闭集常量 uvp_model::SUPPLIER_TYPES；supplierType 决定 dock/dynamic executor hook flags，属于引擎解释面）"
       },
-      "ruling": "supplierType 经 executorRoutes 进链上承诺，闭集外的字符串（含空白变体）在编译期精确匹配拒绝；闭集成员与 fileType 同由 closed-sets.v1.json 语料跨语言钉死（rust/TS 两侧测试逐元素相等比对，改语料必须同改两侧实现）。TS 线在编译入口与制品边界同集拒绝（精确匹配、不 trim）；Go/合约镜像状态见 rejectionSurfaces 矩阵。"
+      "ruling": "supplierType 决定 dock/dynamic executor hook flags，闭集外的字符串（含空白变体）在编译期精确匹配拒绝；闭集成员由 closed-sets.v1.json 的 supplierTypes 语料跨语言钉死（rust/TS 两侧测试逐元素相等比对，改语料必须同改两侧实现）。TS 线在编译入口与制品边界同集拒绝（精确匹配、不 trim）；Go/合约镜像状态见 rejectionSurfaces 矩阵。"
     },
     {
       "id": "send-signal-combined-max-length",
@@ -397,7 +396,7 @@
         "rust"
       ],
       "sources": {
-        "rust": "crates/uvp-hook-dsl/src/lib.rs parse（hook_name 1..=36）"
+        "rust": "crates/uvp-hook-dsl/src/parser/mod.rs parse_hook（hook_name 1..=36）"
       },
       "ruling": "receiveSignals 键 ≤36 字节。rust 在 parse 期以 hook_name 名义拒绝；go 在 schema validator 以 DDL 名义拒绝（CompileHook 经 FFI 亦会拒）。"
     },
@@ -421,7 +420,7 @@
         "rust"
       ],
       "sources": {
-        "rust": "crates/uvp-hook-dsl/src/lib.rs parse（标头 source ≤36）"
+        "rust": "crates/uvp-hook-dsl/src/parser/mod.rs parse_hook（标头 source ≤36）"
       },
       "ruling": "hook 标头 source 类 ≤36 字节；落库列 hook_dependency.source_zhixu_id 实宽 VARCHAR(64)（uvp/database/core-ddl.sql），36 字节编译期上限三线一致且严于列宽，注记按 DDL 真源修正。"
     },
@@ -445,57 +444,9 @@
         "rust"
       ],
       "sources": {
-        "rust": "crates/uvp-hook-dsl/src/lib.rs parse（is_plain_identifier）"
+        "rust": "crates/uvp-hook-dsl/src/parser/mod.rs parse_hook（is_plain_identifier）"
       },
       "ruling": "单线登记：rust 在 parse 期拒绝空格/Unicode/额外分隔符；go/ts 无独立校验（go 经 FFI 继承，但无本线错误文案）。"
-    },
-    {
-      "id": "subscription-target-source-max-length",
-      "area": "hook-dsl",
-      "target": "订阅目标 `::ANCHOR(@source::stage.signal)` 的 @source",
-      "constraint": {
-        "type": "max_length",
-        "params": {
-          "max": 36,
-          "unit": "bytes"
-        }
-      },
-      "error": {
-        "rust": "subscription source exceeds the maximum length of 36",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-hook-dsl/src/lib.rs parse_subscription"
-      },
-      "ruling": "订阅 source 类 ≤36 字节，与标头 source 同值；落库列 hook_dependency.source_zhixu_id 实宽 VARCHAR(64)（uvp/database/core-ddl.sql），36 字节编译期上限三线一致且严于列宽，注记按 DDL 真源修正。"
-    },
-    {
-      "id": "subscription-target-signal-max-length",
-      "area": "hook-dsl",
-      "target": "订阅目标 signal 全名",
-      "constraint": {
-        "type": "max_length",
-        "params": {
-          "max": 100,
-          "unit": "bytes"
-        }
-      },
-      "error": {
-        "rust": "subscription target signal exceeds the maximum length of 100",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-hook-dsl/src/lib.rs parse_subscription"
-      },
-      "ruling": "订阅目标信号名 ≤100 字节（signal_name VARCHAR(100)）。"
     },
     {
       "id": "hook-delay-seconds-range",
@@ -505,14 +456,14 @@
         "type": "integer_range",
         "params": {
           "min": 1,
-          "max": 2592000,
-          "maxHuman": "30d（30*24*60*60）"
+          "max": 157680000,
+          "maxHuman": "1825d（1825*24*60*60）"
         }
       },
       "error": {
-        "rust": "exceeds the maximum allowed delay of 2592000s；零延时文案 invalid duration",
-        "go": "exceeds the maximum allowed delay of 2592000s（经 uvp-core FFI；本地常量 pkg/hookdsl MaxDelaySeconds 同值）；零延时文案 invalid duration",
-        "ts": "delaySeconds must be a positive safe integer；上限文案 must not exceed 2592000 (contract MAX_HOOK_DELAY_SECONDS = 30 days, reverts HookDelayTooLong)"
+        "rust": "exceeds the maximum allowed delay of 157680000s；零延时文案 invalid duration",
+        "go": "exceeds the maximum allowed delay of 157680000s（经 uvp-core FFI；本地常量 pkg/contractapi MaxDelaySeconds 同值）；零延时文案 invalid duration",
+        "ts": "delaySeconds must be a positive safe integer；上限文案 must not exceed 157680000 (contract MAX_HOOK_DELAY_SECONDS = 1825 days, reverts HookDelayTooLong)"
       },
       "applies": [
         "rust",
@@ -520,11 +471,11 @@
         "ts"
       ],
       "sources": {
-        "rust": "crates/uvp-hook-dsl/src/lib.rs MAX_DELAY_SECONDS = 30*24*60*60",
-        "go": "pkg/hookdsl/hookdsl.go MaxDelaySeconds = 30*24*60*60（判定在 uvp-core FFI）",
-        "ts": "packages/compiler/src/onchain/validate/limits.ts MAX_ONCHAIN_HOOK_DELAY_SECONDS = 2_592_000（镜像 UVPStateMachine.MAX_HOOK_DELAY_SECONDS，reverts HookDelayTooLong）"
+        "rust": "crates/uvp-hook-dsl/src/parser/mod.rs MAX_DELAY_SECONDS = 1825*24*60*60",
+        "go": "pkg/contractapi/delay.go MaxDelaySeconds = 1825*24*60*60（判定在 uvp-core FFI）",
+        "ts": "packages/compiler/src/onchain/validate/limits.ts MAX_ONCHAIN_HOOK_DELAY_SECONDS = 157_680_000（镜像 UVPStateMachine.MAX_HOOK_DELAY_SECONDS，reverts HookDelayTooLong）"
       },
-      "ruling": "延时为正整数、上限 30 天=2592000 秒；三线同值，链上以 HookDelayTooLong 回滚为准。"
+      "ruling": "延时为正整数、上限 1825 天=157680000 秒；三线同值，链上以 HookDelayTooLong 回滚为准。"
     },
     {
       "id": "onchain-instruction-op-closed-enum",
@@ -580,127 +531,19 @@
       "ruling": "单线登记：MAX_PLAN_DEPENDENCIES=1024 权威在 Solidity 契约 UVPStateMachine，TS preflight 同口径预检；rust/go 编译线无此上限。"
     },
     {
-      "id": "dock-order-mode-closed-enum",
-      "area": "dock",
-      "target": "executor.zhixuExecutorConfig.order.mode",
-      "constraint": {
-        "type": "closed_enum",
-        "params": {
-          "values": [
-            "new",
-            "existing"
-          ]
-        }
-      },
-      "error": {
-        "rust": "D004 must be \"new\" or \"existing\"",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-compiler/src/dock.rs parse_zhixu_executor_config（D004，order.mode 闭集）"
-      },
-      "ruling": "order.mode 闭集 {new, existing}——new 为本次协作请求一次新的远端运行并连接它；existing 连接明确指定的既有运行，不隐式创建新业务订单。错误码 D004。"
-    },
-    {
-      "id": "dock-interface-name-pattern",
-      "area": "dock",
-      "target": "spec.dockInterface 接口名（与 zhixuExecutorConfig.interface 同规则）",
-      "constraint": {
-        "type": "pattern",
-        "params": {
-          "regex": "^[a-z][a-z0-9_]{0,31}$",
-          "maxBytes": 32
-        }
-      },
-      "error": {
-        "rust": "D021 interface name must match ^[a-z][a-z0-9_]{0,31}$ (same rule as port names)",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-compiler/src/dock.rs compile_dock_interface（D021）；调用方 interface 字段同规则（D002）"
-      },
-      "ruling": "dockInterface 下的键为接口名，与端口名同规则 ^[a-z][a-z0-9_]{0,31}$（≤32 字节）；端口名/接口名重复由 map 天然拒绝。"
-    },
-    {
-      "id": "dock-interface-order-modes",
-      "area": "dock",
-      "target": "spec.dockInterface.<interface>.orderModes",
-      "constraint": {
-        "type": "closed_enum",
-        "params": {
-          "values": [
-            "new",
-            "existing"
-          ],
-          "nonEmpty": true,
-          "unique": true,
-          "implies": "new ∈ orderModes ⇒ 至少一个 input 端口（建单型服务必须有入口）"
-        }
-      },
-      "error": {
-        "rust": "D025 orderModes must be a non-empty subset of {new, existing} without duplicates",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-compiler/src/dock.rs compile_dock_interface（D025）"
-      },
-      "ruling": "接口以 orderModes 声明允许的订单方式，取值为 [new]、[existing] 或两者的无重复非空集合；模式不被接口允许时拒绝对接，不自动在创建与引用之间降级。允许 existing 不意味着可以重启已结束阶段或覆盖已有信号。"
-    },
-    {
-      "id": "dock-order-mode-allowed-by-interface",
-      "area": "dock",
-      "target": "executor.zhixuExecutorConfig.order.mode 相对目标接口 orderModes",
-      "constraint": {
-        "type": "closed_enum",
-        "params": {
-          "values": [
-            "new",
-            "existing"
-          ],
-          "scope": "mode 必须 ∈ 所绑定接口的 orderModes（link 期校验）"
-        }
-      },
-      "error": {
-        "rust": "D020 allows orderModes",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-compiler/src/dock.rs link_dock_routes（D020）"
-      },
-      "ruling": "new/existing 不互相静默替代——调用方声明的 mode 不在目标接口 orderModes 内即响亮拒绝（D020）。"
-    },
-    {
-      "id": "dock-at-least-one-mapping",
-      "area": "dock",
-      "target": "executor.zhixuExecutorConfig.{inputMap,signalMap}",
+      "id": "stage-trigger-static-plain-executor",
+      "area": "zhixu",
+      "target": "spec.stages[].sendSignals[].trigger（为 true 的条目）阶段的 executor",
       "constraint": {
         "type": "required",
         "params": {
-          "anyOf": [
-            "inputMap",
-            "signalMap"
-          ],
-          "note": "至少声明一项输入或输出映射；无需虚构业务 str/cmp 映射来满足格式"
+          "supplierType": "individual|organization",
+          "supplierID": "non-empty",
+          "scope": "含 trigger: true sendSignals 条目的阶段必须自带静态 individual/organization 执行者"
         }
       },
       "error": {
-        "rust": "D019 at least one of inputMap/signalMap must bind a port",
+        "rust": "trigger requires its own static individual/organization executor with supplierID",
         "go": null,
         "ts": null
       },
@@ -708,242 +551,38 @@
         "rust"
       ],
       "sources": {
-        "rust": "crates/uvp-compiler/src/dock.rs parse_zhixu_executor_config（D019）"
+        "rust": "crates/uvp-compiler/src/validate/mod.rs validate_stage_triggers"
       },
-      "ruling": "至少声明一项输入或输出映射；是否需要业务信号由实际 Stage 决定。"
+      "ruling": "出生阶段由 sendSignals[].trigger=true 派生；该阶段必须静态绑定 individual/organization 执行者且不得 dock/运行时 patch：出生权不能随 dock 或 patch 漂移。"
     },
     {
-      "id": "dock-new-mode-single-input-binding",
-      "area": "dock",
-      "target": "executor.zhixuExecutorConfig.inputMap（order.mode=new 时）",
-      "constraint": {
-        "type": "integer_range",
-        "params": {
-          "min": 1,
-          "max": 1,
-          "scope": "order.mode=new；mode=existing 时 inputMap 0..N 条"
-        }
-      },
-      "error": {
-        "rust": "D010 order.mode new requires exactly one inputMap binding",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-compiler/src/dock.rs parse_zhixu_executor_config（D010）"
-      },
-      "ruling": "new 模式的建单入口需要确定的出生锚——恰好一条 input 绑定；同一建立动作重试必须复用已创建的远端 Order（幂等）。"
-    },
-    {
-      "id": "dock-target-name-slug",
-      "area": "dock",
-      "target": "executor.zhixuExecutorConfig.target.zhixu",
-      "constraint": {
-        "type": "required_non_empty",
-        "params": {
-          "note": "target 必填键：值为 {zhixu: <目标定义 metadata.name>}（slug，^[a-z][a-z0-9_-]{0,99}$）或显式 null（动态选择，运行时由选择记录补齐）；target 只携带 zhixu，残留键按未知字段确定性拒绝"
-        }
-      },
-      "error": {
-        "rust": "D003 target.zhixu must be the target definition's metadata.name, matching ^[a-z][a-z0-9_-]{0,99}$",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-compiler/src/dock.rs parse_zhixu_executor_config（D003，name slug 形态校验；target 可为 null）"
-      },
-      "ruling": "跨秩序引用填写目标定义的 metadata.name（slug，与 metadata.name 同规则）；名字到实体的解析由各轨权威承担（链轨内容派生 uid、云轨 DB 唯一名）。target:null 表示运行时选择补齐。"
-    },
-    {
-      "id": "dock-port-name-pattern",
-      "area": "dock",
-      "target": "zhixuExecutorConfig.inputMap/signalMap 的 value（目标端口名）",
-      "constraint": {
-        "type": "pattern",
-        "params": {
-          "regex": "^[a-z][a-z0-9_]{0,31}$",
-          "maxBytes": 32
-        }
-      },
-      "error": {
-        "rust": "D005/D006 value must be a port name matching ^[a-z][a-z0-9_]{0,31}$",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-compiler/src/dock.rs valid_port_name / MAX_PORT_NAME_BYTES（D005/D006 引用）"
-      },
-      "ruling": "外部配置使用公开端口名，端口名 ^[a-z][a-z0-9_]{0,31}$（≤32 字节），与接口名同规则。"
-    },
-    {
-      "id": "dock-signalmap-key-max-length",
-      "area": "dock",
-      "target": "executor.zhixuExecutorConfig.signalMap 键",
-      "constraint": {
-        "type": "max_length",
-        "params": {
-          "max": 26,
-          "unit": "bytes"
-        }
-      },
-      "error": {
-        "rust": "D006",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-compiler/src/dock.rs MAX_SIGNAL_MAP_KEY_LENGTH（错误码 D006）"
-      },
-      "ruling": "signalMap 键（本地 sendSignals 信号名）≤26 字节（\"signalMap.\" + key 共 36 字节列宽，10 字节前缀）。"
-    },
-    {
-      "id": "dock-signalmap-key-forbidden-separator",
-      "area": "dock",
-      "target": "executor.zhixuExecutorConfig.signalMap 键",
-      "constraint": {
-        "type": "forbidden",
-        "params": {
-          "substrings": [
-            "."
-          ],
-          "reason": "'.' 是 canonical 信号名 stage.signal 的分隔符，键是运行期 hook 命名空间"
-        }
-      },
-      "error": {
-        "rust": "D006",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-compiler/src/dock.rs parse_zhixu_executor_config（D006）"
-      },
-      "ruling": "signalMap 键禁止携带 '.'——它是 canonical 信号名 stage.signal 的分隔符。"
-    },
-    {
-      "id": "dock-signalmap-key-combined-max-length",
-      "area": "dock",
-      "target": "stageIdentifier + \".\" + signalMap 键 组合信号名",
-      "constraint": {
-        "type": "max_length",
-        "params": {
-          "max": 100,
-          "unit": "bytes",
-          "formula": "len(stageIdentifier) + 1 + len(key)"
-        }
-      },
-      "error": {
-        "rust": "D006",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-compiler/src/dock.rs MAX_SIGNAL_NAME_BYTES（D006）"
-      },
-      "ruling": "stage 标识符 + \".\" + signalMap 键组合落 individual_record.signal_name VARCHAR(100)，组合 ≤100。"
-    },
-    {
-      "id": "dock-birth-hook-single-atom-syntax",
-      "area": "dock",
-      "target": "dock 出生阶段 receiveSignals 钩子条件（D013）",
-      "constraint": {
-        "type": "forbidden",
-        "params": {
-          "scope": "D013：出生 hook 的条件必须是单一正向 canonical signal atom",
-          "details": [
-            "判定看去重前的语法结构（cloud AST 根即 kind=signal 节点）：A&A / A|A 等同 atom 组合式不算单 atom（依赖列表是去重产物，计数判定会被伪装绕过）",
-            "input 端口 atom 的 stage 必须寻址所属 stage：mailbox 地址指向同 source 的其他 stage 同属违规",
-            "否定/计时/订阅形态一律拒绝"
-          ]
-        }
-      },
-      "error": {
-        "rust": "D013",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-compiler/src/dock.rs compile_dock_interface（D013：AST 根 kind=signal 判定 + input atom owning-stage 寻址校验）"
-      },
-      "ruling": "『出生 hook 恒单一 atom』按语法结构判定（不是去重后依赖计数）；input atom 必须寻址所属 stage。语法手册的对应记载跟随本表，本表是单一出处。"
-    },
-    {
-      "id": "file-resource-type-closed-enum",
+      "id": "file-resource-key-shape",
       "area": "zhixu",
-      "target": "spec.stages[].fileResources.<key>.fileType 与 executor.selectableResource.<key>.fileType",
+      "target": "spec.stages[].fileResources 与 executor.selectableResource 的键名（值为不透明合法 JSON）",
       "constraint": {
-        "type": "closed_enum",
+        "type": "required",
         "params": {
-          "values": [
-            "local",
-            "http",
-            "txcloud",
-            "plain_text"
-          ],
-          "trim": false,
-          "corpus": "uvp-core/fixtures/closed-sets/closed-sets.v1.json（schemaVersion uvp.closedSets.v1；rust uvp-model FILE_TYPES 与 TS compiler FILE_TYPES 两侧测试对同一语料逐元素相等比对）",
-          "note": "精确匹配、不 trim：条目内容随 route 进链上承诺（executorHash/resourcesHash），缺失/非串/闭集外（含带空白变体）都是确定性非法输入——归一化放行会让承诺侧按原文分叉"
+          "nonEmpty": true,
+          "noSurroundingWhitespace": true,
+          "note": "fileResources 与 executor.selectableResource 的条目值统一为不透明非空合法 JSON，不要求对象形态或 fileType 字段；键名必须非空且无首尾空白"
         }
       },
       "error": {
-        "rust": "fileType must be one of",
-        "go": null,
-        "ts": null
+        "rust": "key must not be empty；首尾空白文案 key has surrounding whitespace",
+        "go": "key must not be empty；首尾空白文案 key has surrounding whitespace",
+        "ts": "key must not be empty；首尾空白文案 key has surrounding whitespace"
       },
       "applies": [
-        "rust"
+        "rust",
+        "go",
+        "ts"
       ],
       "sources": {
-        "rust": "crates/uvp-compiler/src/validate/mod.rs file_resource_type_issue（uvp_model::FILE_TYPES；fileResources 与 executor.selectableResource 两个 FileResource 面共用）"
+        "rust": "crates/uvp-compiler/src/validate/mod.rs file_resource_key_issue（fileResources 与 executor.selectableResource 共用）",
+        "go": "uvp-utils api/core/v0/file_resources.go ValidateFilePayloads（经 uvp pkg/compiler/input/enums.go 与 patch.go 调用）",
+        "ts": "packages/compiler/src/onchain/instructions/hooks.ts assertFileResources（on-chain 编译入口）"
       },
-      "ruling": "fileType 闭集 {local, http, txcloud, plain_text}：fileResources 与 executor.selectableResource 同口径。TS 线在编译入口同集拒绝（闭集常量与语料对拍、精确匹配不 trim）；Go/合约侧镜像状态见 rejectionSurfaces 矩阵 supplier-type-closed-set 行（fileType 与 supplierType 同属链上承诺词表族）。"
-    },
-    {
-      "id": "birth-channel-key-union-uniqueness",
-      "area": "zhixu",
-      "target": "出生通道键并集：mint 阶段 ANCHOR 订阅的出生事实键 (source, stage.signal) ∪ dockInterface entrance 端口（orderModes 含 new 的接口的 input 端口）atom 的事实键",
-      "constraint": {
-        "type": "forbidden",
-        "params": {
-          "scope": "并集内同一 (source, stage.signal) 事实键被重复声明为出生通道",
-          "arms": {
-            "mint-union-dock / dock-union-dock": "三方一致拒绝：跨通道共享键会让任一侧的出生事务把另一侧的出生线一并推 Ready、物化幻影阶段；dock entrance 键按 route 钉死（planHookDependsOn），一键挂两条 entrance 时任一 route 的子单会物化另一 route 的阶段",
-            "mint-union-mint": "分叉现状（三线未收敛）：rust 编译期拒绝——一事实多 mint 各铸一单，\"该事实对应哪个订单\"三线发散，一事一单在编译期收口；Solidity 注册门与 TS 编译器放行——一事实扇出多条 mint 出生线是产品现行形态（customs 基准 plan：order::registered 同时出生执行者选择与资源发布两阶段），同一 mint 出生上下文内物化、不产生幻影阶段"
-          }
-        }
-      },
-      "error": {
-        "rust": "一事一单：同一事实至多铸一单；多阶段消费请改用 hook 依赖；出生通道键并集查重：mint 出生键 ∪ dock entrance 键内不得重复",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-compiler/src/validate/mod.rs validate_birth_channel_key_uniqueness（三臂全拒——mint∪mint 臂本仓严于链上）"
-      },
-      "ruling": "登记为分叉现状，不宣称三线一致：mint∪dock、dock∪dock 两臂三方（rust 编译期、合约注册门 DuplicateBirthChannelKey、TS 编译器镜像 duplicateBirthChannelKeyIssues）一致拒绝；mint∪mint 臂仅 rust 拒绝，合约（UVPPlanRegistration._registerPlanHook 按 dock 标志分界）与 TS（按 orderTriggerKind=dock 分界）放行。error.rust 两段锚点分属两臂：前段（一事一单…改用 hook 依赖）钉 mint∪mint 臂文案，后段（出生通道键并集查重…不得重复）钉 mint∪dock / dock∪dock 跨通道臂文案。镜像状态另见 rejectionSurfaces 矩阵 duplicate-birth-channel-key 行。"
+      "ruling": "fileResources 与 executor.selectableResource 统一为不透明非空合法 JSON 映射，不要求对象形态或 fileType；键名必须非空且无首尾空白。cloud 与 chain target 同口径。"
     },
     {
       "id": "stage-entries-max-count",
@@ -994,82 +633,22 @@
         "rust": "crates/uvp-compiler/src/validate/mod.rs MAX_HOOKS"
       },
       "ruling": "单线登记（编译计数闸）：与合约侧每计划依赖键上限（TooManyDependencies，见 rule plan-dependencies-max-count）同族不同面——本闸在编译期按定义收口，不替代注册期计数。"
-    },
-    {
-      "id": "interface-ports-max-count",
-      "area": "dock",
-      "target": "单接口端口总数（inputs+outputs）",
-      "constraint": {
-        "type": "integer_range",
-        "params": {
-          "min": 0,
-          "max": 64,
-          "scope": "D016 的 route 绑定数上限（inputMap ≤8 / signalMap ≤16）只约束单条 route；接口侧端口可被多条 route 跨定义绑定，端口计数无闸时声明面规模随 plan 输入无界增长"
-        }
-      },
-      "error": {
-        "rust": "ports (… inputs + … outputs), limit is 64（D016：interface exposes N ports (I inputs + O outputs), limit is 64）",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-compiler/src/dock.rs MAX_INTERFACE_PORTS（compile_dock_interface，错误码 D016）"
-      },
-      "ruling": "单线登记（编译计数闸）：go/ts 编译线无此闸。"
-    },
-    {
-      "id": "manifest-definitions-max-count",
-      "area": "dock",
-      "target": "resolution manifest（uvp.dock.resolution.v2）definitions 条目数",
-      "constraint": {
-        "type": "integer_range",
-        "params": {
-          "min": 0,
-          "max": 256,
-          "scope": "manifest 是发布方数据（Store/发布系统或离线 lock 文件），计数无闸时毒 manifest 可让 link 期的图规模无界增长；闸按引用取 len 先行、过闸后才逐条解析"
-        }
-      },
-      "error": {
-        "rust": "definitions, limit is 256（D008：manifest carries N definitions, limit is 256）",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-compiler/src/dock.rs MAX_MANIFEST_DEFINITIONS（parse_resolution_manifest，错误码 D008）"
-      },
-      "ruling": "单线登记（编译计数闸）：go/ts 编译线无此闸。"
     }
   ],
   "rejectionSurfaces": [
     {
-      "id": "e16-current-order-factkey-unique-owner",
-      "surface": "relation=0 的事实键 (targetSourceId, signalId) 唯一属主阶段：跨阶段重复声明 revert DuplicateCurrentOrderSignalCapability（UVPPlanMetadataModule E16 注册守卫）",
-      "mirrors": {
-        "rust": "none",
-        "go": "none",
-        "ts": "mirrored"
-      },
-      "note": "镜像债：此类 plan 可 commit、finalize 永久 revert（planId 烧毁）；TS 线预检镜像已补（packages/compiler/src/onchain/validate/capabilities.ts duplicateCurrentOrderFactKeyIssues，覆盖 compileOnchainHookPlan preflight 与 validateOnchainHookPlanArtifact 边界，回归测试 test/onchain-hook-plan.test.ts），Rust/Go 线仍欠。"
-    },
-    {
       "id": "signal-capability-vocabulary-gate",
-      "surface": "提交的事实键必须落在 plan 声明的 signalCapabilities 词表内，词表外 revert InvalidSignalCapability（mint 通道与跨订单 relation≠0 通道，UVPStateMachine/UVPDerivedSignalModule）",
+      "surface": "提交的事实键必须落在 plan 声明的 signalCapabilities 词表内，词表外 revert InvalidSignalCapability（trigger 出生通道复用 ORDER_TRIGGER_MINT 位，与跨订单 relation≠0 通道，UVPStateMachine/UVPDerivedSignalModule）",
       "mirrors": {
         "rust": "none",
         "go": "none",
         "ts": "none"
       },
-      "note": "dock 出生/输入通道不受词表闸是合约侧已知缺口；编译线词表预检镜像亦缺。"
+      "note": "跨订单 capability 通道的合约侧词表闸与编译线预检镜像均缺，归 T3 评估。"
     },
     {
       "id": "hook-delay-upper-bound",
-      "surface": "DELAY delaySeconds > MAX_HOOK_DELAY_SECONDS（30d）revert HookDelayTooLong（UVPStateMachine._validateHook）",
+      "surface": "DELAY delaySeconds > MAX_HOOK_DELAY_SECONDS（1825d）revert HookDelayTooLong（UVPStateMachine._validateHook）",
       "mirrors": {
         "rust": "mirrored:rule hook-delay-seconds-range",
         "go": "mirrored:rule hook-delay-seconds-range",
@@ -1099,20 +678,10 @@
       "surface": "executorRoutes 携带的 supplierType 无合约闭集守卫：任意字符串可进链上承诺",
       "mirrors": {
         "rust": "mirrored:rule executor-supplier-type-closed-enum",
-        "go": "none（TrimSpace 只用于判 zhixu 分支，不校验闭集）",
-        "ts": "mirrored（onchain-hook-plan compileExecutorRoute 编译入口与 validateOnchainExecutorRoutes 制品边界双面精确匹配（不 trim）；fileResources 与 executor.selectableResource 的 fileType 闭集 {local,http,txcloud,plain_text} 在编译入口同拒）"
+        "go": "mirrored（pkg/compiler/input/enums.go 严格枚举闭集校验，不 trim）",
+        "ts": "mirrored（onchain-hook-plan compileSupplierRoute 编译入口与 validateOnchainExecutorRoutes 制品边界双面精确匹配（不 trim））"
       },
-      "note": "合约侧守卫与 Go 线镜像待补。supplierType/fileType 闭集成员由 uvp-core/fixtures/closed-sets/closed-sets.v1.json 语料钉死（rust uvp-model 与 TS compiler 两侧测试逐元素相等比对，改语料必须同改两侧实现）；fileType 的 rust 线规则见 rule file-resource-type-closed-enum。"
-    },
-    {
-      "id": "duplicate-birth-channel-key",
-      "surface": "order-trigger 依赖键跨出生通道重复 revert DuplicateBirthChannelKey（UVPPlanRegistration._registerPlanHook，按 dock 标志分界：mint∪dock 与 dock∪dock 两臂拒绝）",
-      "mirrors": {
-        "rust": "mirrored:rule birth-channel-key-union-uniqueness（三臂全拒——mint∪mint 臂本仓编译期拒绝、严于链上）",
-        "go": "none",
-        "ts": "mirrored（duplicateBirthChannelKeyIssues：mint∪dock、dock∪dock 两臂拒绝）"
-      },
-      "note": "分叉现状：mint∪mint 臂合约不 revert（放行）、TS 同口径放行，仅 rust 编译期拒绝（一事一单）——三线收敛前按各侧行为如实登记，详见 rule birth-channel-key-union-uniqueness。"
+      "note": "合约侧守卫待补；rust/go/ts 三线已实现严格闭集镜像。supplierType 闭集成员由 uvp-core/fixtures/closed-sets/closed-sets.v1.json 的 supplierTypes 语料钉死（rust uvp-model 与 TS compiler 两侧测试逐元素相等比对，改语料必须同改两侧实现）。fileResources 与 selectableResource 条目均为不透明 JSON，协议与编译器不要求也不解释 fileType。"
     }
   ]
 }

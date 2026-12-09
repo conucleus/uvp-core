@@ -26,6 +26,13 @@ pub fn parse_hook_json(request_json: String) -> Result<String> {
 }
 
 #[napi]
+pub fn analyze_dock_json(request_json: String) -> Result<String> {
+    run_json("analyzeDockJson", || {
+        uvp_compiler::analyze_dock_json(&request_json)
+    })
+}
+
+#[napi]
 pub fn eval_compiled_hook_json(request_json: String) -> Result<String> {
     run_json("evalCompiledHookJson", || {
         uvp_hook_dsl::eval_compiled_hook_json(&request_json)
@@ -69,11 +76,6 @@ pub fn semantic_version() -> String {
 }
 
 #[napi]
-pub fn hook_plan_schema_version() -> String {
-    uvp_compiler::HOOK_PLAN_SCHEMA_VERSION.to_string()
-}
-
-#[napi]
 pub fn build_fingerprint() -> String {
     env!("UVP_BUILD_FINGERPRINT").to_string()
 }
@@ -81,13 +83,7 @@ pub fn build_fingerprint() -> String {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn schema_version_exports_match_the_ts_authority_literals() {
+    fn semantic_version_export_matches_the_shared_literal() {
         assert_eq!(uvp_hook_dsl::SEMANTIC_VERSION, "uvp.semantic.v1");
-        assert_eq!(
-            uvp_compiler::HOOK_PLAN_SCHEMA_VERSION,
-            "uvp.hookPlan.v4",
-            "TS authority literal is uvp.protocol compiler HOOK_PLAN_SCHEMA_VERSION"
-        );
-        assert_eq!(super::hook_plan_schema_version(), "uvp.hookPlan.v4");
     }
 }

@@ -51,7 +51,7 @@ fn load_constraints_meta(registry_path: &std::path::Path) -> Value {
     let raw = std::fs::read_to_string(&meta_path).unwrap_or_else(|err| {
         panic!(
             "[uvp-constraints] 读不到注册表 sha 声明文件（硬失败，不 skip）：{}\n\
-             - 注册表内容 sha 只在 uvp-protocol 仓 protocol/uvp-constraints.v1.meta.json 声明。\n\
+             - 注册表内容 sha 只在与注册表同目录的 uvp-core/protocol/uvp-constraints.v1.meta.json 声明（两份 uvp-core 副本同批更新）。\n\
              原始错误：{err}",
             meta_path.display()
         )
@@ -91,16 +91,12 @@ fn envelope_message(output: &str) -> (bool, String) {
 }
 
 fn probe_compile(definition: Value) -> (bool, String) {
-    let request = json!({ "target": "parse", "definition": definition });
+    let request = json!({ "target": "analyze", "definition": definition });
     envelope_message(&uvp_compiler::compile_json(&request.to_string()))
 }
 
-fn probe_link(definition: Value, dock_targets: Value) -> (bool, String) {
-    let request = json!({
-        "target": "hook_plan",
-        "definition": definition,
-        "dockTargets": dock_targets,
-    });
+fn probe_cloud_compile(definition: Value) -> (bool, String) {
+    let request = json!({ "target": "cloud", "definition": definition });
     envelope_message(&uvp_compiler::compile_json(&request.to_string()))
 }
 
@@ -159,86 +155,6 @@ fn stage_mut(definition: &mut Value) -> &mut Value {
         .expect("base definition has one stage")
 }
 
-fn target_interface_definition() -> Value {
-    json!({
-            "apiVersion": "uvp/v0",
-            "kind": "Zhixu",
-            "metadata": { "name": "constraints_target" },
-            "spec": {
-                "platform": { "type": "cloud" },
-                "nucleation": { "id": "target-core" },
-                "dockInterface": {
-                    "production_service": {
-                        "orderModes": ["new"],
-                        "inputs": {
-                            "execute": { "hook": "work#DOCK_ENTER" }
-                        },
-                        "outputs": {
-                            "done": { "signal": "buyer::work.cmp" }
-                        }
-                    }
-                },
-                "stages": [{
-                            "name": "work",
-                            "source": "buyer",
-                            "receiveSignals": {
-                                "DOCK_ENTER": "buyer::work.enter",
-                                "SELF": "buyer::work.seed"
-                            },
-                            "sendSignals": [
-    { "name": "str" },
-    { "name": "cmp" },
-    { "name": "seed" }
-    ],
-                            "executor": { "supplierType": "organization", "supplierID": "target-org" }
-                        }]
-            }
-        })
-}
-
-const TARGET_UID: &str = "zx-0123456789abcdef0123456789abcdef";
-
-fn target_dock_targets() -> Value {
-    json!([{
-        "uid": TARGET_UID,
-        "definition": target_interface_definition(),
-    }])
-}
-
-fn dock_definition() -> Value {
-    dock_definition_with("new")
-}
-
-fn dock_definition_with(mode: &str) -> Value {
-    let mut definition = base_definition();
-    let stage = stage_mut(&mut definition);
-    stage["receiveSignals"] = json!({ "START": "buyer::work.cmp" });
-    stage["sendSignals"] = json!([{ "name": "str" }, { "name": "cmp" }]);
-    stage["executor"] = json!({
-        "supplierType": "zhixu",
-        "zhixuExecutorConfig": {
-            "target": { "zhixu": TARGET_UID },
-            "interface": "production_service",
-            "order": { "mode": mode },
-            "inputMap": { "START": "execute" },
-            "signalMap": { "str": "done" }
-        }
-    });
-    definition
-}
-
-fn dock_config_mut(definition: &mut Value) -> &mut Value {
-    definition
-        .pointer_mut("/spec/stages/0/executor/zhixuExecutorConfig")
-        .expect("dock definition has a zhixuExecutorConfig")
-}
-
-fn signal_map_mut(definition: &mut Value) -> &mut Value {
-    definition
-        .pointer_mut("/spec/stages/0/executor/zhixuExecutorConfig/signalMap")
-        .expect("dock definition has a signalMap")
-}
-
 fn oversize_ascii(length: usize, byte: u8) -> String {
     std::iter::repeat_n(byte as char, length).collect()
 }
@@ -249,52 +165,48 @@ fn rust_probes() -> Vec<(String, Probe)> {
     let mut probes: Vec<(String, Probe)> = Vec::new();
 
     probes.push((
-        "file-resource-type-closed-enum".into(),
+        "file-resource-key-shape".into(),
         (
-            || probe_compile(base_definition()),
             || {
-                probe_compile({
-                    let mut d = base_definition();
-                    d["spec"]["stages"][0]["fileResources"] = json!({
-                        "rule_file": { "fileType": "s3", "localFile": { "path": "/tmp/x" } }
-                    });
-                    d
-                })
+                let mut d = base_definition();
+                d["spec"]["stages"][0]["fileResources"] = json!({
+                    "rule_file": { "app": { "locator": "/x" } },
+                    "note": "plain_text"
+                });
+                let chain = probe_compile(d.clone());
+                let cloud = probe_cloud_compile(d);
+                (
+                    chain.0 && cloud.0,
+                    format!("chain={} cloud={}", chain.1, cloud.1),
+                )
             },
-            "fileType must be one of",
-        ),
-    ));
-    probes.push((
-        "birth-channel-key-union-uniqueness".into(),
-        (
-            || probe_compile(base_definition()),
             || {
-                probe_compile({
-                    let mut d = base_definition();
-                    stage_mut(&mut d)["receiveSignals"] = json!({
-                        "START": "buyer::work.cmp",
-                        "GO": "buyer::work.seed"
-                    });
-                    d["spec"]["dockInterface"] = json!({
-                        "service": {
-                            "orderModes": ["new"],
-                            "inputs": { "enter": { "hook": "work#GO" } }
-                        }
-                    });
-                    d["spec"]["stages"][0]["sendSignals"] =
-                        json!([{ "name": "str" }, { "name": "cmp" }, { "name": "seed" }]);
-                    d["spec"]["stages"].as_array_mut().unwrap().push(json!({
-                        "name": "retail",
-                        "source": "buyer",
-                        "mint": "per-fact",
-                        "receiveSignals": { "SPAWN": "::ANCHOR(@buyer::work.seed)" },
-                        "sendSignals": [{ "name": "ack" }],
-                        "executor": { "supplierType": "organization", "supplierID": "mint-org" }
-                    }));
-                    d
-                })
+                let mut padded = base_definition();
+                padded["spec"]["stages"][0]["fileResources"] = json!({
+                    " rule_file ": { "locator": "/x" }
+                });
+                assert_violate(
+                    probe_compile(padded.clone()),
+                    "key has surrounding whitespace",
+                    "file-resource-key-shape(chain padded)",
+                );
+                assert_violate(
+                    probe_cloud_compile(padded),
+                    "key has surrounding whitespace",
+                    "file-resource-key-shape(cloud padded)",
+                );
+                let mut d = base_definition();
+                d["spec"]["stages"][0]["fileResources"] = json!({
+                    "   ": { "locator": "/x" }
+                });
+                let chain = probe_compile(d.clone());
+                let cloud = probe_cloud_compile(d);
+                (
+                    chain.0 || cloud.0,
+                    format!("chain={} cloud={}", chain.1, cloud.1),
+                )
             },
-            "出生通道键并集查重",
+            "key must not be empty",
         ),
     ));
     probes.push((
@@ -337,47 +249,6 @@ fn rust_probes() -> Vec<(String, Probe)> {
                 })
             },
             "receiveSignals channels (compiled hooks) across spec.stages, limit is 512",
-        ),
-    ));
-    probes.push((
-        "interface-ports-max-count".into(),
-        (
-            || probe_compile(base_definition()),
-            || {
-                probe_compile({
-                    let mut d = base_definition();
-                    let hooks = serde_json::Map::from_iter(
-                        (0..65).map(|i| (format!("GO{i}"), json!(format!("buyer::work.cmp")))),
-                    );
-                    stage_mut(&mut d)["receiveSignals"] = Value::Object(hooks);
-                    let inputs = serde_json::Map::from_iter((0..65).map(|i| {
-                        (
-                            format!("execute{i}"),
-                            json!({ "hook": format!("work#GO{i}") }),
-                        )
-                    }));
-                    d["spec"]["dockInterface"] = json!({
-                        "service": { "orderModes": ["new"], "inputs": Value::Object(inputs) }
-                    });
-                    d
-                })
-            },
-            "interface exposes",
-        ),
-    ));
-    probes.push((
-        "manifest-definitions-max-count".into(),
-        (
-            || probe_link(dock_definition(), target_dock_targets()),
-            || {
-                let targets: Vec<Value> = (0..257)
-                    .map(|i| {
-                        json!({ "uid": format!("zx-{i:032x}"), "definition": target_interface_definition() })
-                    })
-                    .collect();
-                probe_link(dock_definition(), json!(targets))
-            },
-            "definitions, limit is 256",
         ),
     ));
     probes.push((
@@ -630,219 +501,33 @@ fn rust_probes() -> Vec<(String, Probe)> {
         ),
     ));
     probes.push((
-        "subscription-target-source-max-length".into(),
-        (
-            || probe_hook("cloud_compat", "SUB", "::ANCHOR(@seller::listing.cmp)"),
-            || {
-                probe_hook(
-                    "cloud_compat",
-                    "SUB",
-                    &format!("::ANCHOR(@{}::main.cmp)", oversize_ascii(37, b's')),
-                )
-            },
-            "subscription source exceeds the maximum length of 36",
-        ),
-    ));
-    probes.push((
-        "subscription-target-signal-max-length".into(),
-        (
-            || probe_hook("cloud_compat", "SUB", "::ANCHOR(@seller::listing.cmp)"),
-            || {
-                probe_hook(
-                    "cloud_compat",
-                    "SUB",
-                    &format!("::ANCHOR(@seller::main.{})", oversize_ascii(101, b'a')),
-                )
-            },
-            "subscription target signal exceeds the maximum length of 100",
-        ),
-    ));
-    probes.push((
         "hook-delay-seconds-range".into(),
         (
-            || probe_hook("evm_strict", "TIMEOUT", "buyer::(pay.cmp +2592000s)"),
-            || probe_hook("evm_strict", "TIMEOUT", "buyer::(pay.cmp +2592001s)"),
-            "exceeds the maximum allowed delay of 2592000s",
+            || probe_hook("evm_strict", "TIMEOUT", "buyer::(pay.cmp +157680000s)"),
+            || probe_hook("evm_strict", "TIMEOUT", "buyer::(pay.cmp +157680001s)"),
+            "exceeds the maximum allowed delay of 157680000s",
         ),
     ));
 
     probes.push((
-        "dock-order-mode-closed-enum".into(),
+        "stage-trigger-static-plain-executor".into(),
         (
-            || probe_compile(dock_definition()),
             || {
                 probe_compile({
-                    let mut d = dock_definition();
-                    dock_config_mut(&mut d)["order"]["mode"] = json!("reused");
+                    let mut d = base_definition();
+                    stage_mut(&mut d)["sendSignals"][1]["trigger"] = json!(true);
                     d
                 })
             },
-            "must be \"new\" or \"existing\"",
-        ),
-    ));
-    probes.push((
-        "dock-target-name-slug".into(),
-        (
-            || probe_compile(dock_definition()),
             || {
                 probe_compile({
-                    let mut d = dock_definition();
-                    dock_config_mut(&mut d)["target"]["zhixu"] = json!("");
+                    let mut d = base_definition();
+                    stage_mut(&mut d)["sendSignals"][1]["trigger"] = json!(true);
+                    stage_mut(&mut d)["executor"] = json!({ "supplierType": "organization" });
                     d
                 })
             },
-            "D003",
-        ),
-    ));
-    probes.push((
-        "dock-port-name-pattern".into(),
-        (
-            || probe_compile(dock_definition()),
-            || {
-                probe_compile({
-                    let mut d = dock_definition();
-                    signal_map_mut(&mut d)["str"] = json!("Out-Port");
-                    d
-                })
-            },
-            "value must be a port name matching ^[a-z][a-z0-9_]{0,31}$",
-        ),
-    ));
-    probes.push((
-        "dock-signalmap-key-max-length".into(),
-        (
-            || probe_compile(dock_definition()),
-            || {
-                probe_compile({
-                    let mut d = dock_definition();
-                    signal_map_mut(&mut d)[oversize_ascii(27, b'a')] = json!("done");
-                    d
-                })
-            },
-            "D006",
-        ),
-    ));
-    probes.push((
-        "dock-signalmap-key-forbidden-separator".into(),
-        (
-            || probe_compile(dock_definition()),
-            || {
-                probe_compile({
-                    let mut d = dock_definition();
-                    signal_map_mut(&mut d)["bad.key"] = json!("done");
-                    d
-                })
-            },
-            "D006",
-        ),
-    ));
-    probes.push((
-        "dock-signalmap-key-combined-max-length".into(),
-        (
-            || probe_compile(dock_definition()),
-            || {
-                probe_compile({
-                    let mut d = dock_definition();
-                    let long_stage = oversize_ascii(95, b's');
-                    let stage = stage_mut(&mut d);
-                    stage["name"] = json!(long_stage);
-                    stage["sendSignals"] = json!([]);
-                    stage["receiveSignals"] =
-                        json!({ "START": format!("buyer::{long_stage}.cmp") });
-                    d.pointer_mut("/spec/stages/0/executor/zhixuExecutorConfig/signalMap")
-                        .expect("signalMap path")["s12345"] = json!("done");
-                    d
-                })
-            },
-            "exceeds 100 (individual_record.signal_name)",
-        ),
-    ));
-    probes.push((
-        "dock-at-least-one-mapping".into(),
-        (
-            || probe_compile(dock_definition()),
-            || {
-                probe_compile({
-                    let mut d = dock_definition();
-                    let config = dock_config_mut(&mut d).as_object_mut().unwrap();
-                    config.remove("inputMap");
-                    config.remove("signalMap");
-                    d
-                })
-            },
-            "at least one of inputMap/signalMap must bind a port",
-        ),
-    ));
-    probes.push((
-        "dock-new-mode-single-input-binding".into(),
-        (
-            || probe_compile(dock_definition()),
-            || {
-                probe_compile({
-                    let mut d = dock_definition();
-                    let stage = stage_mut(&mut d);
-                    stage["receiveSignals"]["ALSO"] = json!("buyer::work.cmp");
-                    dock_config_mut(&mut d)["inputMap"]["ALSO"] = json!("execute");
-                    d
-                })
-            },
-            "exactly one inputMap binding",
-        ),
-    ));
-
-    probes.push((
-        "dock-interface-name-pattern".into(),
-        (
-            || probe_compile(target_interface_definition()),
-            || {
-                probe_compile({
-                    let mut d = target_interface_definition();
-                    let dock = d["spec"]["dockInterface"].as_object_mut().unwrap();
-                    let spec = dock.remove("production_service").unwrap();
-                    dock.insert("ProductionService".to_string(), spec);
-                    d
-                })
-            },
-            "interface name must match ^[a-z][a-z0-9_]{0,31}$",
-        ),
-    ));
-    probes.push((
-        "dock-interface-order-modes".into(),
-        (
-            || probe_compile(target_interface_definition()),
-            || {
-                probe_compile({
-                    let mut d = target_interface_definition();
-                    d["spec"]["dockInterface"]["production_service"]["orderModes"] = json!([]);
-                    d
-                })
-            },
-            "orderModes must be a non-empty subset of {new, existing}",
-        ),
-    ));
-
-    probes.push((
-        "dock-order-mode-allowed-by-interface".into(),
-        (
-            || probe_link(dock_definition_with("new"), target_dock_targets()),
-            || probe_link(dock_definition_with("existing"), target_dock_targets()),
-            "allows orderModes",
-        ),
-    ));
-
-    probes.push((
-        "dock-birth-hook-single-atom-syntax".into(),
-        (
-            || probe_compile(target_interface_definition()),
-            || {
-                probe_compile({
-                    let mut d = target_interface_definition();
-                    d["spec"]["stages"][0]["receiveSignals"]["DOCK_ENTER"] =
-                        json!("buyer::work.enter & buyer::work.enter");
-                    d
-                })
-            },
-            "D013",
+            "trigger requires its own static individual/organization executor with supplierID",
         ),
     ));
 
@@ -870,7 +555,7 @@ fn constraints_registry_is_pinned() {
     assert_eq!(
         hex, declared,
         "约束注册表内容与 meta 声明的 sha256 不一致：请逐条核对规则后，\
-         在 uvp-protocol 仓同一提交里更新 protocol/uvp-constraints.v1.meta.json 的 contentSha256"
+         在与注册表同目录的 uvp-core/protocol/uvp-constraints.v1.meta.json 更新 contentSha256（两份 uvp-core 副本同批更新）"
     );
 }
 

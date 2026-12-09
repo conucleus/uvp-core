@@ -1,0 +1,2011 @@
+{
+  "schemaVersion": "uvp.commitmentGoldenVectors.v3",
+  "note": "承诺面（uid/planHash/hooksHash）跨语言金向量：TS compiler（链轨权威，generate:commitment-golden-vectors 生成）、Rust uvp-ir（derive_definition_uid 逐格消费 uid，preimages 两格经自身 canonicalize + 域分隔 keccak 复算）、Foundry CommitmentGoldenVectors.t.sol（按格重建 CompactHook[] 重算 hooksHash 并经 UVPStateMachine.planRuntimeHash 复算 runtimePlanHash；preimages 两格按域分隔 + keccak 复算）三方对同一份文件对拍。改本文件必须同跑三侧测试。",
+  "uidVectors": [
+    {
+      "name": "minimal_cloud_definition",
+      "note": "最小云侧定义只钉 uid 派生（无 stage 不可编译，无承诺面格）",
+      "input": {
+        "definition": {
+          "apiVersion": "uvp/v0",
+          "kind": "Zhixu",
+          "metadata": {
+            "name": "weaving_order"
+          },
+          "spec": {
+            "platform": {
+              "type": "cloud"
+            }
+          }
+        }
+      },
+      "expected": {
+        "uid": "zx-6f28053c66883720f48f8d33d1cb0ab3"
+      }
+    }
+  ],
+  "cases": [
+    {
+      "name": "candidates_blackbox_two_stage",
+      "note": "候选集黑盒双阶段基座（blockchain/eth 平台，无候选集输入）",
+      "input": {
+        "definition": {
+          "apiVersion": "uvp/v0",
+          "kind": "Zhixu",
+          "metadata": {
+            "name": "candidates_blackbox"
+          },
+          "spec": {
+            "platform": {
+              "type": "blockchain",
+              "provider": "eth"
+            },
+            "nucleation": {
+              "id": "core_org"
+            },
+            "stages": [
+              {
+                "name": "main",
+                "source": "buyer",
+                "receiveSignals": {
+                  "START": "buyer::main.kickoff"
+                },
+                "sendSignals": [
+                  {
+                    "name": "str"
+                  },
+                  {
+                    "name": "cmp"
+                  },
+                  {
+                    "name": "kickoff"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000031"
+                }
+              },
+              {
+                "name": "deal",
+                "source": "trading",
+                "receiveSignals": {
+                  "PLACE": "trading::deal.kickoff"
+                },
+                "sendSignals": [
+                  {
+                    "name": "closed"
+                  },
+                  {
+                    "name": "kickoff"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000032"
+                }
+              }
+            ]
+          }
+        },
+        "hooks": [
+          {
+            "hookId": "0x8f7f56b474aa16c9036006ba7e3b652684162f9ca7213cde9f5313ec80d0ccff",
+            "stageId": "0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b",
+            "hookName": "0x6b03e63bac5911ba3d6eaf1a681916e2504ff4b0a95213c2c696a11402a27d72",
+            "flags": 4,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x7c13c718f2166ffb5a40117ed95c445804369557a818bab5f163c7a0a95a4de5",
+                "signalId": "0x4e44ddf9aa514caf700ed879b64bb3f78318478ddceaa3cbfc4ba3b0455d40aa",
+                "arity": 0,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0xe4167d7fbab2416dc27b9389a37a5dc5f3108597590a45e3bed8fc4f450831cb"
+            ]
+          },
+          {
+            "hookId": "0xba0b51c636886102cf9187a49d54f74059f630f8a08c22a301144b7bf0a06a64",
+            "stageId": "0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7",
+            "hookName": "0xbe3c26a64d88239991ba164ff2b468dd1f37dd3d8107c4c763966a7a0402c73f",
+            "flags": 4,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf",
+                "signalId": "0x186d0dc6e08cf18624a4e47630093a2d803578d0795b999cc9366e955a18aa3f",
+                "arity": 0,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0xdda5daac38d84e514ff65f6cc2a704eb5358ce53ababdbd479320764bfd073e0"
+            ]
+          }
+        ]
+      },
+      "counts": {
+        "hooks": 2,
+        "instructions": [
+          1,
+          1
+        ],
+        "dependencyKeys": [
+          1,
+          1
+        ]
+      },
+      "preimages": {
+        "hookPlanCanonical": "{\"admissions\":[],\"compiledHooks\":[{\"ast\":{\"condition\":{\"kind\":\"signal\",\"signalName\":\"main.kickoff\"},\"raw\":\"buyer::main.kickoff\",\"source\":\"buyer\"},\"dependencies\":[{\"kind\":\"positive\",\"signalName\":\"main.kickoff\",\"source\":\"buyer\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"main#START\",\"hookName\":\"START\",\"kind\":\"receive\",\"normalizedExpression\":\"buyer::main.kickoff\",\"orderTriggerKind\":\"none\",\"rawExpression\":\"buyer::main.kickoff\",\"route\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000031\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"main\"},\"stageIdentifier\":\"main\"},{\"ast\":{\"condition\":{\"kind\":\"signal\",\"signalName\":\"deal.kickoff\"},\"raw\":\"trading::deal.kickoff\",\"source\":\"trading\"},\"dependencies\":[{\"kind\":\"positive\",\"signalName\":\"deal.kickoff\",\"source\":\"trading\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"deal#PLACE\",\"hookName\":\"PLACE\",\"kind\":\"receive\",\"normalizedExpression\":\"trading::deal.kickoff\",\"orderTriggerKind\":\"none\",\"rawExpression\":\"trading::deal.kickoff\",\"route\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000032\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"deal\"},\"stageIdentifier\":\"deal\"}],\"dependencyIndex\":{\"buyer::main.kickoff\":[\"main#START\"],\"trading::deal.kickoff\":[\"deal#PLACE\"]},\"platform\":{\"provider\":\"eth\",\"type\":\"blockchain\"},\"schemaVersion\":\"uvp.hookPlan.v1\",\"selectedStageBindings\":[],\"signalCapabilities\":[{\"declaredSignal\":\"closed\",\"source\":\"trading\",\"stageIdentifier\":\"deal\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"deal.closed\",\"targetSource\":\"trading\"},{\"declaredSignal\":\"kickoff\",\"source\":\"trading\",\"stageIdentifier\":\"deal\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"deal.kickoff\",\"targetSource\":\"trading\"},{\"declaredSignal\":\"cmp\",\"source\":\"buyer\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.cmp\",\"targetSource\":\"buyer\"},{\"declaredSignal\":\"kickoff\",\"source\":\"buyer\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.kickoff\",\"targetSource\":\"buyer\"},{\"declaredSignal\":\"str\",\"source\":\"buyer\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.str\",\"targetSource\":\"buyer\"}],\"source\":{\"apiVersion\":\"uvp/v0\",\"kind\":\"Zhixu\",\"metadata\":{\"name\":\"candidates_blackbox\"},\"spec\":{\"nucleation\":{\"id\":\"core_org\"},\"platform\":{\"provider\":\"eth\",\"type\":\"blockchain\"},\"stages\":[{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000031\",\"supplierType\":\"organization\"},\"name\":\"main\",\"receiveSignals\":{\"START\":\"buyer::main.kickoff\"},\"sendSignals\":[{\"name\":\"str\"},{\"name\":\"cmp\"},{\"name\":\"kickoff\"}],\"source\":\"buyer\"},{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000032\",\"supplierType\":\"organization\"},\"name\":\"deal\",\"receiveSignals\":{\"PLACE\":\"trading::deal.kickoff\"},\"sendSignals\":[{\"name\":\"closed\"},{\"name\":\"kickoff\"}],\"source\":\"trading\"}]}},\"supplierRoutes\":{\"deal\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000032\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"deal\"},\"main\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000031\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"main\"}},\"zhixuId\":\"zx-f9978d4978976dcbb26c49add339e0ac\",\"zhixuName\":\"candidates_blackbox\"}",
+        "onchainPlanCanonical": "{\"admissions\":[],\"capabilitiesRoot\":\"0xfe125adba1117770f4f10aab4147b288d17a0f991f7efd56c74bde6fb5095a48\",\"compiledHooks\":[{\"dependencies\":[{\"kind\":\"positive\",\"signalId\":\"0x4e44ddf9aa514caf700ed879b64bb3f78318478ddceaa3cbfc4ba3b0455d40aa\",\"signalKey\":\"0xe4167d7fbab2416dc27b9389a37a5dc5f3108597590a45e3bed8fc4f450831cb\",\"signalName\":\"deal.kickoff\",\"source\":\"trading\",\"sourceId\":\"0x7c13c718f2166ffb5a40117ed95c445804369557a818bab5f163c7a0a95a4de5\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"0x8f7f56b474aa16c9036006ba7e3b652684162f9ca7213cde9f5313ec80d0ccff\",\"hookName\":\"PLACE\",\"instructions\":[{\"op\":\"SIGNAL\",\"signalId\":\"0x4e44ddf9aa514caf700ed879b64bb3f78318478ddceaa3cbfc4ba3b0455d40aa\",\"signalKey\":\"0xe4167d7fbab2416dc27b9389a37a5dc5f3108597590a45e3bed8fc4f450831cb\",\"signalName\":\"deal.kickoff\",\"source\":\"trading\",\"sourceId\":\"0x7c13c718f2166ffb5a40117ed95c445804369557a818bab5f163c7a0a95a4de5\"}],\"kind\":\"receive\",\"orderTriggerKind\":\"none\",\"routeRef\":{\"routeHash\":\"0x694f50322661db8e142679289a5ae49ae2cac4f7beb286c356cad95ad45485de\",\"routeId\":\"0x207a5d90d288bd4913f3445f40f7db148deef9dcafcc556e3b917721f010b6ce\",\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\"},\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\",\"stageIdentifier\":\"deal\"},{\"dependencies\":[{\"kind\":\"positive\",\"signalId\":\"0x186d0dc6e08cf18624a4e47630093a2d803578d0795b999cc9366e955a18aa3f\",\"signalKey\":\"0xdda5daac38d84e514ff65f6cc2a704eb5358ce53ababdbd479320764bfd073e0\",\"signalName\":\"main.kickoff\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"0xba0b51c636886102cf9187a49d54f74059f630f8a08c22a301144b7bf0a06a64\",\"hookName\":\"START\",\"instructions\":[{\"op\":\"SIGNAL\",\"signalId\":\"0x186d0dc6e08cf18624a4e47630093a2d803578d0795b999cc9366e955a18aa3f\",\"signalKey\":\"0xdda5daac38d84e514ff65f6cc2a704eb5358ce53ababdbd479320764bfd073e0\",\"signalName\":\"main.kickoff\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"kind\":\"receive\",\"orderTriggerKind\":\"none\",\"routeRef\":{\"routeHash\":\"0x57bd29b4ae570da4c0d88bc0adea1720fcd6642dffba26ef28669934fd98995e\",\"routeId\":\"0x2a05600dd140e0e8053c65920cd602198cefa5b52886a12003680905eb82de67\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\"},\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\"}],\"dependencyIndex\":{\"0xdda5daac38d84e514ff65f6cc2a704eb5358ce53ababdbd479320764bfd073e0\":[\"0xba0b51c636886102cf9187a49d54f74059f630f8a08c22a301144b7bf0a06a64\"],\"0xe4167d7fbab2416dc27b9389a37a5dc5f3108597590a45e3bed8fc4f450831cb\":[\"0x8f7f56b474aa16c9036006ba7e3b652684162f9ca7213cde9f5313ec80d0ccff\"]},\"platform\":{\"provider\":\"eth\",\"type\":\"blockchain\"},\"schemaVersion\":\"uvp.onchainHookPlan.v1\",\"selectorBindings\":[],\"signalCapabilities\":[{\"capabilityHash\":\"0x69bdf97a6106586b64e3cfc0641e77f15c652d467dbc3d6f1cebe88ede9d37f1\",\"declaredSignal\":\"kickoff\",\"signalId\":\"0x186d0dc6e08cf18624a4e47630093a2d803578d0795b999cc9366e955a18aa3f\",\"source\":\"buyer\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.kickoff\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0x1834629a1ee2ac968f4d2ab25bc37af515d31b9cd76ba8479b46b5cbac295413\",\"declaredSignal\":\"str\",\"signalId\":\"0x5ca5f9bf525df2d4f8f9a5874f464eeef0cee6eb4c60abf1b751cb5a650b361f\",\"source\":\"buyer\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.str\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0xbfe6bfa397897d3dcaf5a7053e8ed648b8fccfa1bb9e4bdf975d973d741ecceb\",\"declaredSignal\":\"cmp\",\"signalId\":\"0xfc048ed71eb35af7cf07cd3fd924feda583a9c3fb1bef1ad593f2472956ca060\",\"source\":\"buyer\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.cmp\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0x8d08a2f7fd9feb7fd2b81e77a80a765b59abbe4ef51ac87ead38cee46fa44e4d\",\"declaredSignal\":\"closed\",\"signalId\":\"0x15f155880803b4ae003518d12517eba59615bf839150752b5e86c4846863538a\",\"source\":\"trading\",\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\",\"stageIdentifier\":\"deal\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"deal.closed\",\"targetSource\":\"trading\",\"targetSourceId\":\"0x7c13c718f2166ffb5a40117ed95c445804369557a818bab5f163c7a0a95a4de5\"},{\"capabilityHash\":\"0xa0bcb467cf7bbfda42de929049364ed4e089693f1f60686374f6c5d25709b794\",\"declaredSignal\":\"kickoff\",\"signalId\":\"0x4e44ddf9aa514caf700ed879b64bb3f78318478ddceaa3cbfc4ba3b0455d40aa\",\"source\":\"trading\",\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\",\"stageIdentifier\":\"deal\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"deal.kickoff\",\"targetSource\":\"trading\",\"targetSourceId\":\"0x7c13c718f2166ffb5a40117ed95c445804369557a818bab5f163c7a0a95a4de5\"}],\"sourcePlanHash\":\"0x7976e4a70ca92351e64ee7e9d80e9faeca36607e03f77987712c0e722e3edff0\",\"stageFileWriters\":[],\"supplierBindings\":[{\"kind\":0,\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000031\",\"supplierId\":\"0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000031\"},{\"kind\":0,\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\",\"stageIdentifier\":\"deal\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000032\",\"supplierId\":\"0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000032\"}],\"supplierBindingsRoot\":\"0xc3632097c5dd32be0befc60b5ec0eaac004a6f205274ee0d6c2eda72cb8c1766\",\"supplierRoutes\":[{\"resourcesHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"routeHash\":\"0x694f50322661db8e142679289a5ae49ae2cac4f7beb286c356cad95ad45485de\",\"routeId\":\"0x207a5d90d288bd4913f3445f40f7db148deef9dcafcc556e3b917721f010b6ce\",\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\",\"stageIdentifier\":\"deal\",\"supplierHash\":\"0x50c3cfc3591d807586a850fce3fa8bc3206cc137676b52b65e1ba695cf178a75\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000032\",\"supplierType\":\"organization\"},{\"resourcesHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"routeHash\":\"0x57bd29b4ae570da4c0d88bc0adea1720fcd6642dffba26ef28669934fd98995e\",\"routeId\":\"0x2a05600dd140e0e8053c65920cd602198cefa5b52886a12003680905eb82de67\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"supplierHash\":\"0x76fbd4829e1605c6730449662c8d150d123907de3aaa790696ce806de107a249\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000031\",\"supplierType\":\"organization\"}],\"zhixuId\":\"zx-f9978d4978976dcbb26c49add339e0ac\",\"zhixuName\":\"candidates_blackbox\"}"
+      },
+      "expected": {
+        "uid": "zx-f9978d4978976dcbb26c49add339e0ac",
+        "hookPlanHash": "0x7976e4a70ca92351e64ee7e9d80e9faeca36607e03f77987712c0e722e3edff0",
+        "onchainPlanHash": "0x66bc6d464aedaac67812769c97f5ea0ac0845573abb2a44fde88257123470ea8",
+        "runtimePlanHash": "0xf4dd05700d2fd06235d75b5aee5afb0a8db7059d338d05fc8a9ab11777506834",
+        "hooksHash": "0x26d11371df77c654da20054a43c60ef0d7617fcafec8ec9686acdd27f7681377",
+        "capabilitiesRoot": "0xfe125adba1117770f4f10aab4147b288d17a0f991f7efd56c74bde6fb5095a48",
+        "supplierBindingsRoot": "0xc3632097c5dd32be0befc60b5ec0eaac004a6f205274ee0d6c2eda72cb8c1766",
+        "supplierBindings": [
+          {
+            "stageId": "0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7",
+            "supplierId": "0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000031",
+            "kind": 0
+          },
+          {
+            "stageId": "0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b",
+            "supplierId": "0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000032",
+            "kind": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "candidates_blackbox_with_candidates",
+      "note": "同上定义 + 两阶段候选 supplierID 输入（supplierBindingsRoot 含 kind=1 叶）",
+      "input": {
+        "definition": {
+          "apiVersion": "uvp/v0",
+          "kind": "Zhixu",
+          "metadata": {
+            "name": "candidates_blackbox"
+          },
+          "spec": {
+            "platform": {
+              "type": "blockchain",
+              "provider": "eth"
+            },
+            "nucleation": {
+              "id": "core_org"
+            },
+            "stages": [
+              {
+                "name": "main",
+                "source": "buyer",
+                "receiveSignals": {
+                  "START": "buyer::main.kickoff"
+                },
+                "sendSignals": [
+                  {
+                    "name": "str"
+                  },
+                  {
+                    "name": "cmp"
+                  },
+                  {
+                    "name": "kickoff"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000031"
+                }
+              },
+              {
+                "name": "deal",
+                "source": "trading",
+                "receiveSignals": {
+                  "PLACE": "trading::deal.kickoff"
+                },
+                "sendSignals": [
+                  {
+                    "name": "closed"
+                  },
+                  {
+                    "name": "kickoff"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000032"
+                }
+              }
+            ]
+          }
+        },
+        "supplierCandidates": [
+          {
+            "stageIdentifier": "main",
+            "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-00000000003c"
+          },
+          {
+            "stageIdentifier": "deal",
+            "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-00000000003d"
+          }
+        ],
+        "hooks": [
+          {
+            "hookId": "0x8f7f56b474aa16c9036006ba7e3b652684162f9ca7213cde9f5313ec80d0ccff",
+            "stageId": "0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b",
+            "hookName": "0x6b03e63bac5911ba3d6eaf1a681916e2504ff4b0a95213c2c696a11402a27d72",
+            "flags": 4,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x7c13c718f2166ffb5a40117ed95c445804369557a818bab5f163c7a0a95a4de5",
+                "signalId": "0x4e44ddf9aa514caf700ed879b64bb3f78318478ddceaa3cbfc4ba3b0455d40aa",
+                "arity": 0,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0xe4167d7fbab2416dc27b9389a37a5dc5f3108597590a45e3bed8fc4f450831cb"
+            ]
+          },
+          {
+            "hookId": "0xba0b51c636886102cf9187a49d54f74059f630f8a08c22a301144b7bf0a06a64",
+            "stageId": "0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7",
+            "hookName": "0xbe3c26a64d88239991ba164ff2b468dd1f37dd3d8107c4c763966a7a0402c73f",
+            "flags": 4,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf",
+                "signalId": "0x186d0dc6e08cf18624a4e47630093a2d803578d0795b999cc9366e955a18aa3f",
+                "arity": 0,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0xdda5daac38d84e514ff65f6cc2a704eb5358ce53ababdbd479320764bfd073e0"
+            ]
+          }
+        ]
+      },
+      "counts": {
+        "hooks": 2,
+        "instructions": [
+          1,
+          1
+        ],
+        "dependencyKeys": [
+          1,
+          1
+        ]
+      },
+      "preimages": {
+        "hookPlanCanonical": "{\"admissions\":[],\"compiledHooks\":[{\"ast\":{\"condition\":{\"kind\":\"signal\",\"signalName\":\"main.kickoff\"},\"raw\":\"buyer::main.kickoff\",\"source\":\"buyer\"},\"dependencies\":[{\"kind\":\"positive\",\"signalName\":\"main.kickoff\",\"source\":\"buyer\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"main#START\",\"hookName\":\"START\",\"kind\":\"receive\",\"normalizedExpression\":\"buyer::main.kickoff\",\"orderTriggerKind\":\"none\",\"rawExpression\":\"buyer::main.kickoff\",\"route\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000031\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"main\"},\"stageIdentifier\":\"main\"},{\"ast\":{\"condition\":{\"kind\":\"signal\",\"signalName\":\"deal.kickoff\"},\"raw\":\"trading::deal.kickoff\",\"source\":\"trading\"},\"dependencies\":[{\"kind\":\"positive\",\"signalName\":\"deal.kickoff\",\"source\":\"trading\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"deal#PLACE\",\"hookName\":\"PLACE\",\"kind\":\"receive\",\"normalizedExpression\":\"trading::deal.kickoff\",\"orderTriggerKind\":\"none\",\"rawExpression\":\"trading::deal.kickoff\",\"route\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000032\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"deal\"},\"stageIdentifier\":\"deal\"}],\"dependencyIndex\":{\"buyer::main.kickoff\":[\"main#START\"],\"trading::deal.kickoff\":[\"deal#PLACE\"]},\"platform\":{\"provider\":\"eth\",\"type\":\"blockchain\"},\"schemaVersion\":\"uvp.hookPlan.v1\",\"selectedStageBindings\":[],\"signalCapabilities\":[{\"declaredSignal\":\"closed\",\"source\":\"trading\",\"stageIdentifier\":\"deal\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"deal.closed\",\"targetSource\":\"trading\"},{\"declaredSignal\":\"kickoff\",\"source\":\"trading\",\"stageIdentifier\":\"deal\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"deal.kickoff\",\"targetSource\":\"trading\"},{\"declaredSignal\":\"cmp\",\"source\":\"buyer\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.cmp\",\"targetSource\":\"buyer\"},{\"declaredSignal\":\"kickoff\",\"source\":\"buyer\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.kickoff\",\"targetSource\":\"buyer\"},{\"declaredSignal\":\"str\",\"source\":\"buyer\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.str\",\"targetSource\":\"buyer\"}],\"source\":{\"apiVersion\":\"uvp/v0\",\"kind\":\"Zhixu\",\"metadata\":{\"name\":\"candidates_blackbox\"},\"spec\":{\"nucleation\":{\"id\":\"core_org\"},\"platform\":{\"provider\":\"eth\",\"type\":\"blockchain\"},\"stages\":[{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000031\",\"supplierType\":\"organization\"},\"name\":\"main\",\"receiveSignals\":{\"START\":\"buyer::main.kickoff\"},\"sendSignals\":[{\"name\":\"str\"},{\"name\":\"cmp\"},{\"name\":\"kickoff\"}],\"source\":\"buyer\"},{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000032\",\"supplierType\":\"organization\"},\"name\":\"deal\",\"receiveSignals\":{\"PLACE\":\"trading::deal.kickoff\"},\"sendSignals\":[{\"name\":\"closed\"},{\"name\":\"kickoff\"}],\"source\":\"trading\"}]}},\"supplierRoutes\":{\"deal\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000032\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"deal\"},\"main\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000031\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"main\"}},\"zhixuId\":\"zx-f9978d4978976dcbb26c49add339e0ac\",\"zhixuName\":\"candidates_blackbox\"}",
+        "onchainPlanCanonical": "{\"admissions\":[],\"capabilitiesRoot\":\"0xfe125adba1117770f4f10aab4147b288d17a0f991f7efd56c74bde6fb5095a48\",\"compiledHooks\":[{\"dependencies\":[{\"kind\":\"positive\",\"signalId\":\"0x4e44ddf9aa514caf700ed879b64bb3f78318478ddceaa3cbfc4ba3b0455d40aa\",\"signalKey\":\"0xe4167d7fbab2416dc27b9389a37a5dc5f3108597590a45e3bed8fc4f450831cb\",\"signalName\":\"deal.kickoff\",\"source\":\"trading\",\"sourceId\":\"0x7c13c718f2166ffb5a40117ed95c445804369557a818bab5f163c7a0a95a4de5\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"0x8f7f56b474aa16c9036006ba7e3b652684162f9ca7213cde9f5313ec80d0ccff\",\"hookName\":\"PLACE\",\"instructions\":[{\"op\":\"SIGNAL\",\"signalId\":\"0x4e44ddf9aa514caf700ed879b64bb3f78318478ddceaa3cbfc4ba3b0455d40aa\",\"signalKey\":\"0xe4167d7fbab2416dc27b9389a37a5dc5f3108597590a45e3bed8fc4f450831cb\",\"signalName\":\"deal.kickoff\",\"source\":\"trading\",\"sourceId\":\"0x7c13c718f2166ffb5a40117ed95c445804369557a818bab5f163c7a0a95a4de5\"}],\"kind\":\"receive\",\"orderTriggerKind\":\"none\",\"routeRef\":{\"routeHash\":\"0x694f50322661db8e142679289a5ae49ae2cac4f7beb286c356cad95ad45485de\",\"routeId\":\"0x207a5d90d288bd4913f3445f40f7db148deef9dcafcc556e3b917721f010b6ce\",\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\"},\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\",\"stageIdentifier\":\"deal\"},{\"dependencies\":[{\"kind\":\"positive\",\"signalId\":\"0x186d0dc6e08cf18624a4e47630093a2d803578d0795b999cc9366e955a18aa3f\",\"signalKey\":\"0xdda5daac38d84e514ff65f6cc2a704eb5358ce53ababdbd479320764bfd073e0\",\"signalName\":\"main.kickoff\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"0xba0b51c636886102cf9187a49d54f74059f630f8a08c22a301144b7bf0a06a64\",\"hookName\":\"START\",\"instructions\":[{\"op\":\"SIGNAL\",\"signalId\":\"0x186d0dc6e08cf18624a4e47630093a2d803578d0795b999cc9366e955a18aa3f\",\"signalKey\":\"0xdda5daac38d84e514ff65f6cc2a704eb5358ce53ababdbd479320764bfd073e0\",\"signalName\":\"main.kickoff\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"kind\":\"receive\",\"orderTriggerKind\":\"none\",\"routeRef\":{\"routeHash\":\"0x57bd29b4ae570da4c0d88bc0adea1720fcd6642dffba26ef28669934fd98995e\",\"routeId\":\"0x2a05600dd140e0e8053c65920cd602198cefa5b52886a12003680905eb82de67\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\"},\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\"}],\"dependencyIndex\":{\"0xdda5daac38d84e514ff65f6cc2a704eb5358ce53ababdbd479320764bfd073e0\":[\"0xba0b51c636886102cf9187a49d54f74059f630f8a08c22a301144b7bf0a06a64\"],\"0xe4167d7fbab2416dc27b9389a37a5dc5f3108597590a45e3bed8fc4f450831cb\":[\"0x8f7f56b474aa16c9036006ba7e3b652684162f9ca7213cde9f5313ec80d0ccff\"]},\"platform\":{\"provider\":\"eth\",\"type\":\"blockchain\"},\"schemaVersion\":\"uvp.onchainHookPlan.v1\",\"selectorBindings\":[],\"signalCapabilities\":[{\"capabilityHash\":\"0x69bdf97a6106586b64e3cfc0641e77f15c652d467dbc3d6f1cebe88ede9d37f1\",\"declaredSignal\":\"kickoff\",\"signalId\":\"0x186d0dc6e08cf18624a4e47630093a2d803578d0795b999cc9366e955a18aa3f\",\"source\":\"buyer\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.kickoff\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0x1834629a1ee2ac968f4d2ab25bc37af515d31b9cd76ba8479b46b5cbac295413\",\"declaredSignal\":\"str\",\"signalId\":\"0x5ca5f9bf525df2d4f8f9a5874f464eeef0cee6eb4c60abf1b751cb5a650b361f\",\"source\":\"buyer\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.str\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0xbfe6bfa397897d3dcaf5a7053e8ed648b8fccfa1bb9e4bdf975d973d741ecceb\",\"declaredSignal\":\"cmp\",\"signalId\":\"0xfc048ed71eb35af7cf07cd3fd924feda583a9c3fb1bef1ad593f2472956ca060\",\"source\":\"buyer\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.cmp\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0x8d08a2f7fd9feb7fd2b81e77a80a765b59abbe4ef51ac87ead38cee46fa44e4d\",\"declaredSignal\":\"closed\",\"signalId\":\"0x15f155880803b4ae003518d12517eba59615bf839150752b5e86c4846863538a\",\"source\":\"trading\",\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\",\"stageIdentifier\":\"deal\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"deal.closed\",\"targetSource\":\"trading\",\"targetSourceId\":\"0x7c13c718f2166ffb5a40117ed95c445804369557a818bab5f163c7a0a95a4de5\"},{\"capabilityHash\":\"0xa0bcb467cf7bbfda42de929049364ed4e089693f1f60686374f6c5d25709b794\",\"declaredSignal\":\"kickoff\",\"signalId\":\"0x4e44ddf9aa514caf700ed879b64bb3f78318478ddceaa3cbfc4ba3b0455d40aa\",\"source\":\"trading\",\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\",\"stageIdentifier\":\"deal\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"deal.kickoff\",\"targetSource\":\"trading\",\"targetSourceId\":\"0x7c13c718f2166ffb5a40117ed95c445804369557a818bab5f163c7a0a95a4de5\"}],\"sourcePlanHash\":\"0x7976e4a70ca92351e64ee7e9d80e9faeca36607e03f77987712c0e722e3edff0\",\"stageFileWriters\":[],\"supplierBindings\":[{\"kind\":0,\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000031\",\"supplierId\":\"0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000031\"},{\"kind\":1,\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-00000000003c\",\"supplierId\":\"0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b00000000003c\"},{\"kind\":0,\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\",\"stageIdentifier\":\"deal\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000032\",\"supplierId\":\"0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000032\"},{\"kind\":1,\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\",\"stageIdentifier\":\"deal\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-00000000003d\",\"supplierId\":\"0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b00000000003d\"}],\"supplierBindingsRoot\":\"0xcd4dc1c83e244874b79dfeee24b734eb013c8bc43e911d5554de74dcaa3d2d31\",\"supplierRoutes\":[{\"resourcesHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"routeHash\":\"0x694f50322661db8e142679289a5ae49ae2cac4f7beb286c356cad95ad45485de\",\"routeId\":\"0x207a5d90d288bd4913f3445f40f7db148deef9dcafcc556e3b917721f010b6ce\",\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\",\"stageIdentifier\":\"deal\",\"supplierHash\":\"0x50c3cfc3591d807586a850fce3fa8bc3206cc137676b52b65e1ba695cf178a75\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000032\",\"supplierType\":\"organization\"},{\"resourcesHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"routeHash\":\"0x57bd29b4ae570da4c0d88bc0adea1720fcd6642dffba26ef28669934fd98995e\",\"routeId\":\"0x2a05600dd140e0e8053c65920cd602198cefa5b52886a12003680905eb82de67\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"supplierHash\":\"0x76fbd4829e1605c6730449662c8d150d123907de3aaa790696ce806de107a249\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000031\",\"supplierType\":\"organization\"}],\"zhixuId\":\"zx-f9978d4978976dcbb26c49add339e0ac\",\"zhixuName\":\"candidates_blackbox\"}"
+      },
+      "expected": {
+        "uid": "zx-f9978d4978976dcbb26c49add339e0ac",
+        "hookPlanHash": "0x7976e4a70ca92351e64ee7e9d80e9faeca36607e03f77987712c0e722e3edff0",
+        "onchainPlanHash": "0x73dd7637d19e0e98ea24f9e1d83c2b80a81ba5d971416b9b09a80d004899efae",
+        "runtimePlanHash": "0xd2c925e0c4c7ab10cfb677ddc383a37b832a94a7052ec3c87b86af111c64a234",
+        "hooksHash": "0x26d11371df77c654da20054a43c60ef0d7617fcafec8ec9686acdd27f7681377",
+        "capabilitiesRoot": "0xfe125adba1117770f4f10aab4147b288d17a0f991f7efd56c74bde6fb5095a48",
+        "supplierBindingsRoot": "0xcd4dc1c83e244874b79dfeee24b734eb013c8bc43e911d5554de74dcaa3d2d31",
+        "supplierBindings": [
+          {
+            "stageId": "0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7",
+            "supplierId": "0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000031",
+            "kind": 0
+          },
+          {
+            "stageId": "0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7",
+            "supplierId": "0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b00000000003c",
+            "kind": 1
+          },
+          {
+            "stageId": "0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b",
+            "supplierId": "0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000032",
+            "kind": 0
+          },
+          {
+            "stageId": "0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b",
+            "supplierId": "0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b00000000003d",
+            "kind": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "candidates_blackbox_birth",
+      "note": "出生（trigger）阶段形态 + deal 候选（出生阶段执行者终生不可变，只带 default binding）",
+      "input": {
+        "definition": {
+          "apiVersion": "uvp/v0",
+          "kind": "Zhixu",
+          "metadata": {
+            "name": "candidates_blackbox_birth"
+          },
+          "spec": {
+            "platform": {
+              "type": "blockchain",
+              "provider": "eth"
+            },
+            "nucleation": {
+              "id": "core_org"
+            },
+            "stages": [
+              {
+                "name": "main",
+                "source": "buyer",
+                "sendSignals": [
+                  {
+                    "name": "str",
+                    "trigger": true
+                  },
+                  {
+                    "name": "cmp"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000033"
+                }
+              },
+              {
+                "name": "deal",
+                "source": "trading",
+                "receiveSignals": {
+                  "PLACE": "trading::deal.kickoff"
+                },
+                "sendSignals": [
+                  {
+                    "name": "closed"
+                  },
+                  {
+                    "name": "kickoff"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000032"
+                }
+              }
+            ]
+          }
+        },
+        "supplierCandidates": [
+          {
+            "stageIdentifier": "deal",
+            "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-00000000003c"
+          }
+        ],
+        "hooks": [
+          {
+            "hookId": "0x8f7f56b474aa16c9036006ba7e3b652684162f9ca7213cde9f5313ec80d0ccff",
+            "stageId": "0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b",
+            "hookName": "0x6b03e63bac5911ba3d6eaf1a681916e2504ff4b0a95213c2c696a11402a27d72",
+            "flags": 4,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x7c13c718f2166ffb5a40117ed95c445804369557a818bab5f163c7a0a95a4de5",
+                "signalId": "0x4e44ddf9aa514caf700ed879b64bb3f78318478ddceaa3cbfc4ba3b0455d40aa",
+                "arity": 0,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0xe4167d7fbab2416dc27b9389a37a5dc5f3108597590a45e3bed8fc4f450831cb"
+            ]
+          },
+          {
+            "hookId": "0x0fef540fa670e9e0af46c9d71f0563b158d9d88fd3bc7db1c010f9514ba71afc",
+            "stageId": "0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7",
+            "hookName": "0xe8b3fd40cd7d32f03cbafdbe7ae951ab1895ded12d8ec3b40677e261d2b965e2",
+            "flags": 5,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf",
+                "signalId": "0x5ca5f9bf525df2d4f8f9a5874f464eeef0cee6eb4c60abf1b751cb5a650b361f",
+                "arity": 0,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0x94f8442942a97dfd89e3aa9202504dbbbeea9c9d025f93ace3f0a2b1b4c6ab8b"
+            ]
+          }
+        ]
+      },
+      "counts": {
+        "hooks": 2,
+        "instructions": [
+          1,
+          1
+        ],
+        "dependencyKeys": [
+          1,
+          1
+        ]
+      },
+      "preimages": {
+        "hookPlanCanonical": "{\"admissions\":[],\"compiledHooks\":[{\"ast\":{\"condition\":{\"kind\":\"signal\",\"signalName\":\"main.str\"},\"raw\":\"buyer::main.str\",\"source\":\"buyer\"},\"dependencies\":[{\"kind\":\"positive\",\"signalName\":\"main.str\",\"source\":\"buyer\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"main#str\",\"hookName\":\"str\",\"kind\":\"receive\",\"normalizedExpression\":\"buyer::main.str\",\"orderTriggerKind\":\"trigger\",\"rawExpression\":\"buyer::main.str\",\"route\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000033\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"main\"},\"stageIdentifier\":\"main\"},{\"ast\":{\"condition\":{\"kind\":\"signal\",\"signalName\":\"deal.kickoff\"},\"raw\":\"trading::deal.kickoff\",\"source\":\"trading\"},\"dependencies\":[{\"kind\":\"positive\",\"signalName\":\"deal.kickoff\",\"source\":\"trading\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"deal#PLACE\",\"hookName\":\"PLACE\",\"kind\":\"receive\",\"normalizedExpression\":\"trading::deal.kickoff\",\"orderTriggerKind\":\"none\",\"rawExpression\":\"trading::deal.kickoff\",\"route\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000032\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"deal\"},\"stageIdentifier\":\"deal\"}],\"dependencyIndex\":{\"buyer::main.str\":[\"main#str\"],\"trading::deal.kickoff\":[\"deal#PLACE\"]},\"platform\":{\"provider\":\"eth\",\"type\":\"blockchain\"},\"schemaVersion\":\"uvp.hookPlan.v1\",\"selectedStageBindings\":[],\"signalCapabilities\":[{\"declaredSignal\":\"closed\",\"source\":\"trading\",\"stageIdentifier\":\"deal\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"deal.closed\",\"targetSource\":\"trading\"},{\"declaredSignal\":\"kickoff\",\"source\":\"trading\",\"stageIdentifier\":\"deal\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"deal.kickoff\",\"targetSource\":\"trading\"},{\"declaredSignal\":\"cmp\",\"source\":\"buyer\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.cmp\",\"targetSource\":\"buyer\"},{\"declaredSignal\":\"str\",\"source\":\"buyer\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.str\",\"targetSource\":\"buyer\"}],\"source\":{\"apiVersion\":\"uvp/v0\",\"kind\":\"Zhixu\",\"metadata\":{\"name\":\"candidates_blackbox_birth\"},\"spec\":{\"nucleation\":{\"id\":\"core_org\"},\"platform\":{\"provider\":\"eth\",\"type\":\"blockchain\"},\"stages\":[{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000033\",\"supplierType\":\"organization\"},\"name\":\"main\",\"sendSignals\":[{\"name\":\"str\",\"trigger\":true},{\"name\":\"cmp\"}],\"source\":\"buyer\"},{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000032\",\"supplierType\":\"organization\"},\"name\":\"deal\",\"receiveSignals\":{\"PLACE\":\"trading::deal.kickoff\"},\"sendSignals\":[{\"name\":\"closed\"},{\"name\":\"kickoff\"}],\"source\":\"trading\"}]}},\"supplierRoutes\":{\"deal\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000032\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"deal\"},\"main\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000033\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"main\"}},\"zhixuId\":\"zx-5e8e38ff3217dc467fe8c193fb0976b8\",\"zhixuName\":\"candidates_blackbox_birth\"}",
+        "onchainPlanCanonical": "{\"admissions\":[],\"capabilitiesRoot\":\"0x6f81bf4e3cb094487cd5f2da50e2d002ea85838c12e276c5906f88d80ce4149b\",\"compiledHooks\":[{\"dependencies\":[{\"kind\":\"positive\",\"signalId\":\"0x4e44ddf9aa514caf700ed879b64bb3f78318478ddceaa3cbfc4ba3b0455d40aa\",\"signalKey\":\"0xe4167d7fbab2416dc27b9389a37a5dc5f3108597590a45e3bed8fc4f450831cb\",\"signalName\":\"deal.kickoff\",\"source\":\"trading\",\"sourceId\":\"0x7c13c718f2166ffb5a40117ed95c445804369557a818bab5f163c7a0a95a4de5\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"0x8f7f56b474aa16c9036006ba7e3b652684162f9ca7213cde9f5313ec80d0ccff\",\"hookName\":\"PLACE\",\"instructions\":[{\"op\":\"SIGNAL\",\"signalId\":\"0x4e44ddf9aa514caf700ed879b64bb3f78318478ddceaa3cbfc4ba3b0455d40aa\",\"signalKey\":\"0xe4167d7fbab2416dc27b9389a37a5dc5f3108597590a45e3bed8fc4f450831cb\",\"signalName\":\"deal.kickoff\",\"source\":\"trading\",\"sourceId\":\"0x7c13c718f2166ffb5a40117ed95c445804369557a818bab5f163c7a0a95a4de5\"}],\"kind\":\"receive\",\"orderTriggerKind\":\"none\",\"routeRef\":{\"routeHash\":\"0x694f50322661db8e142679289a5ae49ae2cac4f7beb286c356cad95ad45485de\",\"routeId\":\"0x207a5d90d288bd4913f3445f40f7db148deef9dcafcc556e3b917721f010b6ce\",\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\"},\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\",\"stageIdentifier\":\"deal\"},{\"dependencies\":[{\"kind\":\"positive\",\"signalId\":\"0x5ca5f9bf525df2d4f8f9a5874f464eeef0cee6eb4c60abf1b751cb5a650b361f\",\"signalKey\":\"0x94f8442942a97dfd89e3aa9202504dbbbeea9c9d025f93ace3f0a2b1b4c6ab8b\",\"signalName\":\"main.str\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"0x0fef540fa670e9e0af46c9d71f0563b158d9d88fd3bc7db1c010f9514ba71afc\",\"hookName\":\"str\",\"instructions\":[{\"op\":\"SIGNAL\",\"signalId\":\"0x5ca5f9bf525df2d4f8f9a5874f464eeef0cee6eb4c60abf1b751cb5a650b361f\",\"signalKey\":\"0x94f8442942a97dfd89e3aa9202504dbbbeea9c9d025f93ace3f0a2b1b4c6ab8b\",\"signalName\":\"main.str\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"kind\":\"receive\",\"orderTriggerKind\":\"trigger\",\"routeRef\":{\"routeHash\":\"0xa929f213d5345743bcbeabbaa670000827a1c34ba848c7351df1df80ead775e9\",\"routeId\":\"0x2a05600dd140e0e8053c65920cd602198cefa5b52886a12003680905eb82de67\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\"},\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\"}],\"dependencyIndex\":{\"0x94f8442942a97dfd89e3aa9202504dbbbeea9c9d025f93ace3f0a2b1b4c6ab8b\":[\"0x0fef540fa670e9e0af46c9d71f0563b158d9d88fd3bc7db1c010f9514ba71afc\"],\"0xe4167d7fbab2416dc27b9389a37a5dc5f3108597590a45e3bed8fc4f450831cb\":[\"0x8f7f56b474aa16c9036006ba7e3b652684162f9ca7213cde9f5313ec80d0ccff\"]},\"platform\":{\"provider\":\"eth\",\"type\":\"blockchain\"},\"schemaVersion\":\"uvp.onchainHookPlan.v1\",\"selectorBindings\":[],\"signalCapabilities\":[{\"capabilityHash\":\"0x1834629a1ee2ac968f4d2ab25bc37af515d31b9cd76ba8479b46b5cbac295413\",\"declaredSignal\":\"str\",\"signalId\":\"0x5ca5f9bf525df2d4f8f9a5874f464eeef0cee6eb4c60abf1b751cb5a650b361f\",\"source\":\"buyer\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.str\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0xbfe6bfa397897d3dcaf5a7053e8ed648b8fccfa1bb9e4bdf975d973d741ecceb\",\"declaredSignal\":\"cmp\",\"signalId\":\"0xfc048ed71eb35af7cf07cd3fd924feda583a9c3fb1bef1ad593f2472956ca060\",\"source\":\"buyer\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.cmp\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0x8d08a2f7fd9feb7fd2b81e77a80a765b59abbe4ef51ac87ead38cee46fa44e4d\",\"declaredSignal\":\"closed\",\"signalId\":\"0x15f155880803b4ae003518d12517eba59615bf839150752b5e86c4846863538a\",\"source\":\"trading\",\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\",\"stageIdentifier\":\"deal\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"deal.closed\",\"targetSource\":\"trading\",\"targetSourceId\":\"0x7c13c718f2166ffb5a40117ed95c445804369557a818bab5f163c7a0a95a4de5\"},{\"capabilityHash\":\"0xa0bcb467cf7bbfda42de929049364ed4e089693f1f60686374f6c5d25709b794\",\"declaredSignal\":\"kickoff\",\"signalId\":\"0x4e44ddf9aa514caf700ed879b64bb3f78318478ddceaa3cbfc4ba3b0455d40aa\",\"source\":\"trading\",\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\",\"stageIdentifier\":\"deal\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"deal.kickoff\",\"targetSource\":\"trading\",\"targetSourceId\":\"0x7c13c718f2166ffb5a40117ed95c445804369557a818bab5f163c7a0a95a4de5\"}],\"sourcePlanHash\":\"0x3ff9b9953c4fa550568476a644dda68f03f35a24ab76d3434c55b544ce9ee822\",\"stageFileWriters\":[],\"supplierBindings\":[{\"kind\":0,\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000033\",\"supplierId\":\"0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000033\"},{\"kind\":0,\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\",\"stageIdentifier\":\"deal\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000032\",\"supplierId\":\"0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000032\"},{\"kind\":1,\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\",\"stageIdentifier\":\"deal\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-00000000003c\",\"supplierId\":\"0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b00000000003c\"}],\"supplierBindingsRoot\":\"0x8db7fb6578b916baee8a9a3a013c6ac95c2ead2f17a084fdb338266a617fbc8d\",\"supplierRoutes\":[{\"resourcesHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"routeHash\":\"0x694f50322661db8e142679289a5ae49ae2cac4f7beb286c356cad95ad45485de\",\"routeId\":\"0x207a5d90d288bd4913f3445f40f7db148deef9dcafcc556e3b917721f010b6ce\",\"stageId\":\"0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b\",\"stageIdentifier\":\"deal\",\"supplierHash\":\"0x50c3cfc3591d807586a850fce3fa8bc3206cc137676b52b65e1ba695cf178a75\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000032\",\"supplierType\":\"organization\"},{\"resourcesHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"routeHash\":\"0xa929f213d5345743bcbeabbaa670000827a1c34ba848c7351df1df80ead775e9\",\"routeId\":\"0x2a05600dd140e0e8053c65920cd602198cefa5b52886a12003680905eb82de67\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"supplierHash\":\"0xe946dbf803221f09818f446ab8e4e0f230c8edeb37574487dc763780308c96bb\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000033\",\"supplierType\":\"organization\"}],\"zhixuId\":\"zx-5e8e38ff3217dc467fe8c193fb0976b8\",\"zhixuName\":\"candidates_blackbox_birth\"}"
+      },
+      "expected": {
+        "uid": "zx-5e8e38ff3217dc467fe8c193fb0976b8",
+        "hookPlanHash": "0x3ff9b9953c4fa550568476a644dda68f03f35a24ab76d3434c55b544ce9ee822",
+        "onchainPlanHash": "0x4f17dcc781c31d69e5d7aa11096a1bf36d3eb273a6d7e721e395bffba9276df6",
+        "runtimePlanHash": "0x0af111690d8e7d2d79febceb7ba6213d17f4fd41c838c7a44a285343037a8d4b",
+        "hooksHash": "0xe5bd9b9dd1fbcbc687b8f6b3bf931cfd4947e17bc456c18a4d462c817face014",
+        "capabilitiesRoot": "0x6f81bf4e3cb094487cd5f2da50e2d002ea85838c12e276c5906f88d80ce4149b",
+        "supplierBindingsRoot": "0x8db7fb6578b916baee8a9a3a013c6ac95c2ead2f17a084fdb338266a617fbc8d",
+        "supplierBindings": [
+          {
+            "stageId": "0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7",
+            "supplierId": "0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000033",
+            "kind": 0
+          },
+          {
+            "stageId": "0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b",
+            "supplierId": "0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000032",
+            "kind": 0
+          },
+          {
+            "stageId": "0xe064fb3e72b2ec70782ecb932d7660de8155cfb2be5f0e925f55e7a33274bf5b",
+            "supplierId": "0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b00000000003c",
+            "kind": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "admission_demo_declared_valid_when",
+      "note": "发射适格面：declared validWhen 编译出 flags=8 admission 槽进 hooksHash",
+      "input": {
+        "definition": {
+          "apiVersion": "uvp/v0",
+          "kind": "Zhixu",
+          "metadata": {
+            "name": "admission_demo"
+          },
+          "spec": {
+            "platform": {
+              "type": "cloud"
+            },
+            "nucleation": {
+              "id": "core"
+            },
+            "stages": [
+              {
+                "name": "gate",
+                "source": "buyer",
+                "receiveSignals": {
+                  "BEGIN": "buyer::gate.seed"
+                },
+                "sendSignals": [
+                  {
+                    "name": "seed"
+                  },
+                  {
+                    "name": "ready"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-00000000003b"
+                }
+              },
+              {
+                "name": "work",
+                "source": "buyer",
+                "receiveSignals": {
+                  "RUN": "buyer::gate.ready"
+                },
+                "sendSignals": [
+                  {
+                    "name": "cmp",
+                    "validWhen": [
+                      "buyer::gate.seed & ~(work.cmp_err +14d)"
+                    ]
+                  },
+                  {
+                    "name": "cmp_err"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000038"
+                }
+              }
+            ]
+          }
+        },
+        "hooks": [
+          {
+            "hookId": "0x61b68a7d0a983ac9e8cf21b7551df29f77cc679af730f36ff03fe2240275fe9e",
+            "stageId": "0xe8905d90899652c3e8c6dcafbac24e798be1f1b7e6e4dad28b4cbf776d0b66e9",
+            "hookName": "0x3b813d0f2fefdd2384ffa043cc10772090b9209153f701782e4a34d0e61991b3",
+            "flags": 4,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf",
+                "signalId": "0x986a7ce65a9e426cf811887352eb16421062b0f9e886e7238a92481282c1ca92",
+                "arity": 0,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0x14a5dbcfb9f5cec27044b199c624ed934abe900e4730fb76024f9c63baa46866"
+            ]
+          },
+          {
+            "hookId": "0xec50a9628092bae850125f7284658b120adab0bf510b91accdac2b1f75a33094",
+            "stageId": "0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e",
+            "hookName": "0xeca1834fef59f6f465ff81a48856b24581b3c76eb0bafc989ff9f6ba85ebf39b",
+            "flags": 4,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf",
+                "signalId": "0x58c9ed73cbf6cdfe5e1bb0d8dc0c4c7267aaec03afa728b2615233a078b88e9b",
+                "arity": 0,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0x0069660cffd56ec8f6e6729a0308fa5c3484a9d53e170a3d093ff7404326fea9"
+            ]
+          },
+          {
+            "hookId": "0xc6687a7c861362a061d5141c534336f97b06063bd014ca8a55982444d5dd671a",
+            "stageId": "0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e",
+            "hookName": "0xd0bfd65b6b87fb8a736d0494782ce70c646ab0f559096a36092b53be689409a7",
+            "flags": 8,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf",
+                "signalId": "0x986a7ce65a9e426cf811887352eb16421062b0f9e886e7238a92481282c1ca92",
+                "arity": 0,
+                "delaySeconds": 0
+              },
+              {
+                "op": 0,
+                "sourceId": "0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf",
+                "signalId": "0x5902521f99890eb6a0655272fe8ca78f9837a4c5bce87c4601f94099db359bca",
+                "arity": 0,
+                "delaySeconds": 0
+              },
+              {
+                "op": 4,
+                "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "signalId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "arity": 0,
+                "delaySeconds": 1209600
+              },
+              {
+                "op": 1,
+                "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "signalId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "arity": 0,
+                "delaySeconds": 0
+              },
+              {
+                "op": 2,
+                "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "signalId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "arity": 2,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0x14a5dbcfb9f5cec27044b199c624ed934abe900e4730fb76024f9c63baa46866",
+              "0x828ea633d2a33dbcdeacbe02241e202eb0cf5721db952718f8cb380e37fc0978"
+            ]
+          }
+        ]
+      },
+      "counts": {
+        "hooks": 3,
+        "instructions": [
+          1,
+          1,
+          5
+        ],
+        "dependencyKeys": [
+          1,
+          1,
+          2
+        ]
+      },
+      "preimages": {
+        "hookPlanCanonical": "{\"admissions\":[{\"ast\":{\"condition\":{\"kind\":\"and\",\"terms\":[{\"kind\":\"signal\",\"signalName\":\"gate.seed\"},{\"expr\":{\"durationSeconds\":1209600,\"expr\":{\"kind\":\"signal\",\"signalName\":\"work.cmp_err\"},\"kind\":\"delay\",\"rawDuration\":\"14d\"},\"kind\":\"not\"}]},\"raw\":\"buyer::gate.seed & ~(work.cmp_err +14d)\",\"source\":\"buyer\"},\"dependencies\":[{\"kind\":\"negative\",\"signalName\":\"work.cmp_err\",\"source\":\"buyer\"},{\"kind\":\"positive\",\"signalName\":\"gate.seed\",\"source\":\"buyer\"}],\"normalizedExpression\":\"buyer::gate.seed&~(work.cmp_err+14d)\",\"rawExpression\":[\"buyer::gate.seed & ~(work.cmp_err +14d)\"],\"signalName\":\"work.cmp\",\"stageIdentifier\":\"work\"}],\"compiledHooks\":[{\"ast\":{\"condition\":{\"kind\":\"signal\",\"signalName\":\"gate.seed\"},\"raw\":\"buyer::gate.seed\",\"source\":\"buyer\"},\"dependencies\":[{\"kind\":\"positive\",\"signalName\":\"gate.seed\",\"source\":\"buyer\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"gate#BEGIN\",\"hookName\":\"BEGIN\",\"kind\":\"receive\",\"normalizedExpression\":\"buyer::gate.seed\",\"orderTriggerKind\":\"none\",\"rawExpression\":\"buyer::gate.seed\",\"route\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-00000000003b\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"gate\"},\"stageIdentifier\":\"gate\"},{\"ast\":{\"condition\":{\"kind\":\"signal\",\"signalName\":\"gate.ready\"},\"raw\":\"buyer::gate.ready\",\"source\":\"buyer\"},\"dependencies\":[{\"kind\":\"positive\",\"signalName\":\"gate.ready\",\"source\":\"buyer\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"work#RUN\",\"hookName\":\"RUN\",\"kind\":\"receive\",\"normalizedExpression\":\"buyer::gate.ready\",\"orderTriggerKind\":\"none\",\"rawExpression\":\"buyer::gate.ready\",\"route\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000038\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"work\"},\"stageIdentifier\":\"work\"}],\"dependencyIndex\":{\"buyer::gate.ready\":[\"work#RUN\"],\"buyer::gate.seed\":[\"gate#BEGIN\"]},\"platform\":{\"type\":\"cloud\"},\"schemaVersion\":\"uvp.hookPlan.v1\",\"selectedStageBindings\":[],\"signalCapabilities\":[{\"declaredSignal\":\"ready\",\"source\":\"buyer\",\"stageIdentifier\":\"gate\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"gate.ready\",\"targetSource\":\"buyer\"},{\"declaredSignal\":\"seed\",\"source\":\"buyer\",\"stageIdentifier\":\"gate\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"gate.seed\",\"targetSource\":\"buyer\"},{\"declaredSignal\":\"cmp\",\"source\":\"buyer\",\"stageIdentifier\":\"work\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"work.cmp\",\"targetSource\":\"buyer\"},{\"declaredSignal\":\"cmp_err\",\"source\":\"buyer\",\"stageIdentifier\":\"work\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"work.cmp_err\",\"targetSource\":\"buyer\"}],\"source\":{\"apiVersion\":\"uvp/v0\",\"kind\":\"Zhixu\",\"metadata\":{\"name\":\"admission_demo\"},\"spec\":{\"nucleation\":{\"id\":\"core\"},\"platform\":{\"type\":\"cloud\"},\"stages\":[{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-00000000003b\",\"supplierType\":\"organization\"},\"name\":\"gate\",\"receiveSignals\":{\"BEGIN\":\"buyer::gate.seed\"},\"sendSignals\":[{\"name\":\"seed\"},{\"name\":\"ready\"}],\"source\":\"buyer\"},{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000038\",\"supplierType\":\"organization\"},\"name\":\"work\",\"receiveSignals\":{\"RUN\":\"buyer::gate.ready\"},\"sendSignals\":[{\"name\":\"cmp\",\"validWhen\":[\"buyer::gate.seed & ~(work.cmp_err +14d)\"]},{\"name\":\"cmp_err\"}],\"source\":\"buyer\"}]}},\"supplierRoutes\":{\"gate\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-00000000003b\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"gate\"},\"work\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000038\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"work\"}},\"zhixuId\":\"zx-550c27cdc8af4995b75c4db3e637c924\",\"zhixuName\":\"admission_demo\"}",
+        "onchainPlanCanonical": "{\"admissions\":[{\"admissionId\":\"0xc6687a7c861362a061d5141c534336f97b06063bd014ca8a55982444d5dd671a\",\"dependencies\":[{\"kind\":\"negative\",\"signalId\":\"0x5902521f99890eb6a0655272fe8ca78f9837a4c5bce87c4601f94099db359bca\",\"signalKey\":\"0x828ea633d2a33dbcdeacbe02241e202eb0cf5721db952718f8cb380e37fc0978\",\"signalName\":\"work.cmp_err\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"kind\":\"positive\",\"signalId\":\"0x986a7ce65a9e426cf811887352eb16421062b0f9e886e7238a92481282c1ca92\",\"signalKey\":\"0x14a5dbcfb9f5cec27044b199c624ed934abe900e4730fb76024f9c63baa46866\",\"signalName\":\"gate.seed\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"instructions\":[{\"op\":\"SIGNAL\",\"signalId\":\"0x986a7ce65a9e426cf811887352eb16421062b0f9e886e7238a92481282c1ca92\",\"signalKey\":\"0x14a5dbcfb9f5cec27044b199c624ed934abe900e4730fb76024f9c63baa46866\",\"signalName\":\"gate.seed\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"op\":\"SIGNAL\",\"signalId\":\"0x5902521f99890eb6a0655272fe8ca78f9837a4c5bce87c4601f94099db359bca\",\"signalKey\":\"0x828ea633d2a33dbcdeacbe02241e202eb0cf5721db952718f8cb380e37fc0978\",\"signalName\":\"work.cmp_err\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"delaySeconds\":1209600,\"op\":\"DELAY\"},{\"op\":\"NOT\"},{\"arity\":2,\"op\":\"AND\"}],\"signalId\":\"0xd0bfd65b6b87fb8a736d0494782ce70c646ab0f559096a36092b53be689409a7\",\"signalName\":\"work.cmp\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\",\"stageId\":\"0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e\",\"stageIdentifier\":\"work\"}],\"capabilitiesRoot\":\"0xa273bc49f5b2b722ed08f3acd196e2a2fc39310d7fa918c08822e988fe62db3f\",\"compiledHooks\":[{\"dependencies\":[{\"kind\":\"positive\",\"signalId\":\"0x986a7ce65a9e426cf811887352eb16421062b0f9e886e7238a92481282c1ca92\",\"signalKey\":\"0x14a5dbcfb9f5cec27044b199c624ed934abe900e4730fb76024f9c63baa46866\",\"signalName\":\"gate.seed\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"0x61b68a7d0a983ac9e8cf21b7551df29f77cc679af730f36ff03fe2240275fe9e\",\"hookName\":\"BEGIN\",\"instructions\":[{\"op\":\"SIGNAL\",\"signalId\":\"0x986a7ce65a9e426cf811887352eb16421062b0f9e886e7238a92481282c1ca92\",\"signalKey\":\"0x14a5dbcfb9f5cec27044b199c624ed934abe900e4730fb76024f9c63baa46866\",\"signalName\":\"gate.seed\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"kind\":\"receive\",\"orderTriggerKind\":\"none\",\"routeRef\":{\"routeHash\":\"0xba1f3aaba5185fd618f93bc2a909fb8817f823052bd20a847b085fccd11d23c4\",\"routeId\":\"0x629089b97576ed750f6df9365c6c57f56e3294a1ba7b0a7d6534c0f4a0cfaf6e\",\"stageId\":\"0xe8905d90899652c3e8c6dcafbac24e798be1f1b7e6e4dad28b4cbf776d0b66e9\"},\"stageId\":\"0xe8905d90899652c3e8c6dcafbac24e798be1f1b7e6e4dad28b4cbf776d0b66e9\",\"stageIdentifier\":\"gate\"},{\"dependencies\":[{\"kind\":\"positive\",\"signalId\":\"0x58c9ed73cbf6cdfe5e1bb0d8dc0c4c7267aaec03afa728b2615233a078b88e9b\",\"signalKey\":\"0x0069660cffd56ec8f6e6729a0308fa5c3484a9d53e170a3d093ff7404326fea9\",\"signalName\":\"gate.ready\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"0xec50a9628092bae850125f7284658b120adab0bf510b91accdac2b1f75a33094\",\"hookName\":\"RUN\",\"instructions\":[{\"op\":\"SIGNAL\",\"signalId\":\"0x58c9ed73cbf6cdfe5e1bb0d8dc0c4c7267aaec03afa728b2615233a078b88e9b\",\"signalKey\":\"0x0069660cffd56ec8f6e6729a0308fa5c3484a9d53e170a3d093ff7404326fea9\",\"signalName\":\"gate.ready\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"kind\":\"receive\",\"orderTriggerKind\":\"none\",\"routeRef\":{\"routeHash\":\"0xdaf7d7cb9d0b79eb616772c88cd5e5ca713ba4533f75e7b2350cc92863ee83ca\",\"routeId\":\"0x130821c97c5e4fe4ea96c079b20284991449f335c11e6e7dad946336b46074f4\",\"stageId\":\"0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e\"},\"stageId\":\"0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e\",\"stageIdentifier\":\"work\"}],\"dependencyIndex\":{\"0x0069660cffd56ec8f6e6729a0308fa5c3484a9d53e170a3d093ff7404326fea9\":[\"0xec50a9628092bae850125f7284658b120adab0bf510b91accdac2b1f75a33094\"],\"0x14a5dbcfb9f5cec27044b199c624ed934abe900e4730fb76024f9c63baa46866\":[\"0x61b68a7d0a983ac9e8cf21b7551df29f77cc679af730f36ff03fe2240275fe9e\"]},\"platform\":{\"type\":\"cloud\"},\"schemaVersion\":\"uvp.onchainHookPlan.v1\",\"selectorBindings\":[],\"signalCapabilities\":[{\"capabilityHash\":\"0x17492d7ecdaef0566369b7dc55b849a84ef8891b726bdfcb88f64e8173abdb4c\",\"declaredSignal\":\"cmp_err\",\"signalId\":\"0x5902521f99890eb6a0655272fe8ca78f9837a4c5bce87c4601f94099db359bca\",\"source\":\"buyer\",\"stageId\":\"0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e\",\"stageIdentifier\":\"work\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"work.cmp_err\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0x8e90f20d7daf3c92aa7bf9ea31b75698bf25f4344cfeddc8cae53361fbedc8fe\",\"declaredSignal\":\"cmp\",\"signalId\":\"0xd0bfd65b6b87fb8a736d0494782ce70c646ab0f559096a36092b53be689409a7\",\"source\":\"buyer\",\"stageId\":\"0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e\",\"stageIdentifier\":\"work\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"work.cmp\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0x7f432ddaa53c20fa274ece063bb93ab39517abc041bfa29df43055b52089b726\",\"declaredSignal\":\"ready\",\"signalId\":\"0x58c9ed73cbf6cdfe5e1bb0d8dc0c4c7267aaec03afa728b2615233a078b88e9b\",\"source\":\"buyer\",\"stageId\":\"0xe8905d90899652c3e8c6dcafbac24e798be1f1b7e6e4dad28b4cbf776d0b66e9\",\"stageIdentifier\":\"gate\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"gate.ready\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0x45f66b230b1357dbc667ec5d148ec11790547705bba64288695a8ba79639f451\",\"declaredSignal\":\"seed\",\"signalId\":\"0x986a7ce65a9e426cf811887352eb16421062b0f9e886e7238a92481282c1ca92\",\"source\":\"buyer\",\"stageId\":\"0xe8905d90899652c3e8c6dcafbac24e798be1f1b7e6e4dad28b4cbf776d0b66e9\",\"stageIdentifier\":\"gate\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"gate.seed\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"sourcePlanHash\":\"0x0bc34190ac1bcf930f847362b17c4c0a2edb97aaafa35de22758ae4fea77f2a3\",\"stageFileWriters\":[],\"supplierBindings\":[{\"kind\":0,\"stageId\":\"0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e\",\"stageIdentifier\":\"work\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000038\",\"supplierId\":\"0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000038\"},{\"kind\":0,\"stageId\":\"0xe8905d90899652c3e8c6dcafbac24e798be1f1b7e6e4dad28b4cbf776d0b66e9\",\"stageIdentifier\":\"gate\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-00000000003b\",\"supplierId\":\"0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b00000000003b\"}],\"supplierBindingsRoot\":\"0xdb0811fb53182318a03fecf580610cc35036c1dcde5636a82ca0a516846ee30c\",\"supplierRoutes\":[{\"resourcesHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"routeHash\":\"0xba1f3aaba5185fd618f93bc2a909fb8817f823052bd20a847b085fccd11d23c4\",\"routeId\":\"0x629089b97576ed750f6df9365c6c57f56e3294a1ba7b0a7d6534c0f4a0cfaf6e\",\"stageId\":\"0xe8905d90899652c3e8c6dcafbac24e798be1f1b7e6e4dad28b4cbf776d0b66e9\",\"stageIdentifier\":\"gate\",\"supplierHash\":\"0x918dd6d4913c7b53bcff3fc0f9a31ccfccf6354be53cebfa8247f973793f1af0\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-00000000003b\",\"supplierType\":\"organization\"},{\"resourcesHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"routeHash\":\"0xdaf7d7cb9d0b79eb616772c88cd5e5ca713ba4533f75e7b2350cc92863ee83ca\",\"routeId\":\"0x130821c97c5e4fe4ea96c079b20284991449f335c11e6e7dad946336b46074f4\",\"stageId\":\"0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e\",\"stageIdentifier\":\"work\",\"supplierHash\":\"0xea5eabcf2beac01dcaabd6edd6ebb04367d314d1fd6d2865c2a7d9fe460c74e0\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000038\",\"supplierType\":\"organization\"}],\"zhixuId\":\"zx-550c27cdc8af4995b75c4db3e637c924\",\"zhixuName\":\"admission_demo\"}"
+      },
+      "expected": {
+        "uid": "zx-550c27cdc8af4995b75c4db3e637c924",
+        "hookPlanHash": "0x0bc34190ac1bcf930f847362b17c4c0a2edb97aaafa35de22758ae4fea77f2a3",
+        "onchainPlanHash": "0x857ebb4dc1f112685757a1efc377def015d12eba71db9528095e99c07e61048c",
+        "runtimePlanHash": "0x35b5e0c47abf63b37d0c74b1eacfc12fbfc6c4b3fa4c0685de165e7fcfe60d32",
+        "hooksHash": "0x3894923d3d56313142bb505ad3a62e5b3c69384f0699f62ce6a3ff45fad22afb",
+        "capabilitiesRoot": "0xa273bc49f5b2b722ed08f3acd196e2a2fc39310d7fa918c08822e988fe62db3f",
+        "supplierBindingsRoot": "0xdb0811fb53182318a03fecf580610cc35036c1dcde5636a82ca0a516846ee30c",
+        "supplierBindings": [
+          {
+            "stageId": "0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e",
+            "supplierId": "0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000038",
+            "kind": 0
+          },
+          {
+            "stageId": "0xe8905d90899652c3e8c6dcafbac24e798be1f1b7e6e4dad28b4cbf776d0b66e9",
+            "supplierId": "0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b00000000003b",
+            "kind": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "admission_demo_bare_root_veto",
+      "note": "发射适格面：裸根否决（filter 档合法、hook 档非法的形态）",
+      "input": {
+        "definition": {
+          "apiVersion": "uvp/v0",
+          "kind": "Zhixu",
+          "metadata": {
+            "name": "admission_demo"
+          },
+          "spec": {
+            "platform": {
+              "type": "cloud"
+            },
+            "nucleation": {
+              "id": "core"
+            },
+            "stages": [
+              {
+                "name": "gate",
+                "source": "buyer",
+                "receiveSignals": {
+                  "BEGIN": "buyer::gate.seed"
+                },
+                "sendSignals": [
+                  {
+                    "name": "seed"
+                  },
+                  {
+                    "name": "ready"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-00000000003b"
+                }
+              },
+              {
+                "name": "work",
+                "source": "buyer",
+                "receiveSignals": {
+                  "RUN": "buyer::gate.ready"
+                },
+                "sendSignals": [
+                  {
+                    "name": "cmp",
+                    "validWhen": [
+                      "buyer::~(work.cmp_err +14d)"
+                    ]
+                  },
+                  {
+                    "name": "cmp_err"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000038"
+                }
+              }
+            ]
+          }
+        },
+        "hooks": [
+          {
+            "hookId": "0x61b68a7d0a983ac9e8cf21b7551df29f77cc679af730f36ff03fe2240275fe9e",
+            "stageId": "0xe8905d90899652c3e8c6dcafbac24e798be1f1b7e6e4dad28b4cbf776d0b66e9",
+            "hookName": "0x3b813d0f2fefdd2384ffa043cc10772090b9209153f701782e4a34d0e61991b3",
+            "flags": 4,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf",
+                "signalId": "0x986a7ce65a9e426cf811887352eb16421062b0f9e886e7238a92481282c1ca92",
+                "arity": 0,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0x14a5dbcfb9f5cec27044b199c624ed934abe900e4730fb76024f9c63baa46866"
+            ]
+          },
+          {
+            "hookId": "0xec50a9628092bae850125f7284658b120adab0bf510b91accdac2b1f75a33094",
+            "stageId": "0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e",
+            "hookName": "0xeca1834fef59f6f465ff81a48856b24581b3c76eb0bafc989ff9f6ba85ebf39b",
+            "flags": 4,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf",
+                "signalId": "0x58c9ed73cbf6cdfe5e1bb0d8dc0c4c7267aaec03afa728b2615233a078b88e9b",
+                "arity": 0,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0x0069660cffd56ec8f6e6729a0308fa5c3484a9d53e170a3d093ff7404326fea9"
+            ]
+          },
+          {
+            "hookId": "0xc6687a7c861362a061d5141c534336f97b06063bd014ca8a55982444d5dd671a",
+            "stageId": "0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e",
+            "hookName": "0xd0bfd65b6b87fb8a736d0494782ce70c646ab0f559096a36092b53be689409a7",
+            "flags": 8,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf",
+                "signalId": "0x5902521f99890eb6a0655272fe8ca78f9837a4c5bce87c4601f94099db359bca",
+                "arity": 0,
+                "delaySeconds": 0
+              },
+              {
+                "op": 4,
+                "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "signalId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "arity": 0,
+                "delaySeconds": 1209600
+              },
+              {
+                "op": 1,
+                "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "signalId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "arity": 0,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0x828ea633d2a33dbcdeacbe02241e202eb0cf5721db952718f8cb380e37fc0978"
+            ]
+          }
+        ]
+      },
+      "counts": {
+        "hooks": 3,
+        "instructions": [
+          1,
+          1,
+          3
+        ],
+        "dependencyKeys": [
+          1,
+          1,
+          1
+        ]
+      },
+      "preimages": {
+        "hookPlanCanonical": "{\"admissions\":[{\"ast\":{\"condition\":{\"expr\":{\"durationSeconds\":1209600,\"expr\":{\"kind\":\"signal\",\"signalName\":\"work.cmp_err\"},\"kind\":\"delay\",\"rawDuration\":\"14d\"},\"kind\":\"not\"},\"raw\":\"buyer::~(work.cmp_err +14d)\",\"source\":\"buyer\"},\"dependencies\":[{\"kind\":\"negative\",\"signalName\":\"work.cmp_err\",\"source\":\"buyer\"}],\"normalizedExpression\":\"buyer::~(work.cmp_err+14d)\",\"rawExpression\":[\"buyer::~(work.cmp_err +14d)\"],\"signalName\":\"work.cmp\",\"stageIdentifier\":\"work\"}],\"compiledHooks\":[{\"ast\":{\"condition\":{\"kind\":\"signal\",\"signalName\":\"gate.seed\"},\"raw\":\"buyer::gate.seed\",\"source\":\"buyer\"},\"dependencies\":[{\"kind\":\"positive\",\"signalName\":\"gate.seed\",\"source\":\"buyer\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"gate#BEGIN\",\"hookName\":\"BEGIN\",\"kind\":\"receive\",\"normalizedExpression\":\"buyer::gate.seed\",\"orderTriggerKind\":\"none\",\"rawExpression\":\"buyer::gate.seed\",\"route\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-00000000003b\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"gate\"},\"stageIdentifier\":\"gate\"},{\"ast\":{\"condition\":{\"kind\":\"signal\",\"signalName\":\"gate.ready\"},\"raw\":\"buyer::gate.ready\",\"source\":\"buyer\"},\"dependencies\":[{\"kind\":\"positive\",\"signalName\":\"gate.ready\",\"source\":\"buyer\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"work#RUN\",\"hookName\":\"RUN\",\"kind\":\"receive\",\"normalizedExpression\":\"buyer::gate.ready\",\"orderTriggerKind\":\"none\",\"rawExpression\":\"buyer::gate.ready\",\"route\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000038\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"work\"},\"stageIdentifier\":\"work\"}],\"dependencyIndex\":{\"buyer::gate.ready\":[\"work#RUN\"],\"buyer::gate.seed\":[\"gate#BEGIN\"]},\"platform\":{\"type\":\"cloud\"},\"schemaVersion\":\"uvp.hookPlan.v1\",\"selectedStageBindings\":[],\"signalCapabilities\":[{\"declaredSignal\":\"ready\",\"source\":\"buyer\",\"stageIdentifier\":\"gate\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"gate.ready\",\"targetSource\":\"buyer\"},{\"declaredSignal\":\"seed\",\"source\":\"buyer\",\"stageIdentifier\":\"gate\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"gate.seed\",\"targetSource\":\"buyer\"},{\"declaredSignal\":\"cmp\",\"source\":\"buyer\",\"stageIdentifier\":\"work\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"work.cmp\",\"targetSource\":\"buyer\"},{\"declaredSignal\":\"cmp_err\",\"source\":\"buyer\",\"stageIdentifier\":\"work\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"work.cmp_err\",\"targetSource\":\"buyer\"}],\"source\":{\"apiVersion\":\"uvp/v0\",\"kind\":\"Zhixu\",\"metadata\":{\"name\":\"admission_demo\"},\"spec\":{\"nucleation\":{\"id\":\"core\"},\"platform\":{\"type\":\"cloud\"},\"stages\":[{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-00000000003b\",\"supplierType\":\"organization\"},\"name\":\"gate\",\"receiveSignals\":{\"BEGIN\":\"buyer::gate.seed\"},\"sendSignals\":[{\"name\":\"seed\"},{\"name\":\"ready\"}],\"source\":\"buyer\"},{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000038\",\"supplierType\":\"organization\"},\"name\":\"work\",\"receiveSignals\":{\"RUN\":\"buyer::gate.ready\"},\"sendSignals\":[{\"name\":\"cmp\",\"validWhen\":[\"buyer::~(work.cmp_err +14d)\"]},{\"name\":\"cmp_err\"}],\"source\":\"buyer\"}]}},\"supplierRoutes\":{\"gate\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-00000000003b\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"gate\"},\"work\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000038\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"work\"}},\"zhixuId\":\"zx-bd6835899cbfc3f658baedf73b9843ae\",\"zhixuName\":\"admission_demo\"}",
+        "onchainPlanCanonical": "{\"admissions\":[{\"admissionId\":\"0xc6687a7c861362a061d5141c534336f97b06063bd014ca8a55982444d5dd671a\",\"dependencies\":[{\"kind\":\"negative\",\"signalId\":\"0x5902521f99890eb6a0655272fe8ca78f9837a4c5bce87c4601f94099db359bca\",\"signalKey\":\"0x828ea633d2a33dbcdeacbe02241e202eb0cf5721db952718f8cb380e37fc0978\",\"signalName\":\"work.cmp_err\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"instructions\":[{\"op\":\"SIGNAL\",\"signalId\":\"0x5902521f99890eb6a0655272fe8ca78f9837a4c5bce87c4601f94099db359bca\",\"signalKey\":\"0x828ea633d2a33dbcdeacbe02241e202eb0cf5721db952718f8cb380e37fc0978\",\"signalName\":\"work.cmp_err\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"delaySeconds\":1209600,\"op\":\"DELAY\"},{\"op\":\"NOT\"}],\"signalId\":\"0xd0bfd65b6b87fb8a736d0494782ce70c646ab0f559096a36092b53be689409a7\",\"signalName\":\"work.cmp\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\",\"stageId\":\"0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e\",\"stageIdentifier\":\"work\"}],\"capabilitiesRoot\":\"0xa273bc49f5b2b722ed08f3acd196e2a2fc39310d7fa918c08822e988fe62db3f\",\"compiledHooks\":[{\"dependencies\":[{\"kind\":\"positive\",\"signalId\":\"0x986a7ce65a9e426cf811887352eb16421062b0f9e886e7238a92481282c1ca92\",\"signalKey\":\"0x14a5dbcfb9f5cec27044b199c624ed934abe900e4730fb76024f9c63baa46866\",\"signalName\":\"gate.seed\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"0x61b68a7d0a983ac9e8cf21b7551df29f77cc679af730f36ff03fe2240275fe9e\",\"hookName\":\"BEGIN\",\"instructions\":[{\"op\":\"SIGNAL\",\"signalId\":\"0x986a7ce65a9e426cf811887352eb16421062b0f9e886e7238a92481282c1ca92\",\"signalKey\":\"0x14a5dbcfb9f5cec27044b199c624ed934abe900e4730fb76024f9c63baa46866\",\"signalName\":\"gate.seed\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"kind\":\"receive\",\"orderTriggerKind\":\"none\",\"routeRef\":{\"routeHash\":\"0xba1f3aaba5185fd618f93bc2a909fb8817f823052bd20a847b085fccd11d23c4\",\"routeId\":\"0x629089b97576ed750f6df9365c6c57f56e3294a1ba7b0a7d6534c0f4a0cfaf6e\",\"stageId\":\"0xe8905d90899652c3e8c6dcafbac24e798be1f1b7e6e4dad28b4cbf776d0b66e9\"},\"stageId\":\"0xe8905d90899652c3e8c6dcafbac24e798be1f1b7e6e4dad28b4cbf776d0b66e9\",\"stageIdentifier\":\"gate\"},{\"dependencies\":[{\"kind\":\"positive\",\"signalId\":\"0x58c9ed73cbf6cdfe5e1bb0d8dc0c4c7267aaec03afa728b2615233a078b88e9b\",\"signalKey\":\"0x0069660cffd56ec8f6e6729a0308fa5c3484a9d53e170a3d093ff7404326fea9\",\"signalName\":\"gate.ready\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"0xec50a9628092bae850125f7284658b120adab0bf510b91accdac2b1f75a33094\",\"hookName\":\"RUN\",\"instructions\":[{\"op\":\"SIGNAL\",\"signalId\":\"0x58c9ed73cbf6cdfe5e1bb0d8dc0c4c7267aaec03afa728b2615233a078b88e9b\",\"signalKey\":\"0x0069660cffd56ec8f6e6729a0308fa5c3484a9d53e170a3d093ff7404326fea9\",\"signalName\":\"gate.ready\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"kind\":\"receive\",\"orderTriggerKind\":\"none\",\"routeRef\":{\"routeHash\":\"0xdaf7d7cb9d0b79eb616772c88cd5e5ca713ba4533f75e7b2350cc92863ee83ca\",\"routeId\":\"0x130821c97c5e4fe4ea96c079b20284991449f335c11e6e7dad946336b46074f4\",\"stageId\":\"0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e\"},\"stageId\":\"0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e\",\"stageIdentifier\":\"work\"}],\"dependencyIndex\":{\"0x0069660cffd56ec8f6e6729a0308fa5c3484a9d53e170a3d093ff7404326fea9\":[\"0xec50a9628092bae850125f7284658b120adab0bf510b91accdac2b1f75a33094\"],\"0x14a5dbcfb9f5cec27044b199c624ed934abe900e4730fb76024f9c63baa46866\":[\"0x61b68a7d0a983ac9e8cf21b7551df29f77cc679af730f36ff03fe2240275fe9e\"]},\"platform\":{\"type\":\"cloud\"},\"schemaVersion\":\"uvp.onchainHookPlan.v1\",\"selectorBindings\":[],\"signalCapabilities\":[{\"capabilityHash\":\"0x17492d7ecdaef0566369b7dc55b849a84ef8891b726bdfcb88f64e8173abdb4c\",\"declaredSignal\":\"cmp_err\",\"signalId\":\"0x5902521f99890eb6a0655272fe8ca78f9837a4c5bce87c4601f94099db359bca\",\"source\":\"buyer\",\"stageId\":\"0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e\",\"stageIdentifier\":\"work\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"work.cmp_err\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0x8e90f20d7daf3c92aa7bf9ea31b75698bf25f4344cfeddc8cae53361fbedc8fe\",\"declaredSignal\":\"cmp\",\"signalId\":\"0xd0bfd65b6b87fb8a736d0494782ce70c646ab0f559096a36092b53be689409a7\",\"source\":\"buyer\",\"stageId\":\"0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e\",\"stageIdentifier\":\"work\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"work.cmp\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0x7f432ddaa53c20fa274ece063bb93ab39517abc041bfa29df43055b52089b726\",\"declaredSignal\":\"ready\",\"signalId\":\"0x58c9ed73cbf6cdfe5e1bb0d8dc0c4c7267aaec03afa728b2615233a078b88e9b\",\"source\":\"buyer\",\"stageId\":\"0xe8905d90899652c3e8c6dcafbac24e798be1f1b7e6e4dad28b4cbf776d0b66e9\",\"stageIdentifier\":\"gate\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"gate.ready\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0x45f66b230b1357dbc667ec5d148ec11790547705bba64288695a8ba79639f451\",\"declaredSignal\":\"seed\",\"signalId\":\"0x986a7ce65a9e426cf811887352eb16421062b0f9e886e7238a92481282c1ca92\",\"source\":\"buyer\",\"stageId\":\"0xe8905d90899652c3e8c6dcafbac24e798be1f1b7e6e4dad28b4cbf776d0b66e9\",\"stageIdentifier\":\"gate\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"gate.seed\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"sourcePlanHash\":\"0x3b8261a0a2b7a72aa3d16ede5695f15cf53ee1ebf3330397231fd526fea5835c\",\"stageFileWriters\":[],\"supplierBindings\":[{\"kind\":0,\"stageId\":\"0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e\",\"stageIdentifier\":\"work\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000038\",\"supplierId\":\"0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000038\"},{\"kind\":0,\"stageId\":\"0xe8905d90899652c3e8c6dcafbac24e798be1f1b7e6e4dad28b4cbf776d0b66e9\",\"stageIdentifier\":\"gate\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-00000000003b\",\"supplierId\":\"0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b00000000003b\"}],\"supplierBindingsRoot\":\"0xdb0811fb53182318a03fecf580610cc35036c1dcde5636a82ca0a516846ee30c\",\"supplierRoutes\":[{\"resourcesHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"routeHash\":\"0xba1f3aaba5185fd618f93bc2a909fb8817f823052bd20a847b085fccd11d23c4\",\"routeId\":\"0x629089b97576ed750f6df9365c6c57f56e3294a1ba7b0a7d6534c0f4a0cfaf6e\",\"stageId\":\"0xe8905d90899652c3e8c6dcafbac24e798be1f1b7e6e4dad28b4cbf776d0b66e9\",\"stageIdentifier\":\"gate\",\"supplierHash\":\"0x918dd6d4913c7b53bcff3fc0f9a31ccfccf6354be53cebfa8247f973793f1af0\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-00000000003b\",\"supplierType\":\"organization\"},{\"resourcesHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"routeHash\":\"0xdaf7d7cb9d0b79eb616772c88cd5e5ca713ba4533f75e7b2350cc92863ee83ca\",\"routeId\":\"0x130821c97c5e4fe4ea96c079b20284991449f335c11e6e7dad946336b46074f4\",\"stageId\":\"0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e\",\"stageIdentifier\":\"work\",\"supplierHash\":\"0xea5eabcf2beac01dcaabd6edd6ebb04367d314d1fd6d2865c2a7d9fe460c74e0\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000038\",\"supplierType\":\"organization\"}],\"zhixuId\":\"zx-bd6835899cbfc3f658baedf73b9843ae\",\"zhixuName\":\"admission_demo\"}"
+      },
+      "expected": {
+        "uid": "zx-bd6835899cbfc3f658baedf73b9843ae",
+        "hookPlanHash": "0x3b8261a0a2b7a72aa3d16ede5695f15cf53ee1ebf3330397231fd526fea5835c",
+        "onchainPlanHash": "0xf7fa0a8e11028ae757824a63c2df933f9f10b5332bb52bbd6ef8a2d82293d457",
+        "runtimePlanHash": "0x892a13d174057bc15a22c048fc4fdb0d9d115fa7d9fe8c38ec374af48df52d5a",
+        "hooksHash": "0x28b550ee8c095bc25a5df740d13cfcbce370dad86c38b7ce67920cc4439f9d16",
+        "capabilitiesRoot": "0xa273bc49f5b2b722ed08f3acd196e2a2fc39310d7fa918c08822e988fe62db3f",
+        "supplierBindingsRoot": "0xdb0811fb53182318a03fecf580610cc35036c1dcde5636a82ca0a516846ee30c",
+        "supplierBindings": [
+          {
+            "stageId": "0x48a8a3976076ce0ce569b92496ab44d5fa5c4612c47a1447cee89b689ad9af5e",
+            "supplierId": "0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000038",
+            "kind": 0
+          },
+          {
+            "stageId": "0xe8905d90899652c3e8c6dcafbac24e798be1f1b7e6e4dad28b4cbf776d0b66e9",
+            "supplierId": "0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b00000000003b",
+            "kind": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "shared_key_order_demo",
+      "note": "同键双 hook 的 dependencyIndex calldata 序钉（keccak 序与 calldata 序分叉形态）",
+      "input": {
+        "definition": {
+          "apiVersion": "uvp/v0",
+          "kind": "Zhixu",
+          "metadata": {
+            "name": "shared_key_order_demo"
+          },
+          "spec": {
+            "platform": {
+              "type": "cloud"
+            },
+            "nucleation": {
+              "id": "core"
+            },
+            "stages": [
+              {
+                "name": "stage",
+                "source": "buyer",
+                "receiveSignals": {
+                  "FIRST": "buyer::stage.seed",
+                  "SECOND": "buyer::stage.seed"
+                },
+                "sendSignals": [
+                  {
+                    "name": "seed"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000036"
+                }
+              }
+            ]
+          }
+        },
+        "hooks": [
+          {
+            "hookId": "0x3a4921f72ddf121bd93d70fc79b3fc835d3eaa0bc21c9f9353032384781b82a6",
+            "stageId": "0x2b5002d845b2c8893d165fefbe58347d4fd2d6795114a04f31209f53c3d9f52e",
+            "hookName": "0x42cd9f60f3f65c2070aa32043d8ac7ddaa9c97b48b932c3e283f07edabe2dd7e",
+            "flags": 4,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf",
+                "signalId": "0x9e62c41ec596a55ff9ab2f2e753bf818c622ca54044eee25ebe3bb202b7fbfcc",
+                "arity": 0,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0x140a03119f2f99c6dd2b5fcafc0e713557d7f4ba3225e06f0cce4809795ad7a1"
+            ]
+          },
+          {
+            "hookId": "0x1bf092bea817cc04def555da57851937d8fc42b8e47d614694ac1a9ad07ae9cd",
+            "stageId": "0x2b5002d845b2c8893d165fefbe58347d4fd2d6795114a04f31209f53c3d9f52e",
+            "hookName": "0x7fd7e54047fe0bd1d7ad925b03cb57f95b081c0b2949a64ca99e267ac268727e",
+            "flags": 4,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf",
+                "signalId": "0x9e62c41ec596a55ff9ab2f2e753bf818c622ca54044eee25ebe3bb202b7fbfcc",
+                "arity": 0,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0x140a03119f2f99c6dd2b5fcafc0e713557d7f4ba3225e06f0cce4809795ad7a1"
+            ]
+          }
+        ]
+      },
+      "counts": {
+        "hooks": 2,
+        "instructions": [
+          1,
+          1
+        ],
+        "dependencyKeys": [
+          1,
+          1
+        ]
+      },
+      "preimages": {
+        "hookPlanCanonical": "{\"admissions\":[],\"compiledHooks\":[{\"ast\":{\"condition\":{\"kind\":\"signal\",\"signalName\":\"stage.seed\"},\"raw\":\"buyer::stage.seed\",\"source\":\"buyer\"},\"dependencies\":[{\"kind\":\"positive\",\"signalName\":\"stage.seed\",\"source\":\"buyer\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"stage#FIRST\",\"hookName\":\"FIRST\",\"kind\":\"receive\",\"normalizedExpression\":\"buyer::stage.seed\",\"orderTriggerKind\":\"none\",\"rawExpression\":\"buyer::stage.seed\",\"route\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000036\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"stage\"},\"stageIdentifier\":\"stage\"},{\"ast\":{\"condition\":{\"kind\":\"signal\",\"signalName\":\"stage.seed\"},\"raw\":\"buyer::stage.seed\",\"source\":\"buyer\"},\"dependencies\":[{\"kind\":\"positive\",\"signalName\":\"stage.seed\",\"source\":\"buyer\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"stage#SECOND\",\"hookName\":\"SECOND\",\"kind\":\"receive\",\"normalizedExpression\":\"buyer::stage.seed\",\"orderTriggerKind\":\"none\",\"rawExpression\":\"buyer::stage.seed\",\"route\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000036\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"stage\"},\"stageIdentifier\":\"stage\"}],\"dependencyIndex\":{\"buyer::stage.seed\":[\"stage#FIRST\",\"stage#SECOND\"]},\"platform\":{\"type\":\"cloud\"},\"schemaVersion\":\"uvp.hookPlan.v1\",\"selectedStageBindings\":[],\"signalCapabilities\":[{\"declaredSignal\":\"seed\",\"source\":\"buyer\",\"stageIdentifier\":\"stage\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"stage.seed\",\"targetSource\":\"buyer\"}],\"source\":{\"apiVersion\":\"uvp/v0\",\"kind\":\"Zhixu\",\"metadata\":{\"name\":\"shared_key_order_demo\"},\"spec\":{\"nucleation\":{\"id\":\"core\"},\"platform\":{\"type\":\"cloud\"},\"stages\":[{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000036\",\"supplierType\":\"organization\"},\"name\":\"stage\",\"receiveSignals\":{\"FIRST\":\"buyer::stage.seed\",\"SECOND\":\"buyer::stage.seed\"},\"sendSignals\":[{\"name\":\"seed\"}],\"source\":\"buyer\"}]}},\"supplierRoutes\":{\"stage\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000036\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"stage\"}},\"zhixuId\":\"zx-c08cf659728b6eec357a2093dad903f2\",\"zhixuName\":\"shared_key_order_demo\"}",
+        "onchainPlanCanonical": "{\"admissions\":[],\"capabilitiesRoot\":\"0x6c935f79f63adb42c9dc842c4c2f759b871266ae2e0171cb10dfc4358567ef49\",\"compiledHooks\":[{\"dependencies\":[{\"kind\":\"positive\",\"signalId\":\"0x9e62c41ec596a55ff9ab2f2e753bf818c622ca54044eee25ebe3bb202b7fbfcc\",\"signalKey\":\"0x140a03119f2f99c6dd2b5fcafc0e713557d7f4ba3225e06f0cce4809795ad7a1\",\"signalName\":\"stage.seed\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"0x3a4921f72ddf121bd93d70fc79b3fc835d3eaa0bc21c9f9353032384781b82a6\",\"hookName\":\"FIRST\",\"instructions\":[{\"op\":\"SIGNAL\",\"signalId\":\"0x9e62c41ec596a55ff9ab2f2e753bf818c622ca54044eee25ebe3bb202b7fbfcc\",\"signalKey\":\"0x140a03119f2f99c6dd2b5fcafc0e713557d7f4ba3225e06f0cce4809795ad7a1\",\"signalName\":\"stage.seed\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"kind\":\"receive\",\"orderTriggerKind\":\"none\",\"routeRef\":{\"routeHash\":\"0x0007c33f31ffb1e1712658d047a60d280e27bf9268cebc4754e78e6bc46bfeab\",\"routeId\":\"0xbcebdac5d6cabfd607bc41acbf049796ea946f31b9b006094e3ba7b493db4746\",\"stageId\":\"0x2b5002d845b2c8893d165fefbe58347d4fd2d6795114a04f31209f53c3d9f52e\"},\"stageId\":\"0x2b5002d845b2c8893d165fefbe58347d4fd2d6795114a04f31209f53c3d9f52e\",\"stageIdentifier\":\"stage\"},{\"dependencies\":[{\"kind\":\"positive\",\"signalId\":\"0x9e62c41ec596a55ff9ab2f2e753bf818c622ca54044eee25ebe3bb202b7fbfcc\",\"signalKey\":\"0x140a03119f2f99c6dd2b5fcafc0e713557d7f4ba3225e06f0cce4809795ad7a1\",\"signalName\":\"stage.seed\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"0x1bf092bea817cc04def555da57851937d8fc42b8e47d614694ac1a9ad07ae9cd\",\"hookName\":\"SECOND\",\"instructions\":[{\"op\":\"SIGNAL\",\"signalId\":\"0x9e62c41ec596a55ff9ab2f2e753bf818c622ca54044eee25ebe3bb202b7fbfcc\",\"signalKey\":\"0x140a03119f2f99c6dd2b5fcafc0e713557d7f4ba3225e06f0cce4809795ad7a1\",\"signalName\":\"stage.seed\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"kind\":\"receive\",\"orderTriggerKind\":\"none\",\"routeRef\":{\"routeHash\":\"0x0007c33f31ffb1e1712658d047a60d280e27bf9268cebc4754e78e6bc46bfeab\",\"routeId\":\"0xbcebdac5d6cabfd607bc41acbf049796ea946f31b9b006094e3ba7b493db4746\",\"stageId\":\"0x2b5002d845b2c8893d165fefbe58347d4fd2d6795114a04f31209f53c3d9f52e\"},\"stageId\":\"0x2b5002d845b2c8893d165fefbe58347d4fd2d6795114a04f31209f53c3d9f52e\",\"stageIdentifier\":\"stage\"}],\"dependencyIndex\":{\"0x140a03119f2f99c6dd2b5fcafc0e713557d7f4ba3225e06f0cce4809795ad7a1\":[\"0x3a4921f72ddf121bd93d70fc79b3fc835d3eaa0bc21c9f9353032384781b82a6\",\"0x1bf092bea817cc04def555da57851937d8fc42b8e47d614694ac1a9ad07ae9cd\"]},\"platform\":{\"type\":\"cloud\"},\"schemaVersion\":\"uvp.onchainHookPlan.v1\",\"selectorBindings\":[],\"signalCapabilities\":[{\"capabilityHash\":\"0x98c3601382ed21bee3bbad2a2a1d2aaec080c9970e2cdd0f2bc414f8a1fd7255\",\"declaredSignal\":\"seed\",\"signalId\":\"0x9e62c41ec596a55ff9ab2f2e753bf818c622ca54044eee25ebe3bb202b7fbfcc\",\"source\":\"buyer\",\"stageId\":\"0x2b5002d845b2c8893d165fefbe58347d4fd2d6795114a04f31209f53c3d9f52e\",\"stageIdentifier\":\"stage\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"stage.seed\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"sourcePlanHash\":\"0x33bf6ebe946a9c8d919a512a02bc1af183af8afa7a1e6aad3ad7bc99aceddfae\",\"stageFileWriters\":[],\"supplierBindings\":[{\"kind\":0,\"stageId\":\"0x2b5002d845b2c8893d165fefbe58347d4fd2d6795114a04f31209f53c3d9f52e\",\"stageIdentifier\":\"stage\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000036\",\"supplierId\":\"0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000036\"}],\"supplierBindingsRoot\":\"0xbcfb0a715fed7928f31a7e2b9d2cbc9bbf6ff5b4e559f3717ea2b69fc5e88bd7\",\"supplierRoutes\":[{\"resourcesHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"routeHash\":\"0x0007c33f31ffb1e1712658d047a60d280e27bf9268cebc4754e78e6bc46bfeab\",\"routeId\":\"0xbcebdac5d6cabfd607bc41acbf049796ea946f31b9b006094e3ba7b493db4746\",\"stageId\":\"0x2b5002d845b2c8893d165fefbe58347d4fd2d6795114a04f31209f53c3d9f52e\",\"stageIdentifier\":\"stage\",\"supplierHash\":\"0x2934551bfd2a9efdff10d41f97a5c5b1d1768173a5257f6ed65340f6ae72d2ce\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000036\",\"supplierType\":\"organization\"}],\"zhixuId\":\"zx-c08cf659728b6eec357a2093dad903f2\",\"zhixuName\":\"shared_key_order_demo\"}"
+      },
+      "expected": {
+        "uid": "zx-c08cf659728b6eec357a2093dad903f2",
+        "hookPlanHash": "0x33bf6ebe946a9c8d919a512a02bc1af183af8afa7a1e6aad3ad7bc99aceddfae",
+        "onchainPlanHash": "0xc3591f597e28b3a02821db811301bd802d493c91738b5b0001a2fe96ce1135b4",
+        "runtimePlanHash": "0x0fadc1c5fa66aeaa867c17c936445d2fd4803435903dd3320998f1bc19525cab",
+        "hooksHash": "0x6828aef87197ae6791e8b9efa266c5d2e2f023c204ae798be64d4b915321bf2b",
+        "capabilitiesRoot": "0x6c935f79f63adb42c9dc842c4c2f759b871266ae2e0171cb10dfc4358567ef49",
+        "supplierBindingsRoot": "0xbcfb0a715fed7928f31a7e2b9d2cbc9bbf6ff5b4e559f3717ea2b69fc5e88bd7",
+        "supplierBindings": [
+          {
+            "stageId": "0x2b5002d845b2c8893d165fefbe58347d4fd2d6795114a04f31209f53c3d9f52e",
+            "supplierId": "0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000036",
+            "kind": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "trigger_birth_definition",
+      "note": "trigger 信号编译为 order-trigger SIGNAL 钩子（MINT 位）的多阶段形态",
+      "input": {
+        "definition": {
+          "apiVersion": "uvp/v0",
+          "kind": "Zhixu",
+          "metadata": {
+            "name": "demo_zhixu"
+          },
+          "spec": {
+            "platform": {
+              "type": "cloud"
+            },
+            "nucleation": {
+              "id": "core"
+            },
+            "stages": [
+              {
+                "name": "assign",
+                "source": "buyer",
+                "receiveSignals": {
+                  "PLACE": "buyer::assign.seed"
+                },
+                "sendSignals": [
+                  {
+                    "name": "executor_selected"
+                  },
+                  {
+                    "name": "seed"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000037"
+                }
+              },
+              {
+                "name": "main",
+                "source": "buyer",
+                "receiveSignals": {
+                  "START": "buyer::assign.executor_selected"
+                },
+                "sendSignals": [
+                  {
+                    "name": "str"
+                  },
+                  {
+                    "name": "cmp"
+                  },
+                  {
+                    "name": "err"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000038"
+                }
+              },
+              {
+                "name": "post",
+                "source": "buyer",
+                "receiveSignals": {
+                  "PUBLISH": "buyer::post.seed"
+                },
+                "sendSignals": [
+                  {
+                    "name": "posted"
+                  },
+                  {
+                    "name": "seed"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000039"
+                }
+              },
+              {
+                "name": "birth",
+                "source": "fulfiller",
+                "sendSignals": [
+                  {
+                    "name": "str",
+                    "trigger": true
+                  },
+                  {
+                    "name": "cmp"
+                  },
+                  {
+                    "name": "err"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-00000000003a"
+                }
+              }
+            ]
+          }
+        },
+        "hooks": [
+          {
+            "hookId": "0xc04b87f873ad87ab715a6832a137ec6385d144adb11f87bb75fc74af7252f365",
+            "stageId": "0xa84ee7c312c693d5fd369fd50d88125ca04fdcaeaf97e8d5a4922ff9777164ea",
+            "hookName": "0x6b03e63bac5911ba3d6eaf1a681916e2504ff4b0a95213c2c696a11402a27d72",
+            "flags": 4,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf",
+                "signalId": "0x7f1e19ffd07a3224d55fd3b0b3132da2491354985d8f78abdfcaaca30d1b8105",
+                "arity": 0,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0xb54bec63127fe06ab8c13d6946d6ebcccf61559e49a9fcf8b44e77c15cc990fc"
+            ]
+          },
+          {
+            "hookId": "0x43f0d7d5896290628f9935046d37fdfda7d5f81ee5912696367ac2201580d89b",
+            "stageId": "0x0f3fe971129295ad98fb77108128ec4c94083ec495d6ae9d7f14797c097eba91",
+            "hookName": "0xe8b3fd40cd7d32f03cbafdbe7ae951ab1895ded12d8ec3b40677e261d2b965e2",
+            "flags": 5,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x7e6e647273645a2a70b12b35233a5c057b7a3eedbce775a78d8ec6c5521a3fbf",
+                "signalId": "0x9f90c0f6940e40ef7c4a2f833b760cadf16b444d1739abeb41086758234a3610",
+                "arity": 0,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0xb398377d955639794e74620fff48de873634e7b655d75e238799cdcd79449f7d"
+            ]
+          },
+          {
+            "hookId": "0xba0b51c636886102cf9187a49d54f74059f630f8a08c22a301144b7bf0a06a64",
+            "stageId": "0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7",
+            "hookName": "0xbe3c26a64d88239991ba164ff2b468dd1f37dd3d8107c4c763966a7a0402c73f",
+            "flags": 4,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf",
+                "signalId": "0xa5deb3301e6adb05d817001102db90a89e616cbb0b973d8c2d9804de3c9023ee",
+                "arity": 0,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0x1b1de81020b6a7096a0b9065a7794434b919e4672276725e9db798cf42be930d"
+            ]
+          },
+          {
+            "hookId": "0xcd1ec8b14458d3bc58533fcf29f230ca38612e2cb3959bfbda9ddf4adb5af289",
+            "stageId": "0xcb023f17c6c151428a83e388ec4de34e239b102d8cb4b01068f4cdc2ed6b83b6",
+            "hookName": "0x1836ad0ca84a8261c2bc7d80cbd3f14a7d29e671e033b9cdf463572f33884a3a",
+            "flags": 4,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf",
+                "signalId": "0x0cd329737fd348ee77860b337f63ea75189150972c0ab0100f529428282c0f22",
+                "arity": 0,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0xd06c1eccd1cc9999df06ef732649bf03e6e4764af51399068174113bb3a78643"
+            ]
+          }
+        ]
+      },
+      "counts": {
+        "hooks": 4,
+        "instructions": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "dependencyKeys": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "preimages": {
+        "hookPlanCanonical": "{\"admissions\":[],\"compiledHooks\":[{\"ast\":{\"condition\":{\"kind\":\"signal\",\"signalName\":\"assign.seed\"},\"raw\":\"buyer::assign.seed\",\"source\":\"buyer\"},\"dependencies\":[{\"kind\":\"positive\",\"signalName\":\"assign.seed\",\"source\":\"buyer\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"assign#PLACE\",\"hookName\":\"PLACE\",\"kind\":\"receive\",\"normalizedExpression\":\"buyer::assign.seed\",\"orderTriggerKind\":\"none\",\"rawExpression\":\"buyer::assign.seed\",\"route\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000037\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"assign\"},\"stageIdentifier\":\"assign\"},{\"ast\":{\"condition\":{\"kind\":\"signal\",\"signalName\":\"assign.executor_selected\"},\"raw\":\"buyer::assign.executor_selected\",\"source\":\"buyer\"},\"dependencies\":[{\"kind\":\"positive\",\"signalName\":\"assign.executor_selected\",\"source\":\"buyer\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"main#START\",\"hookName\":\"START\",\"kind\":\"receive\",\"normalizedExpression\":\"buyer::assign.executor_selected\",\"orderTriggerKind\":\"none\",\"rawExpression\":\"buyer::assign.executor_selected\",\"route\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000038\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"main\"},\"stageIdentifier\":\"main\"},{\"ast\":{\"condition\":{\"kind\":\"signal\",\"signalName\":\"post.seed\"},\"raw\":\"buyer::post.seed\",\"source\":\"buyer\"},\"dependencies\":[{\"kind\":\"positive\",\"signalName\":\"post.seed\",\"source\":\"buyer\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"post#PUBLISH\",\"hookName\":\"PUBLISH\",\"kind\":\"receive\",\"normalizedExpression\":\"buyer::post.seed\",\"orderTriggerKind\":\"none\",\"rawExpression\":\"buyer::post.seed\",\"route\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000039\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"post\"},\"stageIdentifier\":\"post\"},{\"ast\":{\"condition\":{\"kind\":\"signal\",\"signalName\":\"birth.str\"},\"raw\":\"fulfiller::birth.str\",\"source\":\"fulfiller\"},\"dependencies\":[{\"kind\":\"positive\",\"signalName\":\"birth.str\",\"source\":\"fulfiller\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"birth#str\",\"hookName\":\"str\",\"kind\":\"receive\",\"normalizedExpression\":\"fulfiller::birth.str\",\"orderTriggerKind\":\"trigger\",\"rawExpression\":\"fulfiller::birth.str\",\"route\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-00000000003a\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"birth\"},\"stageIdentifier\":\"birth\"}],\"dependencyIndex\":{\"buyer::assign.executor_selected\":[\"main#START\"],\"buyer::assign.seed\":[\"assign#PLACE\"],\"buyer::post.seed\":[\"post#PUBLISH\"],\"fulfiller::birth.str\":[\"birth#str\"]},\"platform\":{\"type\":\"cloud\"},\"schemaVersion\":\"uvp.hookPlan.v1\",\"selectedStageBindings\":[],\"signalCapabilities\":[{\"declaredSignal\":\"executor_selected\",\"source\":\"buyer\",\"stageIdentifier\":\"assign\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"assign.executor_selected\",\"targetSource\":\"buyer\"},{\"declaredSignal\":\"seed\",\"source\":\"buyer\",\"stageIdentifier\":\"assign\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"assign.seed\",\"targetSource\":\"buyer\"},{\"declaredSignal\":\"cmp\",\"source\":\"fulfiller\",\"stageIdentifier\":\"birth\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"birth.cmp\",\"targetSource\":\"fulfiller\"},{\"declaredSignal\":\"err\",\"source\":\"fulfiller\",\"stageIdentifier\":\"birth\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"birth.err\",\"targetSource\":\"fulfiller\"},{\"declaredSignal\":\"str\",\"source\":\"fulfiller\",\"stageIdentifier\":\"birth\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"birth.str\",\"targetSource\":\"fulfiller\"},{\"declaredSignal\":\"cmp\",\"source\":\"buyer\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.cmp\",\"targetSource\":\"buyer\"},{\"declaredSignal\":\"err\",\"source\":\"buyer\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.err\",\"targetSource\":\"buyer\"},{\"declaredSignal\":\"str\",\"source\":\"buyer\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.str\",\"targetSource\":\"buyer\"},{\"declaredSignal\":\"posted\",\"source\":\"buyer\",\"stageIdentifier\":\"post\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"post.posted\",\"targetSource\":\"buyer\"},{\"declaredSignal\":\"seed\",\"source\":\"buyer\",\"stageIdentifier\":\"post\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"post.seed\",\"targetSource\":\"buyer\"}],\"source\":{\"apiVersion\":\"uvp/v0\",\"kind\":\"Zhixu\",\"metadata\":{\"name\":\"demo_zhixu\"},\"spec\":{\"nucleation\":{\"id\":\"core\"},\"platform\":{\"type\":\"cloud\"},\"stages\":[{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000037\",\"supplierType\":\"organization\"},\"name\":\"assign\",\"receiveSignals\":{\"PLACE\":\"buyer::assign.seed\"},\"sendSignals\":[{\"name\":\"executor_selected\"},{\"name\":\"seed\"}],\"source\":\"buyer\"},{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000038\",\"supplierType\":\"organization\"},\"name\":\"main\",\"receiveSignals\":{\"START\":\"buyer::assign.executor_selected\"},\"sendSignals\":[{\"name\":\"str\"},{\"name\":\"cmp\"},{\"name\":\"err\"}],\"source\":\"buyer\"},{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000039\",\"supplierType\":\"organization\"},\"name\":\"post\",\"receiveSignals\":{\"PUBLISH\":\"buyer::post.seed\"},\"sendSignals\":[{\"name\":\"posted\"},{\"name\":\"seed\"}],\"source\":\"buyer\"},{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-00000000003a\",\"supplierType\":\"organization\"},\"name\":\"birth\",\"sendSignals\":[{\"name\":\"str\",\"trigger\":true},{\"name\":\"cmp\"},{\"name\":\"err\"}],\"source\":\"fulfiller\"}]}},\"supplierRoutes\":{\"assign\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000037\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"assign\"},\"birth\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-00000000003a\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"birth\"},\"main\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000038\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"main\"},\"post\":{\"executor\":{\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000039\",\"supplierType\":\"organization\"},\"stageIdentifier\":\"post\"}},\"zhixuId\":\"zx-6ee49ab80e1fb994140fc3dcb191ec95\",\"zhixuName\":\"demo_zhixu\"}",
+        "onchainPlanCanonical": "{\"admissions\":[],\"capabilitiesRoot\":\"0x3f5d9d59e922ccd31aff96426442ff36556425f815972304ccb115564d1c7765\",\"compiledHooks\":[{\"dependencies\":[{\"kind\":\"positive\",\"signalId\":\"0x7f1e19ffd07a3224d55fd3b0b3132da2491354985d8f78abdfcaaca30d1b8105\",\"signalKey\":\"0xb54bec63127fe06ab8c13d6946d6ebcccf61559e49a9fcf8b44e77c15cc990fc\",\"signalName\":\"assign.seed\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"0xc04b87f873ad87ab715a6832a137ec6385d144adb11f87bb75fc74af7252f365\",\"hookName\":\"PLACE\",\"instructions\":[{\"op\":\"SIGNAL\",\"signalId\":\"0x7f1e19ffd07a3224d55fd3b0b3132da2491354985d8f78abdfcaaca30d1b8105\",\"signalKey\":\"0xb54bec63127fe06ab8c13d6946d6ebcccf61559e49a9fcf8b44e77c15cc990fc\",\"signalName\":\"assign.seed\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"kind\":\"receive\",\"orderTriggerKind\":\"none\",\"routeRef\":{\"routeHash\":\"0x621b6b2283cfd06748174c9cb5c70020b3402a5fbb5a3719bdb6910d7bcd14b2\",\"routeId\":\"0x320cb9a7512c3259a18b51e46118fb023d0dbc780811958feedb1b630bae7b55\",\"stageId\":\"0xa84ee7c312c693d5fd369fd50d88125ca04fdcaeaf97e8d5a4922ff9777164ea\"},\"stageId\":\"0xa84ee7c312c693d5fd369fd50d88125ca04fdcaeaf97e8d5a4922ff9777164ea\",\"stageIdentifier\":\"assign\"},{\"dependencies\":[{\"kind\":\"positive\",\"signalId\":\"0x9f90c0f6940e40ef7c4a2f833b760cadf16b444d1739abeb41086758234a3610\",\"signalKey\":\"0xb398377d955639794e74620fff48de873634e7b655d75e238799cdcd79449f7d\",\"signalName\":\"birth.str\",\"source\":\"fulfiller\",\"sourceId\":\"0x7e6e647273645a2a70b12b35233a5c057b7a3eedbce775a78d8ec6c5521a3fbf\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"0x43f0d7d5896290628f9935046d37fdfda7d5f81ee5912696367ac2201580d89b\",\"hookName\":\"str\",\"instructions\":[{\"op\":\"SIGNAL\",\"signalId\":\"0x9f90c0f6940e40ef7c4a2f833b760cadf16b444d1739abeb41086758234a3610\",\"signalKey\":\"0xb398377d955639794e74620fff48de873634e7b655d75e238799cdcd79449f7d\",\"signalName\":\"birth.str\",\"source\":\"fulfiller\",\"sourceId\":\"0x7e6e647273645a2a70b12b35233a5c057b7a3eedbce775a78d8ec6c5521a3fbf\"}],\"kind\":\"receive\",\"orderTriggerKind\":\"trigger\",\"routeRef\":{\"routeHash\":\"0xce8e7d83e27923b862e249dd3836a0ce2f776533b0d495816b622b8c5d294b20\",\"routeId\":\"0x14fcf12b2d38a15647e3ca1131c8ac69897810817e17a9640086dff58ca4c520\",\"stageId\":\"0x0f3fe971129295ad98fb77108128ec4c94083ec495d6ae9d7f14797c097eba91\"},\"stageId\":\"0x0f3fe971129295ad98fb77108128ec4c94083ec495d6ae9d7f14797c097eba91\",\"stageIdentifier\":\"birth\"},{\"dependencies\":[{\"kind\":\"positive\",\"signalId\":\"0xa5deb3301e6adb05d817001102db90a89e616cbb0b973d8c2d9804de3c9023ee\",\"signalKey\":\"0x1b1de81020b6a7096a0b9065a7794434b919e4672276725e9db798cf42be930d\",\"signalName\":\"assign.executor_selected\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"0xba0b51c636886102cf9187a49d54f74059f630f8a08c22a301144b7bf0a06a64\",\"hookName\":\"START\",\"instructions\":[{\"op\":\"SIGNAL\",\"signalId\":\"0xa5deb3301e6adb05d817001102db90a89e616cbb0b973d8c2d9804de3c9023ee\",\"signalKey\":\"0x1b1de81020b6a7096a0b9065a7794434b919e4672276725e9db798cf42be930d\",\"signalName\":\"assign.executor_selected\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"kind\":\"receive\",\"orderTriggerKind\":\"none\",\"routeRef\":{\"routeHash\":\"0xca25d3f2bde7864bb8d260fbf112265d991cf828e911a932ddb53faeffce3729\",\"routeId\":\"0x2a05600dd140e0e8053c65920cd602198cefa5b52886a12003680905eb82de67\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\"},\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\"},{\"dependencies\":[{\"kind\":\"positive\",\"signalId\":\"0x0cd329737fd348ee77860b337f63ea75189150972c0ab0100f529428282c0f22\",\"signalKey\":\"0xd06c1eccd1cc9999df06ef732649bf03e6e4764af51399068174113bb3a78643\",\"signalName\":\"post.seed\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"dynamicExecutor\":false,\"emitReady\":true,\"hookId\":\"0xcd1ec8b14458d3bc58533fcf29f230ca38612e2cb3959bfbda9ddf4adb5af289\",\"hookName\":\"PUBLISH\",\"instructions\":[{\"op\":\"SIGNAL\",\"signalId\":\"0x0cd329737fd348ee77860b337f63ea75189150972c0ab0100f529428282c0f22\",\"signalKey\":\"0xd06c1eccd1cc9999df06ef732649bf03e6e4764af51399068174113bb3a78643\",\"signalName\":\"post.seed\",\"source\":\"buyer\",\"sourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"kind\":\"receive\",\"orderTriggerKind\":\"none\",\"routeRef\":{\"routeHash\":\"0x46fcdf57e6e28a095e8225a64dba55ee27df30c425f412314239633db9d1d1b6\",\"routeId\":\"0xcb8591dc648b6097b3687f1ac3f957988c7c5e8b44e3823a63b00eb7cef34790\",\"stageId\":\"0xcb023f17c6c151428a83e388ec4de34e239b102d8cb4b01068f4cdc2ed6b83b6\"},\"stageId\":\"0xcb023f17c6c151428a83e388ec4de34e239b102d8cb4b01068f4cdc2ed6b83b6\",\"stageIdentifier\":\"post\"}],\"dependencyIndex\":{\"0x1b1de81020b6a7096a0b9065a7794434b919e4672276725e9db798cf42be930d\":[\"0xba0b51c636886102cf9187a49d54f74059f630f8a08c22a301144b7bf0a06a64\"],\"0xb398377d955639794e74620fff48de873634e7b655d75e238799cdcd79449f7d\":[\"0x43f0d7d5896290628f9935046d37fdfda7d5f81ee5912696367ac2201580d89b\"],\"0xb54bec63127fe06ab8c13d6946d6ebcccf61559e49a9fcf8b44e77c15cc990fc\":[\"0xc04b87f873ad87ab715a6832a137ec6385d144adb11f87bb75fc74af7252f365\"],\"0xd06c1eccd1cc9999df06ef732649bf03e6e4764af51399068174113bb3a78643\":[\"0xcd1ec8b14458d3bc58533fcf29f230ca38612e2cb3959bfbda9ddf4adb5af289\"]},\"platform\":{\"type\":\"cloud\"},\"schemaVersion\":\"uvp.onchainHookPlan.v1\",\"selectorBindings\":[],\"signalCapabilities\":[{\"capabilityHash\":\"0x2ea9c0ab3833e7380a6c6d1a8ea54c0862b8e93ddd406f55e3229bf02dbc355f\",\"declaredSignal\":\"str\",\"signalId\":\"0x9f90c0f6940e40ef7c4a2f833b760cadf16b444d1739abeb41086758234a3610\",\"source\":\"fulfiller\",\"stageId\":\"0x0f3fe971129295ad98fb77108128ec4c94083ec495d6ae9d7f14797c097eba91\",\"stageIdentifier\":\"birth\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"birth.str\",\"targetSource\":\"fulfiller\",\"targetSourceId\":\"0x7e6e647273645a2a70b12b35233a5c057b7a3eedbce775a78d8ec6c5521a3fbf\"},{\"capabilityHash\":\"0x5cee3b63027e1b7f51fe548c1063f49b2431087b0ce09c7354d756f77c02c861\",\"declaredSignal\":\"cmp\",\"signalId\":\"0xd06e8f08cb06bf2a33914584a9ef811b5ecc2dd29e4c80847d8d396f6adf9f21\",\"source\":\"fulfiller\",\"stageId\":\"0x0f3fe971129295ad98fb77108128ec4c94083ec495d6ae9d7f14797c097eba91\",\"stageIdentifier\":\"birth\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"birth.cmp\",\"targetSource\":\"fulfiller\",\"targetSourceId\":\"0x7e6e647273645a2a70b12b35233a5c057b7a3eedbce775a78d8ec6c5521a3fbf\"},{\"capabilityHash\":\"0xe5f10fb52dfeca4ec713154a10b53cc12eee4a546a584c354c2e6b85133ff959\",\"declaredSignal\":\"err\",\"signalId\":\"0xfe25b16bbd1306edd5bbc8c7eb54675ae4d97b3e8f1d6fa0a8e7fe9f02e680ba\",\"source\":\"fulfiller\",\"stageId\":\"0x0f3fe971129295ad98fb77108128ec4c94083ec495d6ae9d7f14797c097eba91\",\"stageIdentifier\":\"birth\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"birth.err\",\"targetSource\":\"fulfiller\",\"targetSourceId\":\"0x7e6e647273645a2a70b12b35233a5c057b7a3eedbce775a78d8ec6c5521a3fbf\"},{\"capabilityHash\":\"0x3f20e8cab67b217a9ca45dd50553b4380032f8c5e605516525f65f60b026de9f\",\"declaredSignal\":\"seed\",\"signalId\":\"0x7f1e19ffd07a3224d55fd3b0b3132da2491354985d8f78abdfcaaca30d1b8105\",\"source\":\"buyer\",\"stageId\":\"0xa84ee7c312c693d5fd369fd50d88125ca04fdcaeaf97e8d5a4922ff9777164ea\",\"stageIdentifier\":\"assign\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"assign.seed\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0x9e8509642737bb48449d3bad9d74658d5e0ca9139cb03876b2f031589e686f78\",\"declaredSignal\":\"executor_selected\",\"signalId\":\"0xa5deb3301e6adb05d817001102db90a89e616cbb0b973d8c2d9804de3c9023ee\",\"source\":\"buyer\",\"stageId\":\"0xa84ee7c312c693d5fd369fd50d88125ca04fdcaeaf97e8d5a4922ff9777164ea\",\"stageIdentifier\":\"assign\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"assign.executor_selected\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0x1834629a1ee2ac968f4d2ab25bc37af515d31b9cd76ba8479b46b5cbac295413\",\"declaredSignal\":\"str\",\"signalId\":\"0x5ca5f9bf525df2d4f8f9a5874f464eeef0cee6eb4c60abf1b751cb5a650b361f\",\"source\":\"buyer\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.str\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0x310d3f97b0f5dc291e6da8bc2b710f67fe42a57d3cb0c2ca4e4a56cbe3409611\",\"declaredSignal\":\"err\",\"signalId\":\"0x837556eb938fa99dc22ba1cb3728b0ece8c8ce5d5e24788a174594ec098b5cca\",\"source\":\"buyer\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.err\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0xbfe6bfa397897d3dcaf5a7053e8ed648b8fccfa1bb9e4bdf975d973d741ecceb\",\"declaredSignal\":\"cmp\",\"signalId\":\"0xfc048ed71eb35af7cf07cd3fd924feda583a9c3fb1bef1ad593f2472956ca060\",\"source\":\"buyer\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"main.cmp\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0x3be84484b3bd79c31ce970a46db70fe3bfc9494a8f28b3beab024fa874206269\",\"declaredSignal\":\"seed\",\"signalId\":\"0x0cd329737fd348ee77860b337f63ea75189150972c0ab0100f529428282c0f22\",\"source\":\"buyer\",\"stageId\":\"0xcb023f17c6c151428a83e388ec4de34e239b102d8cb4b01068f4cdc2ed6b83b6\",\"stageIdentifier\":\"post\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"post.seed\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"},{\"capabilityHash\":\"0xc4c4c20683d7b4c14c99e641191cacd20e80138498a3108f065ca7ff7eb37e0c\",\"declaredSignal\":\"posted\",\"signalId\":\"0x9f993b2dfbc546ce935cfcd5b4f9e85ee93e0e302cd18a07f5fd9c06ea930098\",\"source\":\"buyer\",\"stageId\":\"0xcb023f17c6c151428a83e388ec4de34e239b102d8cb4b01068f4cdc2ed6b83b6\",\"stageIdentifier\":\"post\",\"targetOrderRelation\":\"current\",\"targetSignalName\":\"post.posted\",\"targetSource\":\"buyer\",\"targetSourceId\":\"0x9c1bfc34ea7e295ac684c026c6d4de765734cb6b37fa07330bcfc241743ebbaf\"}],\"sourcePlanHash\":\"0xfc0b9c90b739fd7ef1afadd26354998ee4879d56d687a86f30dcb7029f855e07\",\"stageFileWriters\":[],\"supplierBindings\":[{\"kind\":0,\"stageId\":\"0x0f3fe971129295ad98fb77108128ec4c94083ec495d6ae9d7f14797c097eba91\",\"stageIdentifier\":\"birth\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-00000000003a\",\"supplierId\":\"0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b00000000003a\"},{\"kind\":0,\"stageId\":\"0xa84ee7c312c693d5fd369fd50d88125ca04fdcaeaf97e8d5a4922ff9777164ea\",\"stageIdentifier\":\"assign\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000037\",\"supplierId\":\"0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000037\"},{\"kind\":0,\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000038\",\"supplierId\":\"0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000038\"},{\"kind\":0,\"stageId\":\"0xcb023f17c6c151428a83e388ec4de34e239b102d8cb4b01068f4cdc2ed6b83b6\",\"stageIdentifier\":\"post\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000039\",\"supplierId\":\"0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000039\"}],\"supplierBindingsRoot\":\"0x7b52aeaaa2a6fe015c5335b62d1dacfe77024cfc5ce71e51318cb694063cdb88\",\"supplierRoutes\":[{\"resourcesHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"routeHash\":\"0x621b6b2283cfd06748174c9cb5c70020b3402a5fbb5a3719bdb6910d7bcd14b2\",\"routeId\":\"0x320cb9a7512c3259a18b51e46118fb023d0dbc780811958feedb1b630bae7b55\",\"stageId\":\"0xa84ee7c312c693d5fd369fd50d88125ca04fdcaeaf97e8d5a4922ff9777164ea\",\"stageIdentifier\":\"assign\",\"supplierHash\":\"0x7f6f9d265e72cd3db1abb105f79a350608a9119d9afe52f6d1c36d29f0512369\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000037\",\"supplierType\":\"organization\"},{\"resourcesHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"routeHash\":\"0xce8e7d83e27923b862e249dd3836a0ce2f776533b0d495816b622b8c5d294b20\",\"routeId\":\"0x14fcf12b2d38a15647e3ca1131c8ac69897810817e17a9640086dff58ca4c520\",\"stageId\":\"0x0f3fe971129295ad98fb77108128ec4c94083ec495d6ae9d7f14797c097eba91\",\"stageIdentifier\":\"birth\",\"supplierHash\":\"0x3a2761ae4bd31f1d21d525c5d77c687c5ca378190cb31d52dc05d8f5ee81e916\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-00000000003a\",\"supplierType\":\"organization\"},{\"resourcesHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"routeHash\":\"0xca25d3f2bde7864bb8d260fbf112265d991cf828e911a932ddb53faeffce3729\",\"routeId\":\"0x2a05600dd140e0e8053c65920cd602198cefa5b52886a12003680905eb82de67\",\"stageId\":\"0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7\",\"stageIdentifier\":\"main\",\"supplierHash\":\"0xea5eabcf2beac01dcaabd6edd6ebb04367d314d1fd6d2865c2a7d9fe460c74e0\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000038\",\"supplierType\":\"organization\"},{\"resourcesHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"routeHash\":\"0x46fcdf57e6e28a095e8225a64dba55ee27df30c425f412314239633db9d1d1b6\",\"routeId\":\"0xcb8591dc648b6097b3687f1ac3f957988c7c5e8b44e3823a63b00eb7cef34790\",\"stageId\":\"0xcb023f17c6c151428a83e388ec4de34e239b102d8cb4b01068f4cdc2ed6b83b6\",\"stageIdentifier\":\"post\",\"supplierHash\":\"0xf177fe64eeca90914846be24e0298dbbeb3bf6fa7d36eb82a17493ab26b5d86b\",\"supplierID\":\"5f0b1e2a-7c9d-4e1f-9a2b-000000000039\",\"supplierType\":\"organization\"}],\"zhixuId\":\"zx-6ee49ab80e1fb994140fc3dcb191ec95\",\"zhixuName\":\"demo_zhixu\"}"
+      },
+      "expected": {
+        "uid": "zx-6ee49ab80e1fb994140fc3dcb191ec95",
+        "hookPlanHash": "0xfc0b9c90b739fd7ef1afadd26354998ee4879d56d687a86f30dcb7029f855e07",
+        "onchainPlanHash": "0x3528e1f9764424afd6b9831aba9847475db536538ec288a798fb2f13b196b423",
+        "runtimePlanHash": "0xbf4c8ad1c23ee02051a85f5ce5ccae5ab50073194ebdf06b2278388a227d76f1",
+        "hooksHash": "0x275739752cd8239696c4ff330459d139e7243ae4d538782ea0377e46e1c6a4c6",
+        "capabilitiesRoot": "0x3f5d9d59e922ccd31aff96426442ff36556425f815972304ccb115564d1c7765",
+        "supplierBindingsRoot": "0x7b52aeaaa2a6fe015c5335b62d1dacfe77024cfc5ce71e51318cb694063cdb88",
+        "supplierBindings": [
+          {
+            "stageId": "0x0f3fe971129295ad98fb77108128ec4c94083ec495d6ae9d7f14797c097eba91",
+            "supplierId": "0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b00000000003a",
+            "kind": 0
+          },
+          {
+            "stageId": "0xa84ee7c312c693d5fd369fd50d88125ca04fdcaeaf97e8d5a4922ff9777164ea",
+            "supplierId": "0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000037",
+            "kind": 0
+          },
+          {
+            "stageId": "0xb8e2054f8a912367e38a22ce773328ff8aabf8082c4120bad9ef085e1dbf29a7",
+            "supplierId": "0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000038",
+            "kind": 0
+          },
+          {
+            "stageId": "0xcb023f17c6c151428a83e388ec4de34e239b102d8cb4b01068f4cdc2ed6b83b6",
+            "supplierId": "0x000000000000000000000000000000005f0b1e2a7c9d4e1f9a2b000000000039",
+            "kind": 0
+          }
+        ]
+      }
+    }
+  ],
+  "dockVectors": [
+    {
+      "name": "dock_atom_and_conjunction",
+      "note": "Dock ids + AST/dependencies 跨语言钉：单输出 AND 两原子 + 负向 atom",
+      "input": {
+        "dock": {
+          "apiVersion": "uvp/v0",
+          "kind": "Dock",
+          "metadata": {
+            "name": "atelier_to_acceptor"
+          },
+          "spec": {
+            "from": {
+              "zhixu": "zx-38925e0ae478cb1fad9a64e980dc02f0",
+              "source": "atelier"
+            },
+            "to": {
+              "zhixu": "zx-03337b0a711efc3e9ec23c5ff7eab4ec",
+              "stage": "accept"
+            },
+            "signalMap": {
+              "accepted": "produce.str & settle.cmp & ~produce.err"
+            }
+          }
+        },
+        "from": {
+          "apiVersion": "uvp/v0",
+          "kind": "Zhixu",
+          "metadata": {
+            "name": "atelier_production"
+          },
+          "spec": {
+            "platform": {
+              "type": "blockchain",
+              "provider": "eth"
+            },
+            "nucleation": {
+              "id": "atelier-core"
+            },
+            "stages": [
+              {
+                "name": "produce",
+                "source": "atelier",
+                "receiveSignals": {
+                  "START": "atelier::produce.seed"
+                },
+                "sendSignals": [
+                  {
+                    "name": "str"
+                  },
+                  {
+                    "name": "err"
+                  },
+                  {
+                    "name": "seed"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000034"
+                }
+              },
+              {
+                "name": "settle",
+                "source": "atelier",
+                "receiveSignals": {
+                  "CLOSE": "atelier::settle.close"
+                },
+                "sendSignals": [
+                  {
+                    "name": "cmp"
+                  },
+                  {
+                    "name": "close"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000034"
+                }
+              }
+            ]
+          }
+        },
+        "to": {
+          "apiVersion": "uvp/v0",
+          "kind": "Zhixu",
+          "metadata": {
+            "name": "acceptor_intake"
+          },
+          "spec": {
+            "platform": {
+              "type": "blockchain",
+              "provider": "eth"
+            },
+            "nucleation": {
+              "id": "acceptor-core"
+            },
+            "stages": [
+              {
+                "name": "accept",
+                "source": "acceptor",
+                "receiveSignals": {
+                  "CHECK": "acceptor::accept.check"
+                },
+                "sendSignals": [
+                  {
+                    "name": "accepted"
+                  },
+                  {
+                    "name": "shipped"
+                  },
+                  {
+                    "name": "check"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "org-accept"
+                }
+              },
+              {
+                "name": "gate",
+                "source": "acceptor",
+                "receiveSignals": {
+                  "OPEN": "acceptor::gate.open"
+                },
+                "sendSignals": [
+                  {
+                    "name": "open"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000035"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "dkid": "zd-3bc8ddb3a7eb27f95e3dbb3c29ff6781",
+        "docHash": "0x3bc8ddb3a7eb27f95e3dbb3c29ff678107748e38176cff92b45a81f8c68ed91d",
+        "from": {
+          "zhixu": "zx-38925e0ae478cb1fad9a64e980dc02f0",
+          "source": "atelier",
+          "sourceId": "0x6d6ba2ff0e1aab5799650449724c9da243c52734386fde71e6b4645f13f1b126"
+        },
+        "to": {
+          "zhixu": "zx-03337b0a711efc3e9ec23c5ff7eab4ec",
+          "stage": "accept",
+          "stageId": "0xc931b330a0a6a71f55cf846629c867a922298dcca36c063aa6bc85cef0038657",
+          "source": "acceptor",
+          "sourceId": "0xe324c237da37697dc8ba215dc3032071fd1c46947771b1aef9997084d6bb58cc"
+        },
+        "outputs": [
+          {
+            "signal": "accepted",
+            "signalId": "0x4ed61a1f8ab45e890d16e635f50a13b97eb6301dc423c4c70b0b53893710548e",
+            "sourceId": "0xe324c237da37697dc8ba215dc3032071fd1c46947771b1aef9997084d6bb58cc",
+            "stageId": "0xc931b330a0a6a71f55cf846629c867a922298dcca36c063aa6bc85cef0038657",
+            "targetOrderRelation": 0,
+            "rawExpression": "produce.str & settle.cmp & ~produce.err",
+            "ast": {
+              "condition": {
+                "kind": "and",
+                "terms": [
+                  {
+                    "kind": "signal",
+                    "signalName": "produce.str"
+                  },
+                  {
+                    "kind": "signal",
+                    "signalName": "settle.cmp"
+                  },
+                  {
+                    "expr": {
+                      "kind": "signal",
+                      "signalName": "produce.err"
+                    },
+                    "kind": "not"
+                  }
+                ]
+              },
+              "raw": "atelier::produce.str & settle.cmp & ~produce.err",
+              "source": "atelier"
+            },
+            "dependencies": [
+              {
+                "kind": "negative",
+                "source": "atelier",
+                "signalName": "produce.err"
+              },
+              {
+                "kind": "positive",
+                "source": "atelier",
+                "signalName": "produce.str"
+              },
+              {
+                "kind": "positive",
+                "source": "atelier",
+                "signalName": "settle.cmp"
+              }
+            ],
+            "atoms": [
+              {
+                "source": "atelier",
+                "sourceId": "0x6d6ba2ff0e1aab5799650449724c9da243c52734386fde71e6b4645f13f1b126",
+                "stage": "produce",
+                "stageId": "0x40f56ad174e6ec60c0c5ef85d9a9ac49bc85fa25107f97cc2a578ee2dab5022d",
+                "signal": "err",
+                "signalId": "0x136c2017bb208cb075f5cb2a7d1bb9d4b409efb2d08f1e6bb3dc5bbf13ab54be",
+                "targetOrderRelation": 0
+              },
+              {
+                "source": "atelier",
+                "sourceId": "0x6d6ba2ff0e1aab5799650449724c9da243c52734386fde71e6b4645f13f1b126",
+                "stage": "produce",
+                "stageId": "0x40f56ad174e6ec60c0c5ef85d9a9ac49bc85fa25107f97cc2a578ee2dab5022d",
+                "signal": "str",
+                "signalId": "0x5f2853e9d13e791ea049f3b1d790af007f9b6a9cdc29386f858faaef4f3eec39",
+                "targetOrderRelation": 0
+              },
+              {
+                "source": "atelier",
+                "sourceId": "0x6d6ba2ff0e1aab5799650449724c9da243c52734386fde71e6b4645f13f1b126",
+                "stage": "settle",
+                "stageId": "0x51482408710165f49db4f7b422428870c37d86b0624cd661b387e24aa64f0249",
+                "signal": "cmp",
+                "signalId": "0x9922ee0e5a31b188665aadc671507c69bf62f519885e9d8d0c1626d7acc79b3f",
+                "targetOrderRelation": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "dock_multi_output_disjunction",
+      "note": "同一 Dock 多输出与 OR/延时表达式：每输出自己的 signalId/AST/dependencies，原子集按码点序",
+      "input": {
+        "dock": {
+          "apiVersion": "uvp/v0",
+          "kind": "Dock",
+          "metadata": {
+            "name": "atelier_to_acceptor"
+          },
+          "spec": {
+            "from": {
+              "zhixu": "zx-38925e0ae478cb1fad9a64e980dc02f0",
+              "source": "atelier"
+            },
+            "to": {
+              "zhixu": "zx-03337b0a711efc3e9ec23c5ff7eab4ec",
+              "stage": "accept"
+            },
+            "signalMap": {
+              "accepted": "produce.str | settle.cmp",
+              "shipped": "produce.str & ~(produce.err +5s)"
+            }
+          }
+        },
+        "from": {
+          "apiVersion": "uvp/v0",
+          "kind": "Zhixu",
+          "metadata": {
+            "name": "atelier_production"
+          },
+          "spec": {
+            "platform": {
+              "type": "blockchain",
+              "provider": "eth"
+            },
+            "nucleation": {
+              "id": "atelier-core"
+            },
+            "stages": [
+              {
+                "name": "produce",
+                "source": "atelier",
+                "receiveSignals": {
+                  "START": "atelier::produce.seed"
+                },
+                "sendSignals": [
+                  {
+                    "name": "str"
+                  },
+                  {
+                    "name": "err"
+                  },
+                  {
+                    "name": "seed"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000034"
+                }
+              },
+              {
+                "name": "settle",
+                "source": "atelier",
+                "receiveSignals": {
+                  "CLOSE": "atelier::settle.close"
+                },
+                "sendSignals": [
+                  {
+                    "name": "cmp"
+                  },
+                  {
+                    "name": "close"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000034"
+                }
+              }
+            ]
+          }
+        },
+        "to": {
+          "apiVersion": "uvp/v0",
+          "kind": "Zhixu",
+          "metadata": {
+            "name": "acceptor_intake"
+          },
+          "spec": {
+            "platform": {
+              "type": "blockchain",
+              "provider": "eth"
+            },
+            "nucleation": {
+              "id": "acceptor-core"
+            },
+            "stages": [
+              {
+                "name": "accept",
+                "source": "acceptor",
+                "receiveSignals": {
+                  "CHECK": "acceptor::accept.check"
+                },
+                "sendSignals": [
+                  {
+                    "name": "accepted"
+                  },
+                  {
+                    "name": "shipped"
+                  },
+                  {
+                    "name": "check"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "org-accept"
+                }
+              },
+              {
+                "name": "gate",
+                "source": "acceptor",
+                "receiveSignals": {
+                  "OPEN": "acceptor::gate.open"
+                },
+                "sendSignals": [
+                  {
+                    "name": "open"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000035"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "dkid": "zd-29f8674fb95afeca63a4adcef2a54fdd",
+        "docHash": "0x29f8674fb95afeca63a4adcef2a54fdd8d8e2efc11e4658d5a268b36791b2f1e",
+        "from": {
+          "zhixu": "zx-38925e0ae478cb1fad9a64e980dc02f0",
+          "source": "atelier",
+          "sourceId": "0x6d6ba2ff0e1aab5799650449724c9da243c52734386fde71e6b4645f13f1b126"
+        },
+        "to": {
+          "zhixu": "zx-03337b0a711efc3e9ec23c5ff7eab4ec",
+          "stage": "accept",
+          "stageId": "0xc931b330a0a6a71f55cf846629c867a922298dcca36c063aa6bc85cef0038657",
+          "source": "acceptor",
+          "sourceId": "0xe324c237da37697dc8ba215dc3032071fd1c46947771b1aef9997084d6bb58cc"
+        },
+        "outputs": [
+          {
+            "signal": "accepted",
+            "signalId": "0x4ed61a1f8ab45e890d16e635f50a13b97eb6301dc423c4c70b0b53893710548e",
+            "sourceId": "0xe324c237da37697dc8ba215dc3032071fd1c46947771b1aef9997084d6bb58cc",
+            "stageId": "0xc931b330a0a6a71f55cf846629c867a922298dcca36c063aa6bc85cef0038657",
+            "targetOrderRelation": 0,
+            "rawExpression": "produce.str | settle.cmp",
+            "ast": {
+              "condition": {
+                "kind": "or",
+                "terms": [
+                  {
+                    "kind": "signal",
+                    "signalName": "produce.str"
+                  },
+                  {
+                    "kind": "signal",
+                    "signalName": "settle.cmp"
+                  }
+                ]
+              },
+              "raw": "atelier::produce.str | settle.cmp",
+              "source": "atelier"
+            },
+            "dependencies": [
+              {
+                "kind": "positive",
+                "source": "atelier",
+                "signalName": "produce.str"
+              },
+              {
+                "kind": "positive",
+                "source": "atelier",
+                "signalName": "settle.cmp"
+              }
+            ],
+            "atoms": [
+              {
+                "source": "atelier",
+                "sourceId": "0x6d6ba2ff0e1aab5799650449724c9da243c52734386fde71e6b4645f13f1b126",
+                "stage": "produce",
+                "stageId": "0x40f56ad174e6ec60c0c5ef85d9a9ac49bc85fa25107f97cc2a578ee2dab5022d",
+                "signal": "str",
+                "signalId": "0x5f2853e9d13e791ea049f3b1d790af007f9b6a9cdc29386f858faaef4f3eec39",
+                "targetOrderRelation": 0
+              },
+              {
+                "source": "atelier",
+                "sourceId": "0x6d6ba2ff0e1aab5799650449724c9da243c52734386fde71e6b4645f13f1b126",
+                "stage": "settle",
+                "stageId": "0x51482408710165f49db4f7b422428870c37d86b0624cd661b387e24aa64f0249",
+                "signal": "cmp",
+                "signalId": "0x9922ee0e5a31b188665aadc671507c69bf62f519885e9d8d0c1626d7acc79b3f",
+                "targetOrderRelation": 0
+              }
+            ]
+          },
+          {
+            "signal": "shipped",
+            "signalId": "0x4d5ab750ae4497152a77429574da7ecd70d3993d32eb333362c9020400cecd66",
+            "sourceId": "0xe324c237da37697dc8ba215dc3032071fd1c46947771b1aef9997084d6bb58cc",
+            "stageId": "0xc931b330a0a6a71f55cf846629c867a922298dcca36c063aa6bc85cef0038657",
+            "targetOrderRelation": 0,
+            "rawExpression": "produce.str & ~(produce.err +5s)",
+            "ast": {
+              "condition": {
+                "kind": "and",
+                "terms": [
+                  {
+                    "kind": "signal",
+                    "signalName": "produce.str"
+                  },
+                  {
+                    "expr": {
+                      "durationSeconds": 5,
+                      "expr": {
+                        "kind": "signal",
+                        "signalName": "produce.err"
+                      },
+                      "kind": "delay",
+                      "rawDuration": "5s"
+                    },
+                    "kind": "not"
+                  }
+                ]
+              },
+              "raw": "atelier::produce.str & ~(produce.err +5s)",
+              "source": "atelier"
+            },
+            "dependencies": [
+              {
+                "kind": "negative",
+                "source": "atelier",
+                "signalName": "produce.err"
+              },
+              {
+                "kind": "positive",
+                "source": "atelier",
+                "signalName": "produce.str"
+              }
+            ],
+            "atoms": [
+              {
+                "source": "atelier",
+                "sourceId": "0x6d6ba2ff0e1aab5799650449724c9da243c52734386fde71e6b4645f13f1b126",
+                "stage": "produce",
+                "stageId": "0x40f56ad174e6ec60c0c5ef85d9a9ac49bc85fa25107f97cc2a578ee2dab5022d",
+                "signal": "err",
+                "signalId": "0x136c2017bb208cb075f5cb2a7d1bb9d4b409efb2d08f1e6bb3dc5bbf13ab54be",
+                "targetOrderRelation": 0
+              },
+              {
+                "source": "atelier",
+                "sourceId": "0x6d6ba2ff0e1aab5799650449724c9da243c52734386fde71e6b4645f13f1b126",
+                "stage": "produce",
+                "stageId": "0x40f56ad174e6ec60c0c5ef85d9a9ac49bc85fa25107f97cc2a578ee2dab5022d",
+                "signal": "str",
+                "signalId": "0x5f2853e9d13e791ea049f3b1d790af007f9b6a9cdc29386f858faaef4f3eec39",
+                "targetOrderRelation": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "dock_atom_positive_delay",
+      "note": "正向 +T：AST 为 delay，dependencies 出 positive+timer(delaySeconds)",
+      "input": {
+        "dock": {
+          "apiVersion": "uvp/v0",
+          "kind": "Dock",
+          "metadata": {
+            "name": "atelier_to_acceptor"
+          },
+          "spec": {
+            "from": {
+              "zhixu": "zx-38925e0ae478cb1fad9a64e980dc02f0",
+              "source": "atelier"
+            },
+            "to": {
+              "zhixu": "zx-03337b0a711efc3e9ec23c5ff7eab4ec",
+              "stage": "accept"
+            },
+            "signalMap": {
+              "accepted": "produce.str & (settle.cmp +5s)"
+            }
+          }
+        },
+        "from": {
+          "apiVersion": "uvp/v0",
+          "kind": "Zhixu",
+          "metadata": {
+            "name": "atelier_production"
+          },
+          "spec": {
+            "platform": {
+              "type": "blockchain",
+              "provider": "eth"
+            },
+            "nucleation": {
+              "id": "atelier-core"
+            },
+            "stages": [
+              {
+                "name": "produce",
+                "source": "atelier",
+                "receiveSignals": {
+                  "START": "atelier::produce.seed"
+                },
+                "sendSignals": [
+                  {
+                    "name": "str"
+                  },
+                  {
+                    "name": "err"
+                  },
+                  {
+                    "name": "seed"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000034"
+                }
+              },
+              {
+                "name": "settle",
+                "source": "atelier",
+                "receiveSignals": {
+                  "CLOSE": "atelier::settle.close"
+                },
+                "sendSignals": [
+                  {
+                    "name": "cmp"
+                  },
+                  {
+                    "name": "close"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000034"
+                }
+              }
+            ]
+          }
+        },
+        "to": {
+          "apiVersion": "uvp/v0",
+          "kind": "Zhixu",
+          "metadata": {
+            "name": "acceptor_intake"
+          },
+          "spec": {
+            "platform": {
+              "type": "blockchain",
+              "provider": "eth"
+            },
+            "nucleation": {
+              "id": "acceptor-core"
+            },
+            "stages": [
+              {
+                "name": "accept",
+                "source": "acceptor",
+                "receiveSignals": {
+                  "CHECK": "acceptor::accept.check"
+                },
+                "sendSignals": [
+                  {
+                    "name": "accepted"
+                  },
+                  {
+                    "name": "shipped"
+                  },
+                  {
+                    "name": "check"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "org-accept"
+                }
+              },
+              {
+                "name": "gate",
+                "source": "acceptor",
+                "receiveSignals": {
+                  "OPEN": "acceptor::gate.open"
+                },
+                "sendSignals": [
+                  {
+                    "name": "open"
+                  }
+                ],
+                "executor": {
+                  "supplierType": "organization",
+                  "supplierID": "5f0b1e2a-7c9d-4e1f-9a2b-000000000035"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "dkid": "zd-6af46ea2e46bead0b848621b3728a839",
+        "docHash": "0x6af46ea2e46bead0b848621b3728a8392ea281cc478dcaacc39520c5fadc82fc",
+        "from": {
+          "zhixu": "zx-38925e0ae478cb1fad9a64e980dc02f0",
+          "source": "atelier",
+          "sourceId": "0x6d6ba2ff0e1aab5799650449724c9da243c52734386fde71e6b4645f13f1b126"
+        },
+        "to": {
+          "zhixu": "zx-03337b0a711efc3e9ec23c5ff7eab4ec",
+          "stage": "accept",
+          "stageId": "0xc931b330a0a6a71f55cf846629c867a922298dcca36c063aa6bc85cef0038657",
+          "source": "acceptor",
+          "sourceId": "0xe324c237da37697dc8ba215dc3032071fd1c46947771b1aef9997084d6bb58cc"
+        },
+        "outputs": [
+          {
+            "signal": "accepted",
+            "signalId": "0x4ed61a1f8ab45e890d16e635f50a13b97eb6301dc423c4c70b0b53893710548e",
+            "sourceId": "0xe324c237da37697dc8ba215dc3032071fd1c46947771b1aef9997084d6bb58cc",
+            "stageId": "0xc931b330a0a6a71f55cf846629c867a922298dcca36c063aa6bc85cef0038657",
+            "targetOrderRelation": 0,
+            "rawExpression": "produce.str & (settle.cmp +5s)",
+            "ast": {
+              "condition": {
+                "kind": "and",
+                "terms": [
+                  {
+                    "kind": "signal",
+                    "signalName": "produce.str"
+                  },
+                  {
+                    "durationSeconds": 5,
+                    "expr": {
+                      "kind": "signal",
+                      "signalName": "settle.cmp"
+                    },
+                    "kind": "delay",
+                    "rawDuration": "5s"
+                  }
+                ]
+              },
+              "raw": "atelier::produce.str & (settle.cmp +5s)",
+              "source": "atelier"
+            },
+            "dependencies": [
+              {
+                "kind": "positive",
+                "source": "atelier",
+                "signalName": "produce.str"
+              },
+              {
+                "kind": "positive",
+                "source": "atelier",
+                "signalName": "settle.cmp"
+              },
+              {
+                "kind": "timer",
+                "source": "atelier",
+                "signalName": "settle.cmp",
+                "delaySeconds": 5
+              }
+            ],
+            "atoms": [
+              {
+                "source": "atelier",
+                "sourceId": "0x6d6ba2ff0e1aab5799650449724c9da243c52734386fde71e6b4645f13f1b126",
+                "stage": "produce",
+                "stageId": "0x40f56ad174e6ec60c0c5ef85d9a9ac49bc85fa25107f97cc2a578ee2dab5022d",
+                "signal": "str",
+                "signalId": "0x5f2853e9d13e791ea049f3b1d790af007f9b6a9cdc29386f858faaef4f3eec39",
+                "targetOrderRelation": 0
+              },
+              {
+                "source": "atelier",
+                "sourceId": "0x6d6ba2ff0e1aab5799650449724c9da243c52734386fde71e6b4645f13f1b126",
+                "stage": "settle",
+                "stageId": "0x51482408710165f49db4f7b422428870c37d86b0624cd661b387e24aa64f0249",
+                "signal": "cmp",
+                "signalId": "0x9922ee0e5a31b188665aadc671507c69bf62f519885e9d8d0c1626d7acc79b3f",
+                "targetOrderRelation": 0
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "registerHooksVectors": [
+    {
+      "name": "register_hooks_zero_word_fill",
+      "note": "非 SIGNAL 指令的 sourceId/signalId 填 Solidity 零字、arity/delaySeconds 未用位填 0 的冻结向量（commitPlan 对 calldata 重算本哈希）",
+      "input": {
+        "hooks": [
+          {
+            "hookId": "0x0000000000000000000000000000000000000000000000000000000000001001",
+            "stageId": "0x0000000000000000000000000000000000000000000000000000000000002001",
+            "hookName": "0x0000000000000000000000000000000000000000000000000000000000003001",
+            "flags": 5,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x0000000000000000000000000000000000000000000000000000000000004001",
+                "signalId": "0x0000000000000000000000000000000000000000000000000000000000005001",
+                "arity": 0,
+                "delaySeconds": 0
+              },
+              {
+                "op": 1,
+                "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "signalId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "arity": 0,
+                "delaySeconds": 0
+              },
+              {
+                "op": 4,
+                "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "signalId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "arity": 0,
+                "delaySeconds": 30
+              }
+            ],
+            "dependencyKeys": [
+              "0x0000000000000000000000000000000000000000000000000000000000006001"
+            ]
+          },
+          {
+            "hookId": "0x0000000000000000000000000000000000000000000000000000000000001002",
+            "stageId": "0x0000000000000000000000000000000000000000000000000000000000002002",
+            "hookName": "0x0000000000000000000000000000000000000000000000000000000000003002",
+            "flags": 0,
+            "instructions": [
+              {
+                "op": 0,
+                "sourceId": "0x0000000000000000000000000000000000000000000000000000000000004002",
+                "signalId": "0x0000000000000000000000000000000000000000000000000000000000005002",
+                "arity": 0,
+                "delaySeconds": 0
+              },
+              {
+                "op": 0,
+                "sourceId": "0x0000000000000000000000000000000000000000000000000000000000004001",
+                "signalId": "0x0000000000000000000000000000000000000000000000000000000000005001",
+                "arity": 0,
+                "delaySeconds": 0
+              },
+              {
+                "op": 2,
+                "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "signalId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "arity": 2,
+                "delaySeconds": 0
+              },
+              {
+                "op": 3,
+                "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "signalId": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "arity": 2,
+                "delaySeconds": 0
+              }
+            ],
+            "dependencyKeys": [
+              "0x0000000000000000000000000000000000000000000000000000000000006002",
+              "0x0000000000000000000000000000000000000000000000000000000000006001"
+            ]
+          }
+        ]
+      },
+      "counts": {
+        "hooks": 2,
+        "instructions": [
+          3,
+          4
+        ],
+        "dependencyKeys": [
+          1,
+          2
+        ]
+      },
+      "expected": {
+        "hooksHash": "0xe71cb5f3a4e16b4498c9d0ccd126cfcc63b6275039635cb94190bf5dcec486df"
+      }
+    }
+  ]
+}

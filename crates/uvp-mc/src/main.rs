@@ -1,8 +1,12 @@
+//! CLI 入口：裸跑（--definition 一个文件零前置出结果）、flag 叠加性质
+//! （ad-hoc 人肉查询）、--request JSON（机器入口，backend mcguard 用）。
+
 use std::fs;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use uvp_mc::{manifest::Manifest, mc_check, mc_lint_json, McCheckRequest};
+use uvp_mc::checks::CheckKind;
+use uvp_mc::{mc_check, mc_lint_json, Check, McCheckRequest};
 
 #[derive(Parser)]
 #[command(name = "uvp-mc")]
@@ -14,19 +18,35 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Bare run (self-consistency + intent coexistence) plus optional flag checks
+    #[command(group = clap::ArgGroup::new("check_source").required(true).args(["definition", "request"]))]
     Check {
         #[arg(long)]
-        definition: String,
+        definition: Option<String>,
         #[arg(long)]
-        manifest: String,
+        request: Option<String>,
+        #[arg(long, value_name = "PATH", requires = "definition")]
+        checks: Option<String>,
+        #[arg(long = "bad-state", value_name = "EXPR")]
+        bad_states: Vec<String>,
+        #[arg(long = "closed-when", value_name = "WHEN", requires = "close_intents")]
+        closed_when: Option<String>,
+        #[arg(long = "close-intents", value_name = "A,B", requires = "closed_when")]
+        close_intents: Option<String>,
+        #[arg(long = "max-states", value_name = "N")]
+        max_states: Option<u64>,
         #[arg(long)]
         json: bool,
     },
     Lint {
         #[arg(long)]
         definition: String,
+    },
+    LintHooks {
         #[arg(long)]
-        manifest: String,
+        definition: String,
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -35,37 +55,96 @@ fn main() -> ExitCode {
     match cli.command {
         Command::Check {
             definition,
-            manifest,
+            request,
+            checks,
+            bad_states,
+            closed_when,
+            close_intents,
+            max_states,
             json,
-        } => run_check(&definition, &manifest, json),
-        Command::Lint {
+        } => run_check(
             definition,
-            manifest,
-        } => run_lint(&definition, &manifest),
+            request,
+            checks,
+            bad_states,
+            closed_when,
+            close_intents,
+            max_states,
+            json,
+        ),
+        Command::Lint { definition } => run_lint(&definition),
+        Command::LintHooks { definition, json } => run_lint_hooks(&definition, json),
     }
 }
 
-fn read_manifest(path: &str) -> Result<Manifest, String> {
-    let raw = fs::read_to_string(path).map_err(|err| format!("read manifest {path}: {err}"))?;
-    if path.ends_with(".toml") {
-        toml::from_str(&raw).map_err(|err| format!("parse manifest {path} as TOML: {err}"))
-    } else {
-        serde_json::from_str(&raw).map_err(|err| format!("parse manifest {path} as JSON: {err}"))
-    }
-}
-
-fn read_definition(path: &str) -> Result<serde_json::Value, String> {
-    let raw = fs::read_to_string(path).map_err(|err| format!("read definition {path}: {err}"))?;
-    serde_json::from_str(&raw).map_err(|err| format!("parse definition {path} as JSON: {err}"))
-}
-
-fn run_check(definition_path: &str, manifest_path: &str, json: bool) -> ExitCode {
+#[allow(clippy::too_many_arguments)]
+fn run_check(
+    definition_path: Option<String>,
+    request_path: Option<String>,
+    checks_path: Option<String>,
+    bad_states: Vec<String>,
+    closed_when: Option<String>,
+    close_intents: Option<String>,
+    max_states: Option<u64>,
+    json: bool,
+) -> ExitCode {
     let result = (|| {
-        let manifest = read_manifest(manifest_path)?;
-        let definition = read_definition(definition_path)?;
+        if let Some(request_path) = request_path {
+            let raw = fs::read_to_string(&request_path)
+                .map_err(|err| format!("read request {request_path}: {err}"))?;
+            return serde_json::from_str::<McCheckRequest>(&raw)
+                .map_err(|err| format!("parse request {request_path} as JSON: {err}"))
+                .and_then(|request| mc_check(request).map_err(|err| err.to_string()));
+        }
+        let definition_path = definition_path.expect("clap enforces definition or request");
+        let mut checks = Vec::new();
+        if let Some(checks_path) = checks_path {
+            let raw = fs::read_to_string(&checks_path)
+                .map_err(|err| format!("read checks {checks_path}: {err}"))?;
+            let parsed: Vec<Check> = if let Ok(list) = serde_json::from_str::<Vec<Check>>(&raw) {
+                list
+            } else {
+                #[derive(serde::Deserialize)]
+                struct ChecksWrapper {
+                    checks: Vec<Check>,
+                }
+                serde_json::from_str::<ChecksWrapper>(&raw)
+                    .map_err(|err| format!("parse checks {checks_path} as JSON: {err}"))?
+                    .checks
+            };
+            checks.extend(parsed);
+        }
+        for (index, predicate) in bad_states.iter().enumerate() {
+            checks.push(Check {
+                id: format!("bad-state:{}", index + 1),
+                kind: CheckKind::BadState,
+                description: None,
+                when: None,
+                predicate: Some(predicate.clone()),
+                intents: Vec::new(),
+            });
+        }
+        if let Some(when) = closed_when {
+            let intents = close_intents
+                .expect("clap pairs closed-when with close-intents")
+                .split(',')
+                .map(|item| item.trim().to_string())
+                .filter(|item| !item.is_empty())
+                .collect::<Vec<_>>();
+            checks.push(Check {
+                id: "admission-closed".to_string(),
+                kind: CheckKind::AdmissionClosed,
+                description: None,
+                when: Some(when),
+                predicate: None,
+                intents,
+            });
+        }
+        let definition = read_definition(&definition_path)?;
         mc_check(McCheckRequest {
             definition,
-            manifest,
+            checks,
+            max_states,
         })
         .map_err(|err| err.to_string())
     })();
@@ -102,6 +181,17 @@ fn run_check(definition_path: &str, manifest_path: &str, json: bool) -> ExitCode
                         );
                     }
                 }
+                if let Some(pairs) = &report.intent_pairs {
+                    println!("intent pairs:");
+                    for pair in pairs {
+                        println!(
+                            "  {}\t{}\t{}",
+                            pair.a,
+                            pair.b,
+                            if pair.coexist { "coexist" } else { "mutex" }
+                        );
+                    }
+                }
                 println!("overall: {}", if report.passed { "PASS" } else { "FAIL" });
             }
             if report.passed {
@@ -117,29 +207,28 @@ fn run_check(definition_path: &str, manifest_path: &str, json: bool) -> ExitCode
     }
 }
 
-fn run_lint(definition_path: &str, manifest_path: &str) -> ExitCode {
+fn read_definition(path: &str) -> Result<serde_json::Value, String> {
+    let raw = fs::read_to_string(path).map_err(|err| format!("read definition {path}: {err}"))?;
+    serde_json::from_str(&raw).map_err(|err| format!("parse definition {path} as JSON: {err}"))
+}
+
+fn run_lint(definition_path: &str) -> ExitCode {
     let result = (|| {
-        let manifest = read_manifest(manifest_path)?;
         let definition = read_definition(definition_path)?;
-        serde_json::to_value(McLintPayload {
-            definition,
-            manifest,
-        })
-        .map_err(|err| err.to_string())
+        let payload = serde_json::json!({"definition": definition, "checks": []});
+        let output = mc_lint_json(&payload.to_string());
+        let value: serde_json::Value =
+            serde_json::from_str(&output).expect("lint envelope should parse");
+        println!("{output}");
+        if value["ok"] == serde_json::json!(true) && value["value"]["ok"] == serde_json::json!(true)
+        {
+            Ok(())
+        } else {
+            Err("lint reported findings".to_string())
+        }
     })();
     match result {
-        Ok(payload) => {
-            let raw = serde_json::to_string(&payload).expect("payload should serialize");
-            let output = mc_lint_json(&raw);
-            let value: serde_json::Value =
-                serde_json::from_str(&output).expect("lint envelope should parse");
-            println!("{output}");
-            if value["ok"] == serde_json::json!(true) {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            }
-        }
+        Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("uvp-mc: {message}");
             ExitCode::FAILURE
@@ -147,9 +236,42 @@ fn run_lint(definition_path: &str, manifest_path: &str) -> ExitCode {
     }
 }
 
-#[derive(serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-struct McLintPayload {
-    definition: serde_json::Value,
-    manifest: Manifest,
+fn run_lint_hooks(definition_path: &str, json: bool) -> ExitCode {
+    let result = (|| {
+        let definition = read_definition(definition_path)?;
+        uvp_mc::lint_hooks(&definition).map_err(|err| err.to_string())
+    })();
+    match result {
+        Ok(report) => {
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report).expect("report should serialize")
+                );
+            } else {
+                println!("zhixu: {}", report.zhixu_name);
+                println!(
+                    "guards examined: {}, conjuncts: {}{}",
+                    report.guards_examined,
+                    report.conjuncts_examined,
+                    if report.search_budget_exhausted {
+                        " [search budget exhausted: unflagged items may hide findings]"
+                    } else {
+                        ""
+                    }
+                );
+                if report.findings.is_empty() {
+                    println!("removable conjuncts: none");
+                }
+                for finding in &report.findings {
+                    println!("REMOVABLE\t{}\t{}", finding.hook, finding.conjunct);
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            eprintln!("uvp-mc: {message}");
+            ExitCode::FAILURE
+        }
+    }
 }

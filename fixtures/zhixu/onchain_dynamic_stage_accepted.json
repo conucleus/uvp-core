@@ -1,13 +1,13 @@
 {
-  "name": "on-chain watcher-only stage is rejected (all hooks compile to flags=0)",
+  "name": "on-chain dynamic stage anchored by selectedStages compiles",
   "semanticVersion": "uvp.semantic.v1",
-  "target": "hook_plan",
+  "target": "analyze",
   "portable": true,
   "input": {
     "apiVersion": "uvp/v0",
     "kind": "Zhixu",
     "metadata": {
-      "name": "watcher_only_stage"
+      "name": "dynamic_stage"
     },
     "spec": {
       "platform": {
@@ -18,32 +18,32 @@
       },
       "stages": [
         {
-          "name": "anchor",
+          "name": "assign",
           "source": "buyer",
+          "selectedStages": [
+            "main"
+          ],
           "receiveSignals": {
-            "BEGIN": "buyer::anchor.seed"
+            "BEGIN": "buyer::assign.self_ready"
           },
           "sendSignals": [
             {
-              "name": "go"
+              "name": "executor_selected"
             },
             {
-              "name": "seed"
+              "name": "self_ready"
             }
-          ],
-          "selectedStages": [
-            "watcher"
           ],
           "executor": {
             "supplierType": "organization",
-            "supplierID": "org-a"
+            "supplierID": "selector-org"
           }
         },
         {
-          "name": "watcher",
+          "name": "main",
           "source": "buyer",
           "receiveSignals": {
-            "WATCH": "buyer::anchor.go"
+            "GO": "buyer::assign.executor_selected"
           },
           "sendSignals": [
             {
@@ -55,6 +55,14 @@
     }
   },
   "expect": {
-    "errorContains": "flags=0 watchers"
+    "platform": "evm",
+    "hookIds": [
+      "assign#BEGIN",
+      "main#GO"
+    ],
+    "hookDependencyCounts": {
+      "assign#BEGIN": 1,
+      "main#GO": 1
+    }
   }
 }

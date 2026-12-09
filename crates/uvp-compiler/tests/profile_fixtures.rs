@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use uvp_compiler::{compile_request, CompileRequest};
 use uvp_hook_dsl::SEMANTIC_VERSION;
 use uvp_ir::canonical_stringify;
@@ -13,8 +13,6 @@ struct ProfileFixture {
     #[allow(dead_code)]
     portable: bool,
     input: Value,
-    #[serde(default)]
-    dock_targets: Option<Value>,
     expect: FixtureExpect,
 }
 
@@ -31,8 +29,6 @@ struct FixtureExpect {
     hook_dependency_counts: Option<BTreeMap<String, usize>>,
     #[serde(default)]
     cloud_hook_modes: Option<BTreeMap<String, String>>,
-    #[serde(default)]
-    dock_route_count: Option<usize>,
 }
 
 use std::collections::BTreeMap;
@@ -68,7 +64,7 @@ fn compiles_profile_fixtures() {
         }
     }
     assert!(
-        discovered >= 10,
+        discovered >= 9,
         "profile fixture discovery regressed: only {discovered} fixtures found"
     );
 }
@@ -77,7 +73,6 @@ fn run_fixture(fixture: &ProfileFixture) {
     let result = compile_request(&CompileRequest {
         target: fixture.target.clone(),
         definition: fixture.input.clone(),
-        dock_targets: fixture.dock_targets.clone(),
     });
     match (&fixture.expect.error_contains, result) {
         (Some(expected), Err(err)) => {
@@ -113,24 +108,41 @@ fn assert_success_fields(fixture: &ProfileFixture, value: &Value) {
             fixture.name
         );
     }
-    if let Some(expected_ids) = &fixture.expect.hook_ids {
-        let mut actual_ids: Vec<String> = value["compiledHooks"]
+    let analysis_hooks = || -> Vec<Value> {
+        value["stages"]
             .as_array()
-            .expect("compiledHooks should be an array")
+            .into_iter()
+            .flatten()
+            .flat_map(|stage| {
+                let stage_identifier = stage["stageIdentifier"].as_str().unwrap_or_default();
+                stage["hooks"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(move |hook| {
+                        let hook_name = hook["hookName"].as_str().unwrap_or_default();
+                        json!({
+                            "hookId": format!("{stage_identifier}#{hook_name}"),
+                            "dependencies": hook["dependencies"].clone(),
+                        })
+                    })
+            })
+            .collect()
+    };
+    if let Some(expected_ids) = &fixture.expect.hook_ids {
+        let mut actual_ids: Vec<String> = analysis_hooks()
             .iter()
             .map(|hook| hook["hookId"].as_str().unwrap_or_default().to_string())
             .collect();
         actual_ids.sort();
         assert_eq!(
             &actual_ids, expected_ids,
-            "{} compiled hook ids mismatch",
+            "{} analyzed hook ids mismatch",
             fixture.name
         );
     }
     if let Some(expected_counts) = &fixture.expect.hook_dependency_counts {
-        let hooks = value["compiledHooks"]
-            .as_array()
-            .expect("compiledHooks should be an array");
+        let hooks = analysis_hooks();
         for (hook_id, expected_count) in expected_counts {
             let dependency_count = hooks
                 .iter()
@@ -148,17 +160,6 @@ fn assert_success_fields(fixture: &ProfileFixture, value: &Value) {
                 fixture.name
             );
         }
-    }
-    if let Some(expected_count) = &fixture.expect.dock_route_count {
-        let actual = value["dockRoutes"]
-            .as_array()
-            .map(Vec::len)
-            .unwrap_or_default();
-        assert_eq!(
-            &actual, expected_count,
-            "{} dock route count mismatch",
-            fixture.name
-        );
     }
     if let Some(expected_modes) = &fixture.expect.cloud_hook_modes {
         let hooks = value["hooks"]
@@ -194,7 +195,6 @@ fn assert_artifact_invariants(fixture: &ProfileFixture, value: &Value) {
     let rerun = compile_request(&CompileRequest {
         target: fixture.target.clone(),
         definition: fixture.input.clone(),
-        dock_targets: fixture.dock_targets.clone(),
     })
     .unwrap_or_else(|err| {
         panic!(
@@ -210,9 +210,9 @@ fn assert_artifact_invariants(fixture: &ProfileFixture, value: &Value) {
     );
 
     match fixture.target.as_str() {
-        "hook_plan" | "evm" => {
+        "analyze" => {
             assert_eq!(
-                value["schemaVersion"], "uvp.hookPlan.v4",
+                value["schemaVersion"], "uvp.zhixuAnalysis.v1",
                 "{}",
                 fixture.name
             );
@@ -220,7 +220,7 @@ fn assert_artifact_invariants(fixture: &ProfileFixture, value: &Value) {
         }
         "cloud" | "cloud_db" => {
             assert_eq!(
-                value["schemaVersion"], "uvp.cloudArtifact.v5",
+                value["schemaVersion"], "uvp.cloudArtifact.v1",
                 "{}",
                 fixture.name
             );

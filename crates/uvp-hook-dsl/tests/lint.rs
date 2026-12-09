@@ -3,8 +3,8 @@
 
 use serde_json::Value;
 use uvp_hook_dsl::{
-    lint_hook, lint_hook_json, Expr, Gate, Profile, SpannedExpr, MAX_LINT_BOOLEAN_DEPTH,
-    MAX_LINT_BOOLEAN_OPERANDS,
+    lint_hook, lint_hook_in_stage, lint_hook_json, lint_yaml_ambiguous_scalars, Expr, Gate,
+    Profile, SpannedExpr, MAX_LINT_BOOLEAN_DEPTH, MAX_LINT_BOOLEAN_OPERANDS,
 };
 
 const CORPUS: &str = include_str!("../../../fixtures/hook/lint.v1.json");
@@ -16,6 +16,8 @@ struct LintCorpus {
     cases: Vec<LintCase>,
     #[serde(rename = "invalidCases")]
     invalid_cases: Vec<InvalidCase>,
+    #[serde(default, rename = "yamlScalarCases")]
+    yaml_scalar_cases: Vec<YamlScalarCase>,
 }
 
 #[derive(serde::Deserialize)]
@@ -27,6 +29,16 @@ struct LintCase {
     expect_codes: Vec<String>,
     #[serde(default)]
     forbidden_message_substrings: Vec<String>,
+    #[serde(default)]
+    stage_source: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct YamlScalarCase {
+    name: String,
+    yaml: String,
+    expect_codes: Vec<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -64,8 +76,18 @@ fn lint_corpus_positive_and_negative_cases() {
     let corpus = load_corpus();
     assert!(!corpus.cases.is_empty());
     for case in &corpus.cases {
-        let report = lint_hook(Profile::EvmStrict, Gate::Hook, &case.hook_name, &case.hook)
-            .unwrap_or_else(|err| panic!("case {:?} must be a legal hook: {err}", case.name));
+        let report = match &case.stage_source {
+            Some(stage_source) => lint_hook_in_stage(
+                Profile::EvmStrict,
+                Gate::Hook,
+                &case.hook_name,
+                &case.hook,
+                stage_source,
+            )
+            .map(|result| result.report),
+            None => lint_hook(Profile::EvmStrict, Gate::Hook, &case.hook_name, &case.hook),
+        }
+        .unwrap_or_else(|err| panic!("case {:?} must be a legal hook: {err}", case.name));
         let mut expected = case.expect_codes.clone();
         expected.sort();
         assert_eq!(
@@ -96,6 +118,34 @@ fn lint_corpus_positive_and_negative_cases() {
             }
         }
         assert_eq!(report.semantic_version, "uvp.semantic.v1");
+    }
+}
+
+#[test]
+fn lint_corpus_yaml_scalar_advisories() {
+    let corpus = load_corpus();
+    for case in &corpus.yaml_scalar_cases {
+        let diagnostics = lint_yaml_ambiguous_scalars(&case.yaml);
+        let mut actual: Vec<String> = diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.code.to_string())
+            .collect();
+        actual.sort();
+        actual.dedup();
+        let mut expected = case.expect_codes.clone();
+        expected.sort();
+        expected.dedup();
+        assert_eq!(
+            actual,
+            expected,
+            "case {:?} ({:?}) produced unexpected diagnostics: {:?}",
+            case.name,
+            case.yaml,
+            diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.message.clone())
+                .collect::<Vec<_>>()
+        );
     }
 }
 
@@ -293,7 +343,6 @@ fn spanned_tree_matches_parser_side_table() {
         "buyer::a.cmp",
         "buyer::a.cmp & ~b.cmp",
         "buyer::(a.cmp +10s) & (b.cmp | c.cmp)",
-        "::ANCHOR(@seller::listing.cmp)",
         "buyer::~a.cmp & (b.cmp & c.cmp)",
     ] {
         let (hook_expr, spans) =
@@ -311,7 +360,7 @@ fn spanned_tree_matches_parser_side_table() {
 
 fn count_nodes(expr: &Expr) -> usize {
     match expr {
-        Expr::Signal(_) | Expr::Subscription { .. } => 1,
+        Expr::Signal(_) => 1,
         Expr::Not(inner) => 1 + count_nodes(inner),
         Expr::And(terms) | Expr::Or(terms) => 1 + terms.iter().map(count_nodes).sum::<usize>(),
         Expr::Delay { expr: inner, .. } => 1 + count_nodes(inner),
@@ -418,4 +467,43 @@ fn lint_gate_filter_accepts_admission_forms() {
     let hook_request = r#"{"profile":"cloud_compat","gate":"hook","hookName":"ADMIT","hook":"buyer::~(cancel.cmp +14d)"}"#;
     let envelope = lint_hook_json(hook_request);
     assert!(envelope.contains("\"ok\":false"), "{envelope}");
+}
+
+#[test]
+fn yaml_ambiguous_scalars_catch_sequence_first_fields_and_flow_collections() {
+    let yaml = "\
+stages:
+  - name: yes
+  - name: 010
+  - name: \"yes\"
+  - name: '010'
+  - name: main # yes 010
+  # - name: on
+  - {name: yes, trigger: on}
+  - {name: \"yes\", code: '010'}
+  sendSignals: [{name: 010}, {name: \"no\"}]
+";
+    let diagnostics = lint_yaml_ambiguous_scalars(yaml);
+    let messages: Vec<&str> = diagnostics.iter().map(|d| d.message.as_str()).collect();
+    assert_eq!(
+        diagnostics.len(),
+        5,
+        "expected exactly 5 UVP-L030 findings (seq yes, seq 010, flow yes, flow on, nested flow 010), got: {messages:?}"
+    );
+    assert!(diagnostics.iter().all(|d| d.code == "UVP-L030"));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("`yes`") && m.contains("line 2")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("`010`") && m.contains("line 3")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("`yes`") && m.contains("line 8")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("`on`") && m.contains("line 8")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("`010`") && m.contains("line 10")));
 }

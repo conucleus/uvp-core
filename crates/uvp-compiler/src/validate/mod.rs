@@ -1,4 +1,4 @@
-//! 定义校验：形状/尺寸闸、执行器绑定、物化门、mint/订阅/信号引用等
+//! 定义校验：形状/尺寸闸、执行器绑定、trigger 闭集与物化门、信号引用等
 //! 全部编译期校验规则的汇集地。
 
 use serde_json::Value;
@@ -7,16 +7,62 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use uvp_hook_dsl::ParseHookOutput;
 use uvp_model::{ZhixuDefinition, ZhixuExecutor, ZhixuStage};
 
-use crate::lower::{is_zhixu_executor_stage, parse_hook_for_compiler, value_str, StageEntry};
+use crate::lower::{
+    build_selected_stage_bindings, flatten_stages, parse_hook_for_compiler, value_str, StageEntry,
+};
+use crate::{join_issues_bounded, CompilerError, Result};
 
 const MAX_STAGE_SOURCE_BYTES: usize = 36;
 const MAX_SUPPLIER_ID_BYTES: usize = 36;
 const MAX_IDENTIFIER_BYTES: usize = 100;
 const MAX_SIGNAL_NAME_BYTES: usize = 100;
+const MAX_STAGE_FILE_KEY_BYTES: usize = 128;
 const NAME_SLUG_PATTERN: &str = "^[a-z][a-z0-9_-]{0,99}$";
 
 const MAX_STAGE_ENTRIES: usize = 256;
 const MAX_HOOKS: usize = 512;
+
+pub(crate) struct ValidatedDefinition {
+    pub(crate) definition: ZhixuDefinition,
+    pub(crate) stage_entries: Vec<StageEntry>,
+    pub(crate) selected_stage_bindings: Vec<Value>,
+}
+
+pub(crate) fn validate_shared_definition(definition_value: &Value) -> Result<ValidatedDefinition> {
+    let definition: ZhixuDefinition = serde_json::from_value(definition_value.clone())
+        .map_err(|err| CompilerError::Message(format!("invalid Zhixu definition: {err}")))?;
+    let issues = validate_zhixu_shape(&definition);
+    if !issues.is_empty() {
+        return Err(CompilerError::Issues(join_issues_bounded(&issues)));
+    }
+
+    let stage_entries = flatten_stages(&definition)?;
+    let stage_ids = stage_entries
+        .iter()
+        .map(|entry| entry.stage_identifier.clone())
+        .collect::<BTreeSet<_>>();
+    let selected_stage_bindings = build_selected_stage_bindings(&stage_entries, &stage_ids)?;
+
+    let mut validation_issues = Vec::new();
+    validation_issues.extend(validate_stage_executors(
+        &stage_entries,
+        &selected_stage_bindings,
+    ));
+    validation_issues.extend(validate_stage_triggers(&stage_entries));
+    validation_issues.extend(validate_receive_signal_keys(&stage_entries));
+    validation_issues.extend(validate_receive_signal_references(&stage_entries));
+    if !validation_issues.is_empty() {
+        return Err(CompilerError::Issues(join_issues_bounded(
+            &validation_issues,
+        )));
+    }
+
+    Ok(ValidatedDefinition {
+        definition,
+        stage_entries,
+        selected_stage_bindings,
+    })
+}
 
 pub(crate) fn validate_zhixu_shape(definition: &ZhixuDefinition) -> Vec<String> {
     let mut issues = Vec::new();
@@ -44,9 +90,6 @@ pub(crate) fn validate_zhixu_shape(definition: &ZhixuDefinition) -> Vec<String> 
     if definition.spec.platform.platform_type.trim().is_empty() {
         issues.push("spec.platform must be an object with a non-empty type".to_string());
     }
-    if definition.spec.nucleation.id.trim().is_empty() {
-        issues.push("spec.nucleation.id must be non-empty".to_string());
-    }
     if definition.spec.stages.is_empty() {
         issues.push("spec.stages must contain at least one stage".to_string());
     }
@@ -67,6 +110,12 @@ pub(crate) fn validate_zhixu_shape(definition: &ZhixuDefinition) -> Vec<String> 
             "definition declares {hook_total} receiveSignals channels (compiled hooks) across spec.stages, limit is {MAX_HOOKS}"
         ));
     }
+    let stage_names = definition
+        .spec
+        .stages
+        .iter()
+        .map(|stage| stage.name.as_str())
+        .collect::<BTreeSet<_>>();
     for (stage_index, stage) in definition.spec.stages.iter().enumerate() {
         if !valid_identifier_part(&stage.name) {
             issues.push(format!(
@@ -88,8 +137,8 @@ pub(crate) fn validate_zhixu_shape(definition: &ZhixuDefinition) -> Vec<String> 
                 let path = format!("spec.stages[{stage_index}].executor.selectableResource");
                 match selectable.as_object() {
                     Some(entries) => {
-                        for (key, resource) in entries {
-                            if let Some(issue) = file_resource_type_issue(&path, key, resource) {
+                        for key in entries.keys() {
+                            if let Some(issue) = file_resource_key_issue(&path, key) {
                                 issues.push(issue);
                             }
                         }
@@ -98,12 +147,13 @@ pub(crate) fn validate_zhixu_shape(definition: &ZhixuDefinition) -> Vec<String> 
                 }
             }
         }
-        for (key, resource) in &stage.file_resources {
+        for key in stage.file_resources.keys() {
             let path = format!("spec.stages[{stage_index}].fileResources");
-            if let Some(issue) = file_resource_type_issue(&path, key, resource) {
+            if let Some(issue) = file_resource_key_issue(&path, key) {
                 issues.push(issue);
             }
         }
+        issues.extend(validate_file_write_targets(stage, &stage_names));
         if stage.source.trim().is_empty() {
             issues.push(format!(
                 "spec.stages[{stage_index}].source must be non-empty"
@@ -152,27 +202,104 @@ fn is_plain_source_identifier(value: &str) -> bool {
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
 }
 
-fn file_resource_type_issue(path: &str, key: &str, resource: &Value) -> Option<String> {
-    let file_type = resource.get("fileType").and_then(Value::as_str);
-    if file_type.is_some_and(uvp_model::is_known_file_type) {
-        return None;
+fn validate_file_write_targets(stage: &ZhixuStage, stage_names: &BTreeSet<&str>) -> Vec<String> {
+    let mut issues = Vec::new();
+    let mut seen_entries = BTreeSet::new();
+    let mut wildcards = BTreeSet::new();
+    let mut keyed_stages = BTreeSet::new();
+    for target in &stage.file_write_targets {
+        let (target_stage, file_key) = match target.split_once('.') {
+            Some((stage_name, key)) => (stage_name, Some(key)),
+            None => (target.as_str(), None),
+        };
+        if target_stage.trim().is_empty() {
+            issues.push(format!(
+                "{}.fileWriteTargets contains an empty stage reference",
+                stage.name
+            ));
+            continue;
+        }
+        if target_stage == stage.name {
+            issues.push(format!(
+                "{}.fileWriteTargets must not reference the declaring stage itself (self is implicit)",
+                stage.name
+            ));
+            continue;
+        }
+        if !stage_names.contains(target_stage) {
+            issues.push(format!(
+                "{}.fileWriteTargets references unknown stage {}",
+                stage.name, target_stage
+            ));
+            continue;
+        }
+        if let Some(key) = file_key {
+            if key.trim().is_empty() {
+                issues.push(format!(
+                    "{}.fileWriteTargets[{target:?}] file key must not be empty",
+                    stage.name
+                ));
+                continue;
+            }
+            if key != key.trim() {
+                issues.push(format!(
+                    "{}.fileWriteTargets[{target:?}] file key has surrounding whitespace",
+                    stage.name
+                ));
+                continue;
+            }
+            if key.len() > MAX_STAGE_FILE_KEY_BYTES {
+                issues.push(format!(
+                    "{}.fileWriteTargets[{target:?}] file key exceeds {MAX_STAGE_FILE_KEY_BYTES} bytes",
+                    stage.name
+                ));
+                continue;
+            }
+        }
+        if !seen_entries.insert(target.as_str()) {
+            let msg = if file_key.is_none() {
+                format!(
+                    "{}.fileWriteTargets contains duplicate target stage {}",
+                    stage.name, target_stage
+                )
+            } else {
+                format!(
+                    "{}.fileWriteTargets contains duplicate target {}",
+                    stage.name, target
+                )
+            };
+            issues.push(msg);
+            continue;
+        }
+        if file_key.is_none() {
+            if keyed_stages.contains(target_stage) {
+                issues.push(format!(
+                    "{}.fileWriteTargets mixes stage wildcard {} with key-scoped target",
+                    stage.name, target_stage
+                ));
+            }
+            wildcards.insert(target_stage);
+        } else {
+            if wildcards.contains(target_stage) {
+                issues.push(format!(
+                    "{}.fileWriteTargets mixes stage wildcard {} with key-scoped target {}",
+                    stage.name, target_stage, target
+                ));
+            }
+            keyed_stages.insert(target_stage);
+        }
     }
-    Some(format!(
-        "{path}[{key:?}].fileType must be one of {} (exact match, whitespace variants rejected), found {:?}",
-        uvp_model::FILE_TYPES
-            .map(|value| format!("{value:?}"))
-            .join(", "),
-        resource.get("fileType")
-    ))
+    issues
 }
 
-pub(crate) fn is_definition_uid(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    bytes.len() == 35
-        && bytes.starts_with(b"zx-")
-        && bytes[3..]
-            .iter()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
+fn file_resource_key_issue(path: &str, key: &str) -> Option<String> {
+    if key.trim().is_empty() {
+        return Some(format!("{path} key must not be empty"));
+    }
+    if key != key.trim() {
+        return Some(format!("{path}[{key:?}] key has surrounding whitespace"));
+    }
+    None
 }
 
 pub(crate) fn is_name_slug(value: &str) -> bool {
@@ -197,14 +324,16 @@ pub(crate) fn validate_stage_executors(entries: &[StageEntry], bindings: &[Value
         let Some(executor) = entry.stage.executor.as_ref() else {
             continue;
         };
-        if executor.supplier_type == "zhixu" {
-            continue;
-        }
         let supplier_id = executor.supplier_id.as_deref().unwrap_or("");
         if supplier_id.trim().is_empty() {
             issues.push(format!(
                 "{}.executor.supplierID is required when supplierType is {:?}",
                 entry.stage_identifier, executor.supplier_type
+            ));
+        } else if supplier_id != supplier_id.trim() {
+            issues.push(format!(
+                "{}.executor.supplierID {supplier_id:?} has surrounding whitespace",
+                entry.stage_identifier
             ));
         } else if supplier_id.len() > MAX_SUPPLIER_ID_BYTES {
             issues.push(format!(
@@ -239,13 +368,6 @@ pub(crate) fn validate_stage_executors(entries: &[StageEntry], bindings: &[Value
         if has_static_executor(entry.stage.executor.as_ref()) {
             continue;
         }
-        if stage_is_subscription(&entry.stage) {
-            issues.push(format!(
-                "{} is a subscription stage and requires its own static executor; selectedStages reachability cannot bind it because subscription stages reject runtime executor patches",
-                entry.stage_identifier
-            ));
-            continue;
-        }
         if anchored.contains(&entry.stage_identifier) {
             continue;
         }
@@ -257,287 +379,52 @@ pub(crate) fn validate_stage_executors(entries: &[StageEntry], bindings: &[Value
     issues
 }
 
-pub(crate) fn stage_is_subscription(stage: &ZhixuStage) -> bool {
-    stage.receive_signals.values().any(|raw| {
-        parse_hook_for_compiler("HOOK", raw)
-            .map(|parsed| parsed.mode == uvp_hook_dsl::HookMode::Subscription)
-            .unwrap_or(false)
-    })
-}
-
-pub(crate) fn validate_onchain_stage_materialization(
-    entries: &[StageEntry],
-    entrance_hook_ids: &BTreeSet<String>,
-) -> Vec<String> {
+pub(crate) fn validate_onchain_stage_materialization(entries: &[StageEntry]) -> Vec<String> {
     let mut issues = Vec::new();
     for entry in entries {
         if entry.stage.receive_signals.is_empty() {
+            if entry.stage.has_trigger() {
+                continue;
+            }
             issues.push(format!(
-                "{} declares no receiveSignals and compiles to zero hooks: the stage can never materialize on-chain (materialization only happens via this stage's own order-trigger/EMIT_READY hooks) and its sendSignals have no hook to hang on — submitSignal requires the source stage to be materialized and reverts UnknownHook forever (deadlock, no recovery path); declare receiveSignals carrying a mint/dock entrance or a static executor",
+                "{} declares no receiveSignals and no trigger and compiles to zero hooks: the stage can never materialize on-chain (materialization only happens via this stage's own order-trigger/EMIT_READY hooks) and its sendSignals have no hook to hang on — submitSignal requires the source stage to be materialized and reverts UnknownHook forever (deadlock, no recovery path); declare a trigger set or declare receiveSignals",
                 entry.stage_identifier
             ));
+        }
+    }
+    issues
+}
+
+pub(crate) fn validate_stage_triggers(entries: &[StageEntry]) -> Vec<String> {
+    let mut issues = Vec::new();
+    for entry in entries {
+        if !entry.stage.has_trigger() {
             continue;
         }
-        let has_materializing_hook = entry.stage.executor.is_some()
-            || entry.stage.mint.is_some()
-            || entry.stage.receive_signals.keys().any(|hook_name| {
-                entrance_hook_ids.contains(&format!("{}#{hook_name}", entry.stage_identifier))
-            });
-        if has_materializing_hook {
-            continue;
-        }
-        for hook_name in entry.stage.receive_signals.keys() {
+        let static_plain_executor = entry.stage.executor.as_ref().is_some_and(|executor| {
+            matches!(
+                executor.supplier_type.as_str(),
+                "individual" | "organization"
+            ) && executor
+                .supplier_id
+                .as_deref()
+                .is_some_and(|supplier_id| !supplier_id.trim().is_empty())
+        });
+        if !static_plain_executor {
             issues.push(format!(
-                "{}.receiveSignals.{}: stage has no order-trigger or EMIT_READY hook; its hooks compile to flags=0 watchers which can never materialize the stage on-chain (deadlock, no recovery path) — declare a static executor or drop receiveSignals from this stage",
-                entry.stage_identifier, hook_name
+                "{}.sendSignals trigger requires its own static individual/organization executor with supplierID: trigger stages birth orders and cannot be delegated, docked or patched at runtime",
+                entry.stage_identifier
             ));
         }
     }
     issues
 }
 
-pub(crate) fn validate_subscription_delegation(entries: &[StageEntry]) -> Vec<String> {
-    let minted_sources: BTreeSet<&str> = entries
-        .iter()
-        .filter(|entry| entry.stage.mint.is_some())
-        .map(|entry| entry.stage.source.as_str())
-        .collect();
-    let mut issues = Vec::new();
-    for entry in entries {
-        if entry.stage.mint.is_some() || !is_zhixu_executor_stage(entry) {
-            continue;
-        }
-        if minted_sources.contains(entry.stage.source.as_str()) {
-            continue;
-        }
-        for (hook_name, raw_expression) in &entry.stage.receive_signals {
-            let Ok(parsed) = parse_hook_for_compiler("HOOK", raw_expression) else {
-                continue;
-            };
-            if parsed.mode == uvp_hook_dsl::HookMode::Subscription {
-                issues.push(format!(
-                    "{}.receiveSignals.{hook_name}: unanchored fan-in subscription stage cannot bind a zhixu delegation executor (fan-in delivery has no order context; the delegation envelope only carries same-order child signals)",
-                    entry.stage_identifier
-                ));
-            }
-        }
-    }
-    issues
-}
-
-pub(crate) fn validate_mint_anchors(
-    entries: &[StageEntry],
-    entrance_fact_keys: &BTreeMap<(String, String), Vec<String>>,
-) -> Vec<String> {
-    let mut issues = Vec::new();
-    for entry in entries {
-        if let Some(mint) = &entry.stage.mint {
-            if mint != "per-fact" {
-                issues.push(format!(
-                    "{}.mint only supports per-fact: {}",
-                    entry.stage_identifier, mint
-                ));
-            }
-            if !has_static_executor(entry.stage.executor.as_ref()) {
-                issues.push(format!(
-                    "{}.mint stage requires a static executor (subscription/birth stages cannot be patched at runtime)",
-                    entry.stage_identifier
-                ));
-            }
-            if entry.stage.executor.is_some() {
-                let executor_type = entry
-                    .stage
-                    .executor
-                    .as_ref()
-                    .map(|executor| executor.supplier_type.clone())
-                    .unwrap_or_default();
-                if executor_type == "zhixu" {
-                    issues.push(format!(
-                        "{}.mint stage cannot use a zhixu delegation executor",
-                        entry.stage_identifier
-                    ));
-                }
-            }
-            let subscription_count = entry
-                .stage
-                .receive_signals
-                .values()
-                .filter_map(|raw| parse_hook_for_compiler("HOOK", raw).ok())
-                .filter(|parsed| parsed.mode == uvp_hook_dsl::HookMode::Subscription)
-                .count();
-            if subscription_count == 0 {
-                issues.push(format!(
-                    "{}.mint stage must declare at least one ANCHOR(@…) subscription",
-                    entry.stage_identifier
-                ));
-            }
-            for (hook_name, raw_expression) in &entry.stage.receive_signals {
-                match parse_hook_for_compiler("HOOK", raw_expression) {
-                    Err(_) => {}
-                    Ok(parsed) if parsed.mode == uvp_hook_dsl::HookMode::Subscription => {
-                        if let Some(target) = &parsed.subscription_target {
-                            if target.source == entry.stage.source {
-                                issues.push(format!(
-                                    "{}.receiveSignals.{hook_name}: mint stage must not subscribe its own source class {}; per-fact mint would chain without bound",
-                                    entry.stage_identifier, target.source
-                                ));
-                            }
-                        }
-                    }
-                    Ok(_) => {
-                        issues.push(format!(
-                            "{}.receiveSignals.{hook_name}: mint stage accepts ANCHOR(@…) subscription entries only; plain birth-entry hooks are retired",
-                            entry.stage_identifier
-                        ));
-                    }
-                }
-            }
-        }
-    }
-    issues.extend(validate_mint_subscription_cycles(entries));
-    issues.extend(validate_birth_channel_key_uniqueness(
-        entries,
-        entrance_fact_keys,
-    ));
-    issues
-}
-
-fn validate_mint_subscription_cycles(entries: &[StageEntry]) -> Vec<String> {
-    let mut edges: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for entry in entries {
-        if entry.stage.mint.is_none() {
-            continue;
-        }
-        let source = entry.stage.source.clone();
-        for raw_expression in entry.stage.receive_signals.values() {
-            let Ok(parsed) = parse_hook_for_compiler("HOOK", raw_expression) else {
-                continue;
-            };
-            let Some(target) = &parsed.subscription_target else {
-                continue;
-            };
-            if target.source != source {
-                edges
-                    .entry(source.clone())
-                    .or_default()
-                    .insert(target.source.clone());
-            }
-        }
-    }
-    match find_first_cycle(&edges) {
-        Some(cycle) => vec![format!(
-            "mint subscriptions form an unbounded re-mint cycle (mint 订阅构成无界代铸环): {}",
-            cycle.join(" -> ")
-        )],
-        None => Vec::new(),
-    }
-}
-
-fn validate_birth_channel_key_uniqueness(
-    entries: &[StageEntry],
-    entrance_fact_keys: &BTreeMap<(String, String), Vec<String>>,
-) -> Vec<String> {
-    let mut stages_by_key: BTreeMap<(String, String), BTreeSet<&str>> = BTreeMap::new();
-    for entry in entries {
-        if entry.stage.mint.is_none() {
-            continue;
-        }
-        for raw_expression in entry.stage.receive_signals.values() {
-            let Ok(parsed) = parse_hook_for_compiler("HOOK", raw_expression) else {
-                continue;
-            };
-            let Some(target) = &parsed.subscription_target else {
-                continue;
-            };
-            stages_by_key
-                .entry((target.source.clone(), target.signal_name.clone()))
-                .or_default()
-                .insert(entry.stage_identifier.as_str());
-        }
-    }
-    let mut keys: BTreeSet<&(String, String)> = stages_by_key.keys().collect();
-    keys.extend(entrance_fact_keys.keys());
-    keys.into_iter()
-        .filter_map(|key| {
-            let stages: Vec<&str> = stages_by_key
-                .get(key)
-                .map(|stages| stages.iter().copied().collect())
-                .unwrap_or_default();
-            let ports: Vec<&str> = entrance_fact_keys
-                .get(key)
-                .map(|ports| ports.iter().map(String::as_str).collect())
-                .unwrap_or_default();
-            if stages.len() + ports.len() < 2 {
-                return None;
-            }
-            let (source, signal) = (&key.0, &key.1);
-            if ports.is_empty() {
-                let stages = stages.join(", ");
-                return Some(format!(
-                    "{source}::{signal} is declared as the birth entry by multiple mint stages ({stages}): one fact mints at most one order (一事一单：同一事实至多铸一单；多阶段消费请改用 hook 依赖)"
-                ));
-            }
-            let mut claimants = Vec::new();
-            if !stages.is_empty() {
-                claimants.push(format!("mint stage(s) ({})", stages.join(", ")));
-            }
-            if ports.len() > 1 || !stages.is_empty() {
-                claimants.push(format!("dock entrance port(s) ({})", ports.join(", ")));
-            }
-            Some(format!(
-                "{source}::{signal} is declared as a birth channel by both {}: one fact keys at most one birth channel in the plan (出生通道键并集查重：mint 出生键 ∪ dock entrance 键内不得重复)",
-                claimants.join(" and ")
-            ))
-        })
-        .collect()
-}
-
-fn find_first_cycle(edges: &BTreeMap<String, BTreeSet<String>>) -> Option<Vec<String>> {
-    for start in edges.keys() {
-        let mut parents: BTreeMap<String, String> = BTreeMap::new();
-        let mut queue: VecDeque<&String> = VecDeque::new();
-        for next in edges.get(start).into_iter().flatten() {
-            if next == start {
-                return Some(vec![start.clone(), start.clone()]);
-            }
-            if parents.insert(next.clone(), start.clone()).is_none() {
-                queue.push_back(next);
-            }
-        }
-        while let Some(current) = queue.pop_front() {
-            for next in edges.get(current).into_iter().flatten() {
-                if *next == *start {
-                    let mut cycle = vec![current.clone()];
-                    let mut node = current.clone();
-                    while node != *start {
-                        node = parents[&node].clone();
-                        cycle.push(node.clone());
-                    }
-                    cycle.reverse();
-                    cycle.push(start.clone());
-                    return Some(cycle);
-                }
-                if parents.insert(next.clone(), current.clone()).is_none() {
-                    queue.push_back(next);
-                }
-            }
-        }
-    }
-    None
-}
-
-pub(crate) fn validate_receive_signal_references(
-    entries: &[StageEntry],
-    input_port_hook_ids: &BTreeSet<String>,
-) -> Vec<String> {
+pub(crate) fn validate_receive_signal_references(entries: &[StageEntry]) -> Vec<String> {
     let mut issues = Vec::new();
     let catalog = SignalReferenceCatalog::new(entries);
     for entry in entries {
         for (hook_name, raw_expression) in &entry.stage.receive_signals {
-            let hook_id = format!("{}#{hook_name}", entry.stage_identifier);
-            if input_port_hook_ids.contains(&hook_id) {
-                continue;
-            }
             match parse_hook_for_compiler("HOOK", raw_expression) {
                 Ok(parsed) => issues.extend(validate_hook_dependency_references(
                     &parsed,
@@ -688,7 +575,6 @@ pub(crate) fn valid_signal_declaration(value: &str) -> bool {
 fn has_static_executor(executor: Option<&ZhixuExecutor>) -> bool {
     match executor {
         None => false,
-        Some(executor) if executor.supplier_type == "zhixu" => true,
         Some(executor) => executor
             .supplier_id
             .as_deref()

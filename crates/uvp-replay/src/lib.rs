@@ -21,9 +21,14 @@ pub use cloud::{
     STATUS_INIT, STATUS_READY, STATUS_WAIT,
 };
 
-use facts::{order_key, validate_plan_registration_gates, OracleOrderState, OracleState};
+use facts::{
+    order_key, validate_plan_registration_gates, OracleOrderState, OracleState, OrderTriggerRecord,
+};
 use snapshot::compare_hook_observations;
-use transition::{absorb_chain_observation, evaluate_timer_hook, record_signal_and_evaluate};
+use transition::{
+    absorb_chain_observation, evaluate_timer_hook, materialize_stage, record_signal_and_evaluate,
+    verify_order_trigger_consistency,
+};
 
 #[cfg(test)]
 mod tests;
@@ -31,10 +36,11 @@ mod tests;
 #[cfg(test)]
 use snapshot::{hook_observation_key, same_hook_observation};
 #[cfg(test)]
-use transition::{
-    delay_value, evaluate_hook, evaluate_instructions, false_value, not_value, or_value,
-    signal_value, EvalValue,
-};
+use transition::{evaluate_hook, evaluate_instructions, evaluate_rpn_ops_for_replay};
+#[cfg(test)]
+use uvp_hook_dsl::rpn::RpnStackOp;
+#[cfg(test)]
+use uvp_hook_dsl::EvalState;
 
 #[derive(Debug, Error)]
 pub enum ReplayError {
@@ -88,7 +94,11 @@ pub fn replay_compiled_hook_json(input: &str) -> String {
     let result = serde_json::from_str::<cloud::CloudReplayRequest>(input)
         .map_err(|err| ReplayError::Message(format!("invalid cloud replay request: {err}")))
         .and_then(replay_compiled_hook)
-        .map(|outcome| json!({ "status": outcome.status }));
+        .and_then(|outcome| {
+            serde_json::to_value(outcome).map_err(|err| {
+                ReplayError::Message(format!("serialize cloud replay outcome: {err}"))
+            })
+        });
     envelope_json(result)
 }
 
@@ -114,6 +124,7 @@ pub fn replay_chain_events(mut events: Vec<Value>, options: &ReplayOptions) -> R
     let mut state = OracleState::default();
     let mut expected = Vec::new();
     let mut observed = Vec::new();
+    let mut extra_mismatches = Vec::new();
     let mut last_status_observations: BTreeMap<String, (String, Option<String>)> = BTreeMap::new();
 
     for event in &events {
@@ -146,24 +157,29 @@ pub fn replay_chain_events(mut events: Vec<Value>, options: &ReplayOptions) -> R
                             plan_id,
                             zhixu_id,
                             order_id,
-                            signals: BTreeMap::new(),
-                            hook_statuses: BTreeMap::new(),
-                            materialized_stages: BTreeMap::new(),
+                            ..OracleOrderState::default()
                         },
                     );
                 }
             }
             "SignalSubmitted" => {
-                observed.extend(record_signal_and_evaluate(&mut state, event)?);
+                observed.extend(record_signal_and_evaluate(
+                    &mut state,
+                    event,
+                    &mut extra_mismatches,
+                )?);
             }
             "TimerPoked" => {
-                observed.extend(evaluate_timer_hook(&mut state, event)?);
+                observed.extend(evaluate_timer_hook(
+                    &mut state,
+                    event,
+                    &mut extra_mismatches,
+                )?);
             }
             "HookReady" | "HookStatusChanged" => {
                 absorb_chain_observation(
-                    &mut state,
+                    &state,
                     &mut expected,
-                    &mut observed,
                     &mut last_status_observations,
                     event,
                 )?;
@@ -172,6 +188,9 @@ pub fn replay_chain_events(mut events: Vec<Value>, options: &ReplayOptions) -> R
                 let plan_id = value_str(event, "planId")?;
                 let order_id = value_str(event, "orderId")?;
                 let stage_id = value_str(event, "stageId")?;
+                let plan = state.plans.get(plan_id).cloned().ok_or_else(|| {
+                    ReplayError::Message(format!("chain oracle missing plan {plan_id}"))
+                })?;
                 let order = state
                     .orders
                     .get_mut(&order_key(plan_id, order_id))
@@ -180,25 +199,59 @@ pub fn replay_chain_events(mut events: Vec<Value>, options: &ReplayOptions) -> R
                             "chain oracle missing order {plan_id}:{order_id}"
                         ))
                     })?;
-                order.materialized_stages.insert(stage_id.to_string(), true);
+                observed.extend(materialize_stage(order, &plan, stage_id)?);
             }
             "OrderTriggered" => {
-                let order_key =
-                    order_key(value_str(event, "planId")?, value_str(event, "orderId")?);
-                let trigger_tx = value_str(event, "transactionHash")?.to_string();
-                match state.order_trigger_tx.get(&order_key) {
-                    Some(existing) if *existing != trigger_tx => {
+                let plan_id = value_str(event, "planId")?;
+                let order_id = value_str(event, "orderId")?;
+                let okey = order_key(plan_id, order_id);
+                let record = OrderTriggerRecord {
+                    transaction_hash: value_str(event, "transactionHash")?.to_string(),
+                    trigger_hook_id: event
+                        .get("triggerHookId")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    source_id: event
+                        .get("sourceId")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    signal_id: event
+                        .get("signalId")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                };
+                match state.order_triggers.get(&okey) {
+                    Some(existing) if existing.transaction_hash != record.transaction_hash => {
                         return Err(ReplayError::Message(format!(
-                            "duplicate OrderTriggered for {order_key} carries a different transactionHash ({existing} != {trigger_tx}): a contradictory event stream"
+                            "duplicate OrderTriggered for {okey} carries a different transactionHash ({} != {}): a contradictory event stream",
+                            existing.transaction_hash, record.transaction_hash
+                        )));
+                    }
+                    Some(existing) if *existing != record => {
+                        return Err(ReplayError::Message(format!(
+                            "duplicate OrderTriggered for {okey} carries conflicting trigger metadata: a contradictory event stream"
                         )));
                     }
                     Some(_) => {}
                     None => {
-                        state.order_trigger_tx.insert(order_key, trigger_tx);
+                        if let Some(birth) = state
+                            .orders
+                            .get(&okey)
+                            .and_then(|order| order.birth_signal.as_ref())
+                        {
+                            verify_order_trigger_consistency(
+                                plan_id,
+                                order_id,
+                                &record,
+                                birth,
+                                &mut extra_mismatches,
+                            );
+                        }
+                        state.order_triggers.insert(okey, record);
                     }
                 }
             }
-            "OrderMaterialized" | "OrderLinked" => {}
+            "OrderMaterialized" => {}
             other => {
                 return Err(ReplayError::Message(format!(
                     "unsupported chain-mode value {other}"
@@ -207,7 +260,8 @@ pub fn replay_chain_events(mut events: Vec<Value>, options: &ReplayOptions) -> R
         }
     }
 
-    let mismatches = compare_hook_observations(&expected, &observed);
+    let mut mismatches = compare_hook_observations(&expected, &observed);
+    mismatches.extend(extra_mismatches);
     Ok(json!({
         "state": state.to_json(),
         "expected": expected,
@@ -313,5 +367,14 @@ fn envelope_json(result: Result<Value>) -> String {
             }]),
         },
     };
-    serde_json::to_string(&envelope).expect("replay envelope should serialize")
+    serde_json::to_string(&envelope).unwrap_or_else(|err| {
+        serde_json::json!({
+            "ok": false,
+            "infrastructure": true,
+            "diagnostics": [
+                { "message": format!("uvp-core response envelope serialization failed: {err}") }
+            ]
+        })
+        .to_string()
+    })
 }

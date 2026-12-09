@@ -12,21 +12,29 @@ mod evaluation;
 mod parser;
 
 pub mod lint;
+pub mod rpn;
 
 pub use lint::{
-    contradicts, lint_hook, lint_hook_with_condition, ready_implies, same_expr,
-    semantic_fingerprint, Category, HookLintResult, LintDiagnostic, LintError, LintProof,
-    LintReport, ProofReason, ProofResult, RelatedSpan, Severity, Span, SpannedExpr,
-    MAX_LINT_BOOLEAN_DEPTH, MAX_LINT_BOOLEAN_OPERANDS, MAX_LINT_NODES, MAX_PAIRWISE_HOOKS,
+    contradicts, header_source_diagnostic, lint_hook, lint_hook_in_stage, lint_hook_with_condition,
+    lint_yaml_ambiguous_scalars, ready_implies, same_expr, semantic_fingerprint, Category,
+    HookLintResult, LintDiagnostic, LintError, LintProof, LintReport, ProofReason, ProofResult,
+    RelatedSpan, Severity, Span, SpannedExpr, MAX_LINT_BOOLEAN_DEPTH, MAX_LINT_BOOLEAN_OPERANDS,
+    MAX_LINT_NODES, MAX_PAIRWISE_HOOKS,
 };
 
-pub use ast::{valid_signal_identity, Compatibility, Expr, HookExpr, HookMode, SubscriptionTarget};
+pub use ast::{valid_signal_identity, Compatibility, Expr, HookExpr};
 pub use dependency::{Dependency, DependencyKind};
 pub use evaluation::{
     decode_compiled_hook, eval_compiled_hook, DecodedCompiledHook, EvalCompiledHookOutput,
     EvalCompiledHookRequest, EvalState, HookEval, SignalFact,
 };
 pub use parser::{parse_hook, parse_hook_expr_with_spans, ParseHookOutput, ParseHookRequest};
+pub use rpn::{
+    evaluate_dock_window, evaluate_dock_window_request, evaluate_dock_window_wire_json,
+    evaluate_rpn_rule, evaluate_rpn_rule_request, evaluate_rpn_rule_wire_json, EvaluatedAstNode,
+    RpnError, RpnErrorPayload, RpnEvalRequest, RpnEvalResult, RpnInstruction, RpnSignalFact,
+    MAX_HOOK_DELAY_SECONDS, MAX_INSTRUCTION_DEPTH,
+};
 
 #[cfg(test)]
 mod tests;
@@ -39,8 +47,6 @@ use serde_json::Value;
 pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const SEMANTIC_VERSION: &str = "uvp.semantic.v1";
 pub const CLOUD_AST_SCHEMA_VERSION: &str = "uvp.cloudAst.v1";
-
-pub const RETIRED_KEYWORDS_HINT: &str = "cross-source entries retired in uvp.semantic.v1; use ::ANCHOR(@source::stage.signal) as the unified subscription entry (see subscription-mint-spec.md)";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -120,5 +126,14 @@ fn envelope_json<T: Serialize>(result: Result<T>) -> String {
             }]),
         },
     };
-    serde_json::to_string(&envelope).expect("envelope serialization should not fail")
+    serde_json::to_string(&envelope).unwrap_or_else(|err| {
+        serde_json::json!({
+            "ok": false,
+            "infrastructure": true,
+            "diagnostics": [
+                { "message": format!("uvp-core response envelope serialization failed: {err}") }
+            ]
+        })
+        .to_string()
+    })
 }

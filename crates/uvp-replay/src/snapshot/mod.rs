@@ -25,9 +25,7 @@ pub(crate) fn chain_event_to_expected_observation(event: &Value) -> Result<Value
                     plan_id: value_str(event, "planId")?.to_string(),
                     zhixu_id: value_str(event, "zhixuId")?.to_string(),
                     order_id: value_str(event, "orderId")?.to_string(),
-                    signals: BTreeMap::new(),
-                    hook_statuses: BTreeMap::new(),
-                    materialized_stages: BTreeMap::new(),
+                    ..OracleOrderState::default()
                 },
                 value_str(event, "hookId")?,
             );

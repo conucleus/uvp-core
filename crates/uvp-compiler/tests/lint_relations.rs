@@ -128,9 +128,11 @@ fn different_sources_produce_no_relation() {
         "FROM_BUYER": "buyer::a.cmp",
         "FROM_SELLER": "seller::a.cmp"
     }));
-    assert!(
-        codes.is_empty(),
-        "cross-source hooks must stay silent: {codes:?}"
+    assert_eq!(
+        codes,
+        vec!["UVP-L023"],
+        "cross-source hooks produce no relation codes; the header-source advisory is the only \
+         diagnostic: {codes:?}"
     );
 }
 
@@ -142,16 +144,6 @@ fn unprovable_relations_stay_silent() {
         "A_DELAYED": "buyer::(a.cmp +5s) & b.cmp"
     }));
     assert_eq!(codes, vec!["UVP-L021"]);
-}
-
-#[test]
-fn duplicate_subscription_targets_are_equivalent() {
-    let codes = lint_codes(json!({
-        "SUB_ONE": "::ANCHOR(@seller::listing.cmp)",
-        "SUB_TWO": "::ANCHOR(@seller::listing.cmp)",
-        "LOCAL": "buyer::a.cmp"
-    }));
-    assert_eq!(codes, vec!["UVP-L020"]);
 }
 
 #[test]
@@ -238,11 +230,8 @@ fn lint_zhixu_does_not_change_compile_artifacts() {
             }
         }))
     .expect("test definition should deserialize");
-    let artifact = uvp_compiler::compile_zhixu_hook_plan(
-        &serde_json::to_value(&definition).unwrap(),
-        None,
-        true,
-    );
+    let artifact =
+        uvp_compiler::compile_zhixu_analysis(&serde_json::to_value(&definition).unwrap());
     assert!(
         artifact.is_ok(),
         "lint-dirty definition must still compile: {artifact:?}"

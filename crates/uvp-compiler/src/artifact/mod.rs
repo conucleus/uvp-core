@@ -1,160 +1,29 @@
-//! 编译产物：hook_plan 与 cloud artifact 两条产物线的组装（含依赖索引与
-//! signal capabilities）。
+//! 编译产物：cloud artifact 的组装（含 signal capabilities 与适格声明）。
+//! 链轨 hook_plan lowering 归链轨 TS 编译器（`uvp-protocol/packages/compiler`），
+//! 本 crate 只产出 track-neutral 的 `analyze` 与云侧 `cloud` 产物。
 
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use uvp_hook_dsl::{parse_hook, DependencyKind, Gate, HookMode, ParseHookRequest, Profile};
-use uvp_model::{ZhixuDefinition, ZhixuSendSignal};
+use uvp_hook_dsl::{parse_hook, DependencyKind, Gate, ParseHookRequest, Profile};
+use uvp_model::ZhixuSendSignal;
 
-use crate::docking::{compile_dock_state, dock_entrance_hook_ids};
-use crate::lower::{
-    build_executor_routes, build_selected_stage_bindings, compile_stage_hooks, flatten_stages,
-    normalize_platform_value, parse_hook_for_cloud, value_str, StageEntry,
-};
+use crate::lower::{normalize_platform_value, parse_hook_for_cloud, value_str, StageEntry};
 use crate::validate::{
-    stage_is_subscription, valid_identifier_part, valid_signal_declaration, validate_mint_anchors,
-    validate_onchain_stage_materialization, validate_receive_signal_keys,
-    validate_receive_signal_references, validate_stage_executors, validate_subscription_delegation,
-    validate_zhixu_shape,
+    valid_identifier_part, valid_signal_declaration, validate_shared_definition,
 };
-use crate::{join_issues_bounded, CompilerError, Result};
+use crate::{CompilerError, Result};
 
-pub const HOOK_PLAN_SCHEMA_VERSION: &str = "uvp.hookPlan.v4";
-pub const CLOUD_ARTIFACT_SCHEMA_VERSION: &str = "uvp.cloudArtifact.v5";
+pub const CLOUD_ARTIFACT_SCHEMA_VERSION: &str = "uvp.cloudArtifact.v1";
 
-pub fn compile_zhixu_hook_plan(
-    definition_value: &Value,
-    dock_targets: Option<&Value>,
-    allow_unresolved: bool,
-) -> Result<Value> {
-    let definition: ZhixuDefinition = serde_json::from_value(definition_value.clone())
-        .map_err(|err| CompilerError::Message(format!("invalid Zhixu definition: {err}")))?;
-    let issues = validate_zhixu_shape(&definition);
-    if !issues.is_empty() {
-        return Err(CompilerError::Issues(join_issues_bounded(&issues)));
-    }
-
-    let stage_entries = flatten_stages(&definition)?;
-    let stage_pairs = stage_entries
-        .iter()
-        .map(|entry| (entry.stage_identifier.clone(), entry.stage.clone()))
-        .collect::<Vec<_>>();
-    let stage_ids = stage_entries
-        .iter()
-        .map(|entry| entry.stage_identifier.clone())
-        .collect::<BTreeSet<_>>();
-    let selected_stage_bindings = build_selected_stage_bindings(&stage_entries, &stage_ids)?;
-
-    let dock_state = compile_dock_state(&definition, &stage_pairs, dock_targets, allow_unresolved)?;
-
-    let mut validation_issues = Vec::new();
-    validation_issues.extend(validate_stage_executors(
-        &stage_entries,
-        &selected_stage_bindings,
-    ));
-    validation_issues.extend(validate_onchain_stage_materialization(
-        &stage_entries,
-        &dock_entrance_hook_ids(&dock_state),
-    ));
-    validation_issues.extend(validate_mint_anchors(
-        &stage_entries,
-        &dock_state.entrance_fact_keys,
-    ));
-    validation_issues.extend(validate_subscription_delegation(&stage_entries));
-    validation_issues.extend(validate_receive_signal_keys(&stage_entries));
-    validation_issues.extend(validate_receive_signal_references(
-        &stage_entries,
-        &dock_state.input_port_hook_ids,
-    ));
-    if !validation_issues.is_empty() {
-        return Err(CompilerError::Issues(join_issues_bounded(
-            &validation_issues,
-        )));
-    }
-
-    let platform = normalize_platform_value(&definition.spec.platform)?;
-
-    let mut compiled_hooks = Vec::new();
-    for entry in &stage_entries {
-        compiled_hooks.extend(compile_stage_hooks(entry, &dock_state)?);
-    }
-    let dependency_index = build_dependency_index(&compiled_hooks);
-    let signal_capabilities = build_signal_capabilities(&stage_entries)?;
-    let admissions = build_signal_admissions(&stage_entries, &dock_state, Profile::EvmStrict)?;
-    let executor_routes = build_executor_routes(&stage_entries);
-
-    let mut artifact = json!({
-        "schemaVersion": HOOK_PLAN_SCHEMA_VERSION,
-        "zhixuName": definition.metadata.name,
-        "platform": platform,
-        "compiledHooks": compiled_hooks,
-        "dependencyIndex": dependency_index,
-        "executorRoutes": executor_routes,
-        "dockRoutes": Value::Array(dock_state.routes_json),
-        "selectedStageBindings": selected_stage_bindings,
-        "signalCapabilities": signal_capabilities,
-        "admissions": admissions,
-    });
-    if let Some(interface_json) = dock_state.interface_json {
-        artifact["dockInterface"] = interface_json;
-    }
-    if !dock_state.unresolved_json.is_empty() {
-        artifact["unresolvedDockRoutes"] = Value::Array(dock_state.unresolved_json);
-    }
-    Ok(artifact)
-}
-
-pub fn compile_cloud_artifact(
-    definition_value: &Value,
-    dock_targets: Option<&Value>,
-    allow_unresolved: bool,
-) -> Result<Value> {
-    let definition: ZhixuDefinition = serde_json::from_value(definition_value.clone())
-        .map_err(|err| CompilerError::Message(format!("invalid Zhixu definition: {err}")))?;
-    let issues = validate_zhixu_shape(&definition);
-    if !issues.is_empty() {
-        return Err(CompilerError::Issues(join_issues_bounded(&issues)));
-    }
-
-    let stage_entries = flatten_stages(&definition)?;
-    let stage_pairs = stage_entries
-        .iter()
-        .map(|entry| (entry.stage_identifier.clone(), entry.stage.clone()))
-        .collect::<Vec<_>>();
-    let stage_ids = stage_entries
-        .iter()
-        .map(|entry| entry.stage_identifier.clone())
-        .collect::<BTreeSet<_>>();
-    let selected_stage_bindings = build_selected_stage_bindings(&stage_entries, &stage_ids)?;
-    let dock_state = compile_dock_state(&definition, &stage_pairs, dock_targets, allow_unresolved)?;
-
-    let mut validation_issues = Vec::new();
-    validation_issues.extend(validate_stage_executors(
-        &stage_entries,
-        &selected_stage_bindings,
-    ));
-    validation_issues.extend(validate_mint_anchors(
-        &stage_entries,
-        &dock_state.entrance_fact_keys,
-    ));
-    validation_issues.extend(validate_subscription_delegation(&stage_entries));
-    validation_issues.extend(validate_receive_signal_keys(&stage_entries));
-    validation_issues.extend(validate_receive_signal_references(
-        &stage_entries,
-        &dock_state.input_port_hook_ids,
-    ));
-    build_signal_capabilities(&stage_entries)?;
-    let admissions = build_signal_admissions(&stage_entries, &dock_state, Profile::CloudCompat)?;
-    if !validation_issues.is_empty() {
-        return Err(CompilerError::Issues(join_issues_bounded(
-            &validation_issues,
-        )));
-    }
-    let platform = normalize_platform_value(&definition.spec.platform)?;
+pub fn compile_cloud_artifact(definition_value: &Value) -> Result<Value> {
+    let validated = validate_shared_definition(definition_value)?;
+    build_signal_capabilities(&validated.stage_entries)?;
+    let admissions = build_signal_admissions(&validated.stage_entries, Profile::CloudCompat)?;
+    let platform = normalize_platform_value(&validated.definition.spec.platform)?;
     let mut stages = Vec::new();
     let mut hooks = Vec::new();
 
-    for entry in &stage_entries {
+    for entry in &validated.stage_entries {
         stages.push(cloud_stage_artifact(entry)?);
         for (hook_name, raw_expression) in &entry.stage.receive_signals {
             hooks.push(cloud_hook_artifact(
@@ -167,22 +36,15 @@ pub fn compile_cloud_artifact(
         }
     }
 
-    let mut artifact = json!({
+    let artifact = json!({
         "schemaVersion": CLOUD_ARTIFACT_SCHEMA_VERSION,
-        "zhixuName": definition.metadata.name,
+        "zhixuName": validated.definition.metadata.name,
         "platform": platform,
         "stages": stages,
         "hooks": hooks,
         "orderStageDefaults": stages,
-        "dockRoutes": Value::Array(dock_state.routes_json),
         "admissions": admissions,
     });
-    if let Some(interface_json) = dock_state.interface_json {
-        artifact["dockInterface"] = interface_json;
-    }
-    if !dock_state.unresolved_json.is_empty() {
-        artifact["unresolvedDockRoutes"] = Value::Array(dock_state.unresolved_json);
-    }
     Ok(artifact)
 }
 
@@ -206,9 +68,18 @@ fn cloud_stage_artifact(entry: &StageEntry) -> Result<Value> {
                 .map_err(|err| CompilerError::Message(err.to_string()))?,
         );
     }
-    if let Some(mint) = &entry.stage.mint {
-        stage.insert("mint".to_string(), Value::String(mint.trim().to_string()));
+    if !entry.stage.file_write_targets.is_empty() {
+        stage.insert(
+            "fileWriteTargets".to_string(),
+            serde_json::to_value(&entry.stage.file_write_targets)
+                .map_err(|err| CompilerError::Message(err.to_string()))?,
+        );
     }
+    stage.insert(
+        "triggers".to_string(),
+        serde_json::to_value(crate::analysis::trigger_signal_names(entry))
+            .map_err(|err| CompilerError::Message(err.to_string()))?,
+    );
     Ok(Value::Object(stage))
 }
 
@@ -264,30 +135,7 @@ fn cloud_hook_artifact(
     Ok(Value::Object(hook))
 }
 
-fn build_dependency_index(compiled_hooks: &[Value]) -> Value {
-    let mut index: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for hook in compiled_hooks {
-        let hook_id = value_str(hook, "hookId").to_string();
-        for dependency in hook["dependencies"].as_array().into_iter().flatten() {
-            let key = format!(
-                "{}::{}",
-                value_str(dependency, "source"),
-                value_str(dependency, "signalName")
-            );
-            index.entry(key).or_default().insert(hook_id.clone());
-        }
-    }
-    let mut out = Map::new();
-    for (key, hook_ids) in index {
-        out.insert(
-            key,
-            Value::Array(hook_ids.into_iter().map(Value::String).collect()),
-        );
-    }
-    Value::Object(out)
-}
-
-fn build_signal_capabilities(entries: &[StageEntry]) -> Result<Vec<Value>> {
+pub(crate) fn build_signal_capabilities(entries: &[StageEntry]) -> Result<Vec<Value>> {
     let mut capabilities = Vec::new();
     let mut seen = BTreeSet::new();
     let mut current_order_owners: BTreeMap<(String, String), String> = BTreeMap::new();
@@ -372,21 +220,12 @@ fn parse_signal_capability(entry: &StageEntry, declared_signal: &ZhixuSendSignal
     }))
 }
 
-fn build_signal_admissions(
+pub(crate) fn build_signal_admissions(
     entries: &[StageEntry],
-    dock_state: &crate::docking::DockState,
     profile: Profile,
 ) -> Result<Vec<Value>> {
-    let minted_sources: BTreeSet<&str> = entries
-        .iter()
-        .filter(|entry| entry.stage.mint.is_some())
-        .map(|entry| entry.stage.source.as_str())
-        .collect();
-    let birth_anchors = collect_birth_anchor_signals(entries, &dock_state.entrance_fact_keys);
     let mut admissions = Vec::new();
     for entry in entries {
-        let anchorless_channel = stage_is_subscription(&entry.stage)
-            && !minted_sources.contains(entry.stage.source.as_str());
         for declared in &entry.stage.send_signals {
             let Some(valid_when) = &declared.valid_when else {
                 continue;
@@ -397,29 +236,11 @@ fn build_signal_admissions(
                     entry.stage_identifier, declared.name
                 )));
             }
-            if anchorless_channel {
-                return Err(CompilerError::Issues(format!(
-                    "D029 {}.sendSignals[{}].validWhen: {} is an anchorless channel stage (fan-in subscription delivery has no order to judge; the admission face is a per-order state judgment)",
-                    entry.stage_identifier, declared.name, entry.stage_identifier
-                )));
-            }
             let full_name = if declared.name.contains('.') {
                 declared.name.clone()
             } else {
                 format!("{}.{}", entry.stage_identifier, declared.name)
             };
-            if birth_anchors.contains(&full_name) {
-                return Err(CompilerError::Issues(format!(
-                    "D029 {}.sendSignals[{}].validWhen: {} is a birth-anchor signal (mint SPAWN birth target or dock order.mode=new birth-anchor input; birth writes bypass the admission face, a validWhen here is dead code)",
-                    entry.stage_identifier, declared.name, full_name
-                )));
-            }
-            if dock_state.output_relay_signals.contains(&full_name) {
-                return Err(CompilerError::Issues(format!(
-                    "D029 {}.sendSignals[{}].validWhen: {} is a signalMap relay target (dock output relay writes the fact through the engine-internal ingress, which bypasses the admission face; a validWhen here is dead code)",
-                    entry.stage_identifier, declared.name, full_name
-                )));
-            }
             let mut parsed_items = Vec::with_capacity(valid_when.len());
             for (index, item) in valid_when.iter().enumerate() {
                 if item.trim().is_empty() {
@@ -440,12 +261,6 @@ fn build_signal_admissions(
                         entry.stage_identifier, declared.name
                     ))
                 })?;
-                if parsed.mode == HookMode::Subscription {
-                    return Err(CompilerError::Issues(format!(
-                        "D030 {}.sendSignals[{}].validWhen[{index}]: admission is a per-order state judgment and must not contain subscription atoms (ANCHOR(@…))",
-                        entry.stage_identifier, declared.name
-                    )));
-                }
                 if parsed
                     .dependencies
                     .iter()
@@ -467,22 +282,13 @@ fn build_signal_admissions(
                 if !admission_issues.is_empty() {
                     return Err(CompilerError::Issues(admission_issues.join("; ")));
                 }
+                if parsed.source != entry.stage.source {
+                    return Err(CompilerError::Issues(format!(
+                        "D032 {}.sendSignals[{}].validWhen[{index}]: cross-source validWhen is forbidden (expected owning stage source {}, got {})",
+                        entry.stage_identifier, declared.name, entry.stage.source, parsed.source
+                    )));
+                }
                 parsed_items.push(parsed);
-            }
-            let header = parsed_items[0].source.clone();
-            if let Some((index, divergent)) =
-                parsed_items
-                    .iter()
-                    .enumerate()
-                    .skip(1)
-                    .find_map(|(index, parsed)| {
-                        (parsed.source != header).then(|| (index, parsed.source.clone()))
-                    })
-            {
-                return Err(CompilerError::Issues(format!(
-                    "D032 {}.sendSignals[{}].validWhen: every item must address the same header source ({header}); item {index} addresses {divergent} (the admission artifact carries a single source tag)",
-                    entry.stage_identifier, declared.name
-                )));
             }
             let mut admission = Map::new();
             admission.insert(
@@ -570,7 +376,7 @@ fn compose_cloud_admission_ast(parsed_items: &[uvp_hook_dsl::ParseHookOutput]) -
     json!({
         "schemaVersion": parsed_items[0].cloud_ast["schemaVersion"],
         "source": parsed_items[0].source,
-        "mode": HookMode::Normal,
+        "mode": "normal",
         "root": fold_admission_roots(&roots),
     })
 }
@@ -640,26 +446,4 @@ fn compose_ast_admission(
         "source": parsed_items[0].source,
         "condition": {"kind": "and", "terms": terms},
     })
-}
-
-fn collect_birth_anchor_signals(
-    entries: &[StageEntry],
-    entrance_fact_keys: &BTreeMap<(String, String), Vec<String>>,
-) -> BTreeSet<String> {
-    let mut birth: BTreeSet<String> = BTreeSet::new();
-    for entry in entries {
-        if entry.stage.mint.is_none() {
-            continue;
-        }
-        for raw_expression in entry.stage.receive_signals.values() {
-            let Ok(parsed) = crate::lower::parse_hook_for_compiler("HOOK", raw_expression) else {
-                continue;
-            };
-            if let Some(target) = &parsed.subscription_target {
-                birth.insert(target.signal_name.clone());
-            }
-        }
-    }
-    birth.extend(entrance_fact_keys.keys().map(|(_, signal)| signal.clone()));
-    birth
 }

@@ -75,11 +75,23 @@ fn input_side_errors_exit_nonzero_with_envelope() {
     assert!(stdout.contains("\"ok\":true"), "{stdout}");
 }
 
+struct TempFileGuard(std::path::PathBuf);
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 #[test]
 fn lint_command_exit_codes_follow_deny_policy() {
-    let dirty_yaml = "lint_dirty_zhixu.yaml";
+    let dirty_path = std::env::temp_dir().join(format!(
+        "uvp_cli_lint_dirty_{}.yaml",
+        std::process::id()
+    ));
+    let _guard = TempFileGuard(dirty_path.clone());
+    let dirty_yaml = dirty_path.to_str().expect("temp path utf8");
     std::fs::write(
-        dirty_yaml,
+        &dirty_path,
         r#"apiVersion: uvp/v0
 kind: Zhixu
 metadata:
@@ -155,6 +167,4 @@ spec:
         "semantic rejection must exit non-zero"
     );
     assert!(String::from_utf8_lossy(&output.stdout).contains("\"ok\":false"));
-
-    std::fs::remove_file(dirty_yaml).ok();
 }

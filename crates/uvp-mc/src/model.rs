@@ -1,30 +1,34 @@
-//! 状态与时间纪元：状态 =（已落地事实各自 的纪元，已点火守卫位，当前
-//! 纪元）；纪元是相对基准秒的整数，落料与求值都经 uvp-hook-dsl 的真求值
-//! 器以具体时间戳进行——时间抽象只存在于编码层，语义层无双源。
+//! 状态与时间纪元：状态 =（各事实的落地纪元，当前纪元）。意图事实只在
+//! 适格求值为 Ready 时可落；无适格的事实自由落地——世界可观测任何事
+//! 实，定义不编码其因果。时间只推进到下一个待决截止。一切求值经
+//! uvp-hook-dsl 的真求值器以具体时间戳进行，语义层无双源；求值错误响
+//! 亮上抛，绝不折算成「未就绪」。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, TimeZone, Utc};
-use uvp_hook_dsl::{DecodedCompiledHook, EvalState, HookMode};
+use uvp_hook_dsl::{DecodedCompiledHook, EvalState};
 
-use crate::vocab::Vocabulary;
+use crate::vocab::{DelaySite, Vocabulary};
+use crate::{McError, Result};
 
 pub const EPOCH_BASE_SECS: i64 = 1735689600;
+pub const EPOCH_BASE_MS: i64 = EPOCH_BASE_SECS * 1000;
+const MS_PER_SEC: i64 = 1000;
 
 pub fn epoch_to_dt(epoch: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(EPOCH_BASE_SECS + epoch, 0)
+    Utc.timestamp_millis_opt(EPOCH_BASE_MS + epoch)
         .single()
         .expect("model-check epochs stay inside the DateTime range")
 }
 
 pub fn dt_to_epoch(dt: DateTime<Utc>) -> i64 {
-    dt.timestamp() - EPOCH_BASE_SECS
+    dt.timestamp_millis() - EPOCH_BASE_MS
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct McState {
     pub fact_epochs: Vec<Option<i64>>,
-    pub fired: Vec<bool>,
     pub now: i64,
 }
 
@@ -34,7 +38,6 @@ impl McState {
     pub fn initial(vocab: &Vocabulary) -> Self {
         McState {
             fact_epochs: vec![None; vocab.facts.len()],
-            fired: vec![false; vocab.guards.len()],
             now: 0,
         }
     }
@@ -63,93 +66,66 @@ impl McState {
     }
 }
 
-pub fn eval_decoded(
+pub fn eval_state(
     decoded: &DecodedCompiledHook,
     times: &SignalTimes,
     now: i64,
-) -> Option<EvalState> {
+) -> Result<EvalState> {
     decoded
         .eval(times, epoch_to_dt(now))
-        .ok()
         .map(|outcome| outcome.state)
+        .map_err(|err| McError::Message(format!("evaluate {err}")))
 }
 
-pub fn eval_decided_or_default(
-    decoded: &DecodedCompiledHook,
+pub fn intent_admissible(
+    vocab: &Vocabulary,
+    intent_index: usize,
     times: &SignalTimes,
     now: i64,
-) -> bool {
-    eval_decoded(decoded, times, now) == Some(EvalState::Ready)
+) -> Result<bool> {
+    Ok(eval_state(&vocab.intents[intent_index].decoded, times, now)? == EvalState::Ready)
 }
 
-pub fn settle(vocab: &Vocabulary, scope: &[bool], state: &mut McState, times: &mut SignalTimes) {
-    loop {
-        let mut changed = false;
-        for (index, guard) in vocab.guards.iter().enumerate() {
-            if state.fired[index] {
-                continue;
-            }
-            if eval_decoded(&guard.decoded, times, state.now) == Some(EvalState::Ready) {
-                state.fired[index] = true;
-                changed = true;
-            }
-        }
-        for (fact, _) in vocab.facts.iter().enumerate() {
-            if !scope[fact] || state.fact_epochs[fact].is_some() {
-                continue;
-            }
-            if vocab.intent_fact.contains_key(&fact) {
-                continue;
-            }
-            match vocab.effects.get(&fact) {
-                Some(effect) if !effect.env_timed && effect_open(vocab, state, fact) => {
-                    state.fact_epochs[fact] = Some(state.now);
-                    let name = vocab.facts[fact]
-                        .split_once("::")
-                        .map(|(_, signal)| signal)
-                        .unwrap_or(&vocab.facts[fact]);
-                    times.insert(name.to_string(), epoch_to_dt(state.now));
-                    changed = true;
-                }
-                _ => {}
-            }
-        }
-        if !changed {
-            return;
-        }
-    }
+pub fn next_deadline_epoch(
+    delay_sites: &[DelaySite],
+    times: &SignalTimes,
+    now: i64,
+) -> Result<Option<i64>> {
+    Ok(delay_deadlines(delay_sites, times, now)?.0.first().copied())
 }
 
-pub fn next_deadline_epoch(vocab: &Vocabulary, times: &SignalTimes, now: i64) -> Option<i64> {
-    let mut best: Option<i64> = None;
+fn delay_deadlines(
+    delay_sites: &[DelaySite],
+    times: &SignalTimes,
+    now: i64,
+) -> Result<(Vec<i64>, bool)> {
+    let mut future = Vec::new();
+    let mut matured_at_now = false;
     let now_dt = epoch_to_dt(now);
-    for site in &vocab.delay_sites {
+    for site in delay_sites {
         let operand = DecodedCompiledHook {
-            mode: HookMode::Normal,
             source: site.source.clone(),
             expr: site.operand.clone(),
         };
-        let Ok(outcome) = operand.eval(times, now_dt) else {
-            continue;
-        };
+        let outcome = operand
+            .eval(times, now_dt)
+            .map_err(|err| McError::Message(format!("evaluate delay operand: {err}")))?;
         if outcome.state != EvalState::Ready {
             continue;
         }
         let Some(ready_at) = outcome.ready_at else {
             continue;
         };
-        let candidate = dt_to_epoch(ready_at) + site.duration_seconds;
+        let candidate = dt_to_epoch(ready_at) + site.duration_seconds.saturating_mul(MS_PER_SEC);
         if candidate > now {
-            best = Some(best.map_or(candidate, |current: i64| current.min(candidate)));
+            future.push(candidate);
+        } else if candidate == now {
+            matured_at_now = true;
         }
     }
-    best
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Mode {
-    Full,
-    TimeOnly,
+    future.sort_unstable();
+    future.dedup();
+    Ok((future, matured_at_now))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,105 +134,100 @@ pub enum Action {
     Advance { to_epoch: i64 },
 }
 
-pub fn effect_open(vocab: &Vocabulary, state: &McState, fact: usize) -> bool {
-    let Some(effect) = vocab.effects.get(&fact) else {
-        return false;
-    };
-    if effect
-        .unless_facts
-        .iter()
-        .any(|blocked| state.fact_epochs[*blocked].is_some())
-    {
-        return false;
-    }
-    if !effect
-        .all_facts
-        .iter()
-        .all(|required| state.fact_epochs[*required].is_some())
-    {
-        return false;
-    }
-    if !effect.any_guards.is_empty() && !effect.any_guards.iter().any(|guard| state.fired[*guard]) {
-        return false;
-    }
-    if !effect.any_facts.is_empty()
-        && !effect
-            .any_facts
-            .iter()
-            .any(|required| state.fact_epochs[*required].is_some())
-    {
-        return false;
-    }
-    true
-}
-
-pub fn intent_admissible(
-    vocab: &Vocabulary,
-    intent_index: usize,
-    times: &SignalTimes,
-    now: i64,
-) -> bool {
-    let intent = &vocab.intents[intent_index];
-    eval_decoded(&intent.decoded, times, now) == Some(EvalState::Ready)
-}
-
 pub fn enabled_actions(
     vocab: &Vocabulary,
-    scope: &[bool],
+    delay_sites: &[DelaySite],
+    relevant: &[bool],
+    universe: &[bool],
     state: &McState,
     times: &SignalTimes,
-    mode: Mode,
-) -> Vec<Action> {
+) -> Result<Vec<Action>> {
     let mut out = Vec::new();
-    if mode == Mode::Full {
-        for (fact, _) in state.fact_epochs.iter().enumerate() {
-            if !scope[fact] || state.fact_epochs[fact].is_some() {
-                continue;
-            }
-            match vocab.intent_fact.get(&fact) {
-                Some(intent) => {
-                    if intent_admissible(vocab, *intent, times, state.now) {
-                        out.push(Action::Land { fact });
-                    }
+    for (fact, epoch) in state.fact_epochs.iter().enumerate() {
+        if !universe[fact] || epoch.is_some() {
+            continue;
+        }
+        match vocab.intent_fact.get(&fact) {
+            Some(&intent) => {
+                if intent_admissible(vocab, intent, times, state.now)? {
+                    out.push(Action::Land { fact });
                 }
-                None => match vocab.effects.get(&fact) {
-                    Some(effect) if effect.env_timed && effect_open(vocab, state, fact) => {
-                        out.push(Action::Land { fact });
-                    }
-                    Some(_) => {}
-                    None => out.push(Action::Land { fact }),
-                },
             }
+            None => out.push(Action::Land { fact }),
         }
     }
-    if let Some(to_epoch) = next_deadline_epoch(vocab, times, state.now) {
+    let (deadlines, matured_at_now) = delay_deadlines(delay_sites, times, state.now)?;
+    if let Some(&to_epoch) = deadlines.first() {
+        let at_boundary = matured_at_now
+            || state
+                .fact_epochs
+                .iter()
+                .enumerate()
+                .any(|(i, epoch)| relevant[i] && *epoch == Some(state.now));
+        let has_unlanded_relevant = state
+            .fact_epochs
+            .iter()
+            .enumerate()
+            .any(|(i, epoch)| universe[i] && relevant[i] && epoch.is_none());
+        if at_boundary && has_unlanded_relevant {
+            let mut cuts = vec![state.now, to_epoch];
+            // Each DelaySite can fire at most once along any trace (signals are monotonic),
+            // so backward multi-hop cut points subtract each site's duration at most once.
+            let mut reachable: BTreeSet<i64> = deadlines.iter().copied().collect();
+            for site in delay_sites {
+                let dur_ms = site.duration_seconds.saturating_mul(MS_PER_SEC);
+                if dur_ms <= 0 {
+                    continue;
+                }
+                let next_points: Vec<i64> = reachable
+                    .iter()
+                    .filter_map(|&point| {
+                        let critical = point.saturating_sub(dur_ms);
+                        (critical > state.now).then_some(critical)
+                    })
+                    .collect();
+                reachable.extend(next_points);
+            }
+            for critical in reachable {
+                if critical > state.now && critical < to_epoch {
+                    cuts.push(critical);
+                }
+            }
+            cuts.sort_unstable();
+            cuts.dedup();
+            let mut intermediates = Vec::new();
+            for pair in cuts.windows(2) {
+                let (lo, hi) = (pair[0], pair[1]);
+                if lo > state.now {
+                    intermediates.push(lo);
+                }
+                if hi > lo + 1 {
+                    intermediates.push(lo + 1);
+                }
+                if hi - 1 > lo + 1 {
+                    intermediates.push(hi - 1);
+                }
+            }
+            intermediates.sort_unstable();
+            intermediates.dedup();
+            for epoch in intermediates {
+                out.push(Action::Advance { to_epoch: epoch });
+            }
+        }
         out.push(Action::Advance { to_epoch });
     }
-    out
+    Ok(out)
 }
 
-pub fn apply_action(
-    vocab: &Vocabulary,
-    scope: &[bool],
-    state: &McState,
-    times: &SignalTimes,
-    action: Action,
-) -> McState {
+pub fn apply_action(state: &McState, action: Action) -> McState {
     let mut next = state.clone();
-    let mut next_times = times.clone();
     match action {
         Action::Land { fact } => {
             next.fact_epochs[fact] = Some(next.now);
-            let name = vocab.facts[fact]
-                .split_once("::")
-                .map(|(_, signal)| signal)
-                .unwrap_or(&vocab.facts[fact]);
-            next_times.insert(name.to_string(), epoch_to_dt(next.now));
         }
         Action::Advance { to_epoch } => {
             next.now = to_epoch;
         }
     }
-    settle(vocab, scope, &mut next, &mut next_times);
     next
 }

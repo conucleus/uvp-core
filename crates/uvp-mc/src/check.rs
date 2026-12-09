@@ -1,14 +1,16 @@
 //! 不变量检查：bad_state（坏状态谓词）、admission_closed（终态关断适格
-//! 位）、deadlock_free（有人能动∨截止将至∨在途指令）、coreach（终态可
-//! 达）、time_only_closure（钱不无故沉睡：仅时间推进与在途完成也能收敛）。
-//! 违反给最短事实序列反例。
+//! 位）。违反给最短事实序列反例。每项检查的探索宇宙由其原子的适格闭包
+//! 派生——闭包外原子不参与任何相关求值，窄宇宙与全宇宙在性质上等价；
+//! 存在性检查用正位闭包（负位原子是阻断项，见证永不落地），并携停机与
+//! 见证必经剪枝提前终止；意图关断按意图逐个独立探索再合并。
 
 use serde_json::{json, Value};
+use uvp_hook_dsl::EvalState;
 
-use crate::explore::{Explorer, Graph};
-use crate::manifest::{Check, CheckKind};
-use crate::model::{self, Action, McState, Mode, SignalTimes};
-use crate::vocab::Vocabulary;
+use crate::checks::{Check, CheckKind};
+use crate::explore::{self, explore_universe, Graph, StopKind};
+use crate::model::{self, Action, McState};
+use crate::vocab::{conjunctive_positive_atoms, signal_atoms, Vocabulary};
 use crate::{McError, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -30,35 +32,20 @@ pub struct CheckOutcome {
 
 pub struct Checker<'v> {
     vocab: &'v Vocabulary,
-    explorer: Explorer<'v>,
     max_states: u64,
 }
 
 impl<'v> Checker<'v> {
     pub fn new(vocab: &'v Vocabulary, max_states: u64) -> Self {
-        Checker {
-            vocab,
-            explorer: Explorer::new(vocab),
-            max_states,
-        }
+        Checker { vocab, max_states }
     }
 
     pub fn run(&mut self, check: &Check) -> Result<CheckOutcome> {
         validate_shape(check)?;
-        let scope = scope_indices(self.vocab, &check.scope)?;
-        let vocab = self.vocab;
-        let explorer = &mut self.explorer;
-        let max_states = self.max_states;
         let mut outcome = match check.kind {
-            CheckKind::BadState => bad_state(vocab, explorer, max_states, check, &scope)?,
-            CheckKind::AdmissionClosed => {
-                admission_closed(vocab, explorer, max_states, check, &scope)?
-            }
-            CheckKind::DeadlockFree => deadlock_free(vocab, explorer, max_states, check, &scope)?,
-            CheckKind::CoReach => coreach(vocab, explorer, max_states, check, &scope)?,
-            CheckKind::TimeOnlyClosure => {
-                time_only_closure(vocab, explorer, max_states, check, &scope)?
-            }
+            CheckKind::BadState => bad_state(self.vocab, self.max_states, check)?,
+            CheckKind::AdmissionClosed => admission_closed(self.vocab, self.max_states, check)?,
+            CheckKind::DeadlockFree => deadlock_free(self.vocab, self.max_states, check)?,
         };
         if outcome.status == Status::Fail {
             if let Some(violation) = outcome.violation.as_mut() {
@@ -67,216 +54,252 @@ impl<'v> Checker<'v> {
         }
         Ok(outcome)
     }
-}
 
-fn bad_state(
-    vocab: &Vocabulary,
-    explorer: &mut Explorer,
-    max_states: u64,
-    check: &Check,
-    scope: &[usize],
-) -> Result<CheckOutcome> {
-    let graph = explorer.graph(scope, Mode::Full, max_states)?;
-    let predicate = check.predicate.as_deref().expect("validated");
-    let when = check.when.as_deref();
-    let mut violation = None;
-    for (position, state) in graph.states.iter().enumerate() {
-        if !predicate_holds(vocab, when, state) {
-            continue;
-        }
-        if predicate_holds(vocab, Some(predicate), state) {
-            violation = Some(violation_json(
-                vocab,
-                graph,
-                position,
-                "bad-state predicate is ready at this state".to_string(),
-            ));
-            break;
-        }
+    /// 死意图：其正位闭包宇宙内从未适格——适格自相矛盾或依赖永不可落
+    /// 的意图链，信号永不可发。反例不存在（全称失败），报告意图本身。
+    pub fn run_dead_intent(&mut self, fact: usize) -> Result<CheckOutcome> {
+        let name = self.vocab.facts[fact].clone();
+        let &intent = self
+            .vocab
+            .intent_fact
+            .get(&fact)
+            .expect("dead-intent probe is only called on intents");
+        let vocab = self.vocab;
+        let universe: Vec<usize> = vocab.positive_closure(&[fact]).into_iter().collect();
+        let graph = explore_universe(
+            vocab,
+            &vocab.delay_sites,
+            &universe,
+            self.max_states,
+            Some(&|state| {
+                if state.fact_epochs[fact].is_some() {
+                    return Ok(None);
+                }
+                let times = state.signal_times(vocab);
+                Ok(model::intent_admissible(vocab, intent, &times, state.now)?
+                    .then_some(StopKind::Satisfied))
+            }),
+            None,
+        )?;
+        let alive = matches!(graph.stopped, Some((_, StopKind::Satisfied)));
+        let violation = if alive {
+            None
+        } else {
+            Some(json!({
+                "reason": "intent is never admissible in any reachable state: its admission is self-contradictory or depends on intents that can never land",
+                "intent": name,
+            }))
+        };
+        Ok(CheckOutcome {
+            id: format!("dead-intent:{name}"),
+            kind: CheckKind::BadState,
+            status: if violation.is_some() {
+                Status::Fail
+            } else {
+                Status::Pass
+            },
+            states: graph.states.len(),
+            violation,
+        })
     }
-    Ok(outcome(check, graph.states.len(), violation))
 }
 
-fn admission_closed(
-    vocab: &Vocabulary,
-    explorer: &mut Explorer,
-    max_states: u64,
-    check: &Check,
-    scope: &[usize],
-) -> Result<CheckOutcome> {
-    let graph = explorer.graph(scope, Mode::Full, max_states)?;
-    let when = check.when.as_deref().expect("validated");
-    let mut violation = None;
-    'states: for (position, state) in graph.states.iter().enumerate() {
-        if !predicate_holds(vocab, Some(when), state) {
-            continue;
-        }
-        let times = state.signal_times(vocab);
-        for intent_name in &check.intents {
-            let fact = vocab.fact_index.get(intent_name).copied().ok_or_else(|| {
-                McError::Message(format!("intent {intent_name:?} is not in the vocabulary"))
-            })?;
-            if state.fact_epochs[fact].is_some() {
-                continue;
-            }
-            let Some(intent_index) = vocab.intent_fact.get(&fact).copied() else {
-                return Err(McError::Message(format!(
-                    "intent {intent_name:?} has no admission in the compiled artifact; only gated signals can be checked for closure"
-                )));
-            };
-            if model::intent_admissible(vocab, intent_index, &times, state.now) {
-                violation = Some(violation_json(
-                    vocab,
-                    graph,
-                    position,
-                    format!(
-                        "intent {intent_name} is still admissible at a state the when-clause closed"
-                    ),
-                ));
-                break 'states;
-            }
-        }
-    }
-    Ok(outcome(check, graph.states.len(), violation))
-}
-
-fn deadlock_free(
-    vocab: &Vocabulary,
-    explorer: &mut Explorer,
-    max_states: u64,
-    check: &Check,
-    scope: &[usize],
-) -> Result<CheckOutcome> {
-    let graph = explorer.graph(scope, Mode::Full, max_states)?;
-    let when = check.when.as_deref().expect("validated");
-    let mut violation = None;
-    for (position, state) in graph.states.iter().enumerate() {
-        if !predicate_holds(vocab, Some(when), state) {
-            continue;
-        }
-        let times = state.signal_times(vocab);
-        let in_flight = scope.iter().any(|fact| {
-            state.fact_epochs[*fact].is_none()
-                && vocab.effects.get(fact).is_some_and(|effect| {
-                    effect.env_timed && model::effect_open(vocab, state, *fact)
-                })
-        });
-        let sanctioned = model::next_deadline_epoch(vocab, &times, state.now).is_some()
-            || any_sanctioned_intent(vocab, scope, state, &times)
-            || in_flight;
-        if !sanctioned {
-            violation = Some(violation_json(
-                vocab,
-                graph,
-                position,
-                "no sanctioned action, no pending deadline and no in-flight relay can move this state"
-                    .to_string(),
-            ));
-            break;
-        }
-    }
-    Ok(outcome(check, graph.states.len(), violation))
-}
-
-fn any_sanctioned_intent(
-    vocab: &Vocabulary,
-    scope: &[usize],
-    state: &McState,
-    times: &SignalTimes,
-) -> bool {
-    scope.iter().any(|fact| {
-        state.fact_epochs[*fact].is_none()
-            && vocab
-                .intent_fact
-                .get(fact)
-                .is_some_and(|intent| model::intent_admissible(vocab, *intent, times, state.now))
-    })
-}
-
-fn coreach(
-    vocab: &Vocabulary,
-    explorer: &mut Explorer,
-    max_states: u64,
-    check: &Check,
-    scope: &[usize],
-) -> Result<CheckOutcome> {
-    let graph = explorer.graph(scope, Mode::Full, max_states)?;
-    let predicate = check.predicate.as_deref().expect("validated");
-    let covered = backward_cover_edges(graph, &graph.edges, |state| {
-        predicate_holds(vocab, Some(predicate), state)
-    });
-    let violation = graph
-        .states
-        .iter()
-        .enumerate()
-        .find(|(position, _)| !covered[*position])
-        .map(|(position, _)| {
-            violation_json(
-                vocab,
-                graph,
-                position,
-                "no extension from this state reaches the target predicate".to_string(),
-            )
-        });
-    Ok(outcome(check, graph.states.len(), violation))
-}
-
-fn time_only_closure(
-    vocab: &Vocabulary,
-    explorer: &mut Explorer,
-    max_states: u64,
-    check: &Check,
-    scope: &[usize],
-) -> Result<CheckOutcome> {
-    let graph = explorer.graph(scope, Mode::Full, max_states)?;
-    let when = check.when.as_deref().expect("validated");
-    let predicate = check.predicate.as_deref().expect("validated");
-    let in_scope = scope_mask(vocab, scope);
-    let mut restricted_edges: Vec<Vec<usize>> = vec![Vec::new(); graph.states.len()];
-    for (position, state) in graph.states.iter().enumerate() {
-        let times = state.signal_times(vocab);
-        for action in model::enabled_actions(vocab, &in_scope, state, &times, Mode::TimeOnly) {
-            let successor = model::apply_action(vocab, &in_scope, state, &times, action);
-            if let Some(target) = graph.state_index(&successor) {
-                restricted_edges[position].push(target);
-            }
-        }
-    }
-    let covered = backward_cover_edges(graph, &restricted_edges, |state| {
-        predicate_holds(vocab, Some(predicate), state)
-    });
-    let violation = graph
-        .states
-        .iter()
-        .enumerate()
-        .find(|(position, state)| predicate_holds(vocab, Some(when), state) && !covered[*position])
-        .map(|(position, _)| {
-            violation_json(
-                vocab,
-                graph,
-                position,
-                "time alone (deadline firing plus in-flight completions) never reaches the target from this state"
-                    .to_string(),
-            )
-        });
-    Ok(outcome(check, graph.states.len(), violation))
-}
-
-fn predicate_holds(vocab: &Vocabulary, raw: Option<&str>, state: &McState) -> bool {
-    let Some(raw) = raw else { return true };
+fn predicate_holds(vocab: &Vocabulary, raw: Option<&str>, state: &McState) -> Result<bool> {
+    let Some(raw) = raw else { return Ok(true) };
     let Some(decoded) = vocab.predicates.get(raw) else {
-        return false;
+        return Err(McError::Message(format!(
+            "predicate {raw:?} was not parsed during vocabulary build"
+        )));
     };
     let times = state.signal_times(vocab);
-    model::eval_decided_or_default(decoded, &times, state.now)
+    Ok(model::eval_state(decoded, &times, state.now)? == EvalState::Ready)
 }
 
-fn scope_mask(vocab: &Vocabulary, scope: &[usize]) -> Vec<bool> {
-    let mut mask = vec![false; vocab.facts.len()];
-    for fact in scope {
-        mask[*fact] = true;
+fn predicate_atoms(vocab: &Vocabulary, raw: &str) -> Vec<usize> {
+    vocab
+        .predicates
+        .get(raw)
+        .map(|decoded| signal_atoms(&decoded.expr, &decoded.source))
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|atom| vocab.fact_index.get(atom).copied())
+        .collect()
+}
+
+fn bad_state(vocab: &Vocabulary, max_states: u64, check: &Check) -> Result<CheckOutcome> {
+    let predicate = check.predicate.as_deref().expect("validated");
+    let when = check.when.as_deref();
+    let mut seeds = predicate_atoms(vocab, predicate);
+    if let Some(when) = when {
+        seeds.extend(predicate_atoms(vocab, when));
     }
-    mask
+    let universe: Vec<usize> = vocab.positive_closure(&seeds).into_iter().collect();
+
+    // 见证必经集：谓词合取语境正位原子里的意图（不下降 Or——析取臂的原
+    // 子不是必要条件，剪它会把仍能经另一臂长出见证的子树误判为死枝）。
+    // 意图被落地阻断项关死后永不复适格（事实不撤回），该子树不可能再长
+    // 出见证，整枝剪除。
+    let must: Vec<usize> = vocab
+        .predicates
+        .get(predicate)
+        .map(|decoded| conjunctive_positive_atoms(&decoded.expr, &decoded.source))
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|atom| vocab.fact_index.get(atom).copied())
+        .filter(|fact| vocab.intent_fact.contains_key(fact))
+        .collect();
+    let blockers: Vec<Vec<usize>> = must
+        .iter()
+        .map(|&fact| vocab.intent_blockers(fact))
+        .collect();
+    let prune_fn = |state: &McState| {
+        must.iter().zip(blockers.iter()).any(|(&fact, blocks)| {
+            state.fact_epochs[fact].is_none()
+                && blocks
+                    .iter()
+                    .any(|&blocked| state.fact_epochs[blocked].is_some())
+        })
+    };
+    let prune: Option<&explore::PruneCondition<'_>> = (!must.is_empty()).then_some(&prune_fn);
+
+    let delay_sites = vocab.delay_sites_for(Some(check));
+    let graph = explore_universe(
+        vocab,
+        &delay_sites,
+        &universe,
+        max_states,
+        Some(&|state| {
+            Ok((predicate_holds(vocab, when, state)?
+                && predicate_holds(vocab, Some(predicate), state)?)
+            .then_some(StopKind::Violation))
+        }),
+        prune,
+    )?;
+    let violation = match graph.stopped {
+        Some((position, StopKind::Violation)) => Some(violation_json(
+            vocab,
+            &graph,
+            position,
+            "bad-state predicate is ready at this state".to_string(),
+        )),
+        _ => None,
+    };
+    Ok(outcome(check, graph.states.len(), violation))
+}
+
+fn admission_closed(vocab: &Vocabulary, max_states: u64, check: &Check) -> Result<CheckOutcome> {
+    let when = check.when.as_deref().expect("validated");
+    let when_atoms = predicate_atoms(vocab, when);
+    let mut violation = None;
+    let mut states = 0usize;
+    'intents: for intent_name in &check.intents {
+        let fact = vocab.fact_index.get(intent_name).copied().ok_or_else(|| {
+            McError::Message(format!("intent {intent_name:?} is not in the vocabulary"))
+        })?;
+        let Some(&intent) = vocab.intent_fact.get(&fact) else {
+            return Err(McError::Message(format!(
+                "intent {intent_name:?} has no admission in the compiled artifact; only gated signals can be checked for closure"
+            )));
+        };
+        let mut seeds = when_atoms.clone();
+        seeds.push(fact);
+        let universe: Vec<usize> = vocab.positive_closure(&seeds).into_iter().collect();
+
+        // 违反要求该意图未落且仍适格：已落地或被落地阻断项关死的子树不
+        // 可能出违反，整枝剪除。
+        let blockers = vocab.intent_blockers(fact);
+        let prune_fn = |state: &McState| {
+            state.fact_epochs[fact].is_some()
+                || blockers
+                    .iter()
+                    .any(|&blocked| state.fact_epochs[blocked].is_some())
+        };
+
+        let delay_sites = vocab.delay_sites_for(Some(check));
+        let graph = explore_universe(
+            vocab,
+            &delay_sites,
+            &universe,
+            max_states,
+            Some(&|state| {
+                if state.fact_epochs[fact].is_some() {
+                    return Ok(None);
+                }
+                if !predicate_holds(vocab, Some(when), state)? {
+                    return Ok(None);
+                }
+                let times = state.signal_times(vocab);
+                Ok(model::intent_admissible(vocab, intent, &times, state.now)?
+                    .then_some(StopKind::Violation))
+            }),
+            Some(&prune_fn),
+        )?;
+        states = states.max(graph.states.len());
+        if let Some((position, StopKind::Violation)) = graph.stopped {
+            violation = Some(violation_json(
+                vocab,
+                &graph,
+                position,
+                format!(
+                    "intent {intent_name} is still admissible at a state the when-clause closed"
+                ),
+            ));
+            break 'intents;
+        }
+    }
+    Ok(outcome(check, states, violation))
+}
+
+fn deadlock_free(vocab: &Vocabulary, max_states: u64, check: &Check) -> Result<CheckOutcome> {
+    let predicate = check.predicate.as_deref().expect("validated");
+    let when = check.when.as_deref();
+    let mut seeds = predicate_atoms(vocab, predicate);
+    if let Some(when) = when {
+        seeds.extend(predicate_atoms(vocab, when));
+    }
+    let universe: Vec<usize> = vocab.dependency_closure(&seeds).into_iter().collect();
+
+    let delay_sites = vocab.delay_sites_for(Some(check));
+    let graph = explore_universe(vocab, &delay_sites, &universe, max_states, None, None)?;
+    let n = graph.states.len();
+    let mut rev: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (u, outs) in graph.edges.iter().enumerate() {
+        for &v in outs {
+            rev[v].push(u);
+        }
+    }
+
+    let mut can_reach = vec![false; n];
+    let mut queue = std::collections::VecDeque::new();
+    for (i, state) in graph.states.iter().enumerate() {
+        if predicate_holds(vocab, Some(predicate), state)? {
+            can_reach[i] = true;
+            queue.push_back(i);
+        }
+    }
+    while let Some(v) = queue.pop_front() {
+        for &u in &rev[v] {
+            if !can_reach[u] {
+                can_reach[u] = true;
+                queue.push_back(u);
+            }
+        }
+    }
+
+    let mut violation = None;
+    for (i, state) in graph.states.iter().enumerate() {
+        if !can_reach[i] && predicate_holds(vocab, when, state)? {
+            violation = Some(violation_json(
+                vocab,
+                &graph,
+                i,
+                "reachable state satisfies `when` but has no path to target `predicate` (deadlock)"
+                    .to_string(),
+            ));
+            break;
+        }
+    }
+    Ok(outcome(check, n, violation))
 }
 
 fn outcome(check: &Check, states: usize, violation: Option<Value>) -> CheckOutcome {
@@ -318,35 +341,6 @@ fn violation_json(vocab: &Vocabulary, graph: &Graph, position: usize, reason: St
     })
 }
 
-fn backward_cover_edges<F>(graph: &Graph, edges: &[Vec<usize>], target: F) -> Vec<bool>
-where
-    F: Fn(&McState) -> bool,
-{
-    let mut covered = vec![false; graph.states.len()];
-    let mut queue = std::collections::VecDeque::new();
-    for (position, state) in graph.states.iter().enumerate() {
-        if target(state) {
-            covered[position] = true;
-            queue.push_back(position);
-        }
-    }
-    let mut reverse: Vec<Vec<usize>> = vec![Vec::new(); graph.states.len()];
-    for (source, targets) in edges.iter().enumerate() {
-        for target in targets {
-            reverse[*target].push(source);
-        }
-    }
-    while let Some(current) = queue.pop_front() {
-        for predecessor in &reverse[current] {
-            if !covered[*predecessor] {
-                covered[*predecessor] = true;
-                queue.push_back(*predecessor);
-            }
-        }
-    }
-    covered
-}
-
 fn validate_shape(check: &Check) -> Result<()> {
     let missing = |field: &str| {
         McError::Message(format!(
@@ -370,38 +364,10 @@ fn validate_shape(check: &Check) -> Result<()> {
             }
         }
         CheckKind::DeadlockFree => {
-            if check.when.is_none() {
-                return Err(missing("when"));
-            }
-        }
-        CheckKind::CoReach => {
             if check.predicate.is_none() {
                 return Err(missing("predicate"));
-            }
-        }
-        CheckKind::TimeOnlyClosure => {
-            if check.predicate.is_none() {
-                return Err(missing("predicate"));
-            }
-            if check.when.is_none() {
-                return Err(missing("when"));
             }
         }
     }
     Ok(())
-}
-
-pub fn scope_indices(vocab: &Vocabulary, scope: &[String]) -> Result<Vec<usize>> {
-    if scope.is_empty() {
-        return Ok((0..vocab.facts.len()).collect());
-    }
-    let mut out = Vec::with_capacity(scope.len());
-    for fact in scope {
-        out.push(vocab.fact_index.get(fact).copied().ok_or_else(|| {
-            McError::Message(format!("scope fact {fact:?} is not in the vocabulary"))
-        })?);
-    }
-    out.sort_unstable();
-    out.dedup();
-    Ok(out)
 }

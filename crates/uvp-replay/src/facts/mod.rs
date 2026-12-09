@@ -11,7 +11,22 @@ use crate::{value_i64, value_str, ReplayError, Result};
 pub(crate) struct OracleState {
     pub(crate) plans: BTreeMap<String, Value>,
     pub(crate) orders: BTreeMap<String, OracleOrderState>,
-    pub(crate) order_trigger_tx: BTreeMap<String, String>,
+    pub(crate) order_triggers: BTreeMap<String, OrderTriggerRecord>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OrderTriggerRecord {
+    pub(crate) transaction_hash: String,
+    pub(crate) trigger_hook_id: Option<String>,
+    pub(crate) source_id: Option<String>,
+    pub(crate) signal_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BirthSignalRecord {
+    pub(crate) source_id: String,
+    pub(crate) signal_id: String,
+    pub(crate) trigger_hook_ids: Vec<String>,
 }
 
 #[derive(Default)]
@@ -22,6 +37,7 @@ pub(crate) struct OracleOrderState {
     pub(crate) signals: BTreeMap<String, Value>,
     pub(crate) hook_statuses: BTreeMap<String, HookRuntime>,
     pub(crate) materialized_stages: BTreeMap<String, bool>,
+    pub(crate) birth_signal: Option<BirthSignalRecord>,
 }
 
 #[derive(Clone)]
@@ -78,9 +94,9 @@ impl HookRuntime {
     }
 }
 
-pub(crate) const MAX_DELAY_SECONDS: i64 = 30 * 24 * 60 * 60;
+pub(crate) const MAX_DELAY_SECONDS: i64 = uvp_hook_dsl::MAX_HOOK_DELAY_SECONDS as i64;
 
-pub(crate) const MAX_INSTRUCTION_DEPTH: usize = 120;
+pub(crate) const MAX_INSTRUCTION_DEPTH: usize = uvp_hook_dsl::MAX_INSTRUCTION_DEPTH;
 
 pub(crate) fn validate_plan_registration_gates(plan: &Value) -> Result<()> {
     let hooks = plan
@@ -155,6 +171,9 @@ fn validate_admission_registration_shape(admission: &Value) -> Result<()> {
     struct AdmissionSlot {
         bare_signal: bool,
         delay_result: bool,
+        delay_inside: bool,
+        has_pos_anchor: bool,
+        unanchored_or_inside: bool,
         depth: usize,
     }
     let mut stack: Vec<AdmissionSlot> = Vec::new();
@@ -163,6 +182,9 @@ fn validate_admission_registration_shape(admission: &Value) -> Result<()> {
             "SIGNAL" => stack.push(AdmissionSlot {
                 bare_signal: true,
                 delay_result: false,
+                delay_inside: false,
+                has_pos_anchor: true,
+                unanchored_or_inside: false,
                 depth: 0,
             }),
             "NOT" => {
@@ -180,6 +202,9 @@ fn validate_admission_registration_shape(admission: &Value) -> Result<()> {
                 stack.push(AdmissionSlot {
                     bare_signal: false,
                     delay_result: false,
+                    delay_inside: slot.delay_inside,
+                    has_pos_anchor: false,
+                    unanchored_or_inside: slot.unanchored_or_inside,
                     depth: slot.depth + 1,
                 });
             }
@@ -199,17 +224,31 @@ fn validate_admission_registration_shape(admission: &Value) -> Result<()> {
                 }
                 if delay_seconds > MAX_DELAY_SECONDS {
                     return Err(ReplayError::Message(format!(
-                        "malformed instruction plan: DELAY delaySeconds {delay_seconds} exceeds the maximum allowed delay of {MAX_DELAY_SECONDS}s (30d) (contract commitPlan reverts HookDelayTooLong)"
+                        "malformed instruction plan: DELAY delaySeconds {delay_seconds} exceeds the maximum allowed delay of {MAX_DELAY_SECONDS}s (1825d) (contract commitPlan reverts HookDelayTooLong)"
+                    )));
+                }
+                if !slot.has_pos_anchor || slot.unanchored_or_inside {
+                    return Err(ReplayError::Message(format!(
+                        "malformed instruction plan: admission {label} applies DELAY to an operand with no positive anchor (an anchor-less delay never settles at evaluation and stays dead code; contract _validateAdmission reverts InvalidInstruction)"
+                    )));
+                }
+                if slot.delay_inside {
+                    return Err(ReplayError::Message(format!(
+                        "malformed instruction plan: admission {label} applies DELAY to an operand containing a nested delay, possibly through a veto negation (collapse the delay chain into a single duration; contract _validateAdmission reverts InvalidInstruction)"
                     )));
                 }
                 stack.push(AdmissionSlot {
                     bare_signal: false,
                     delay_result: true,
+                    delay_inside: true,
+                    has_pos_anchor: slot.has_pos_anchor,
+                    unanchored_or_inside: false,
                     depth: slot.depth + 1,
                 });
             }
             "AND" | "OR" => {
                 let op_name = value_str(instruction, "op")?;
+                let is_and = op_name == "AND";
                 let arity = value_i64(instruction, "arity")?;
                 if arity < 2 {
                     return Err(ReplayError::Message(format!(
@@ -224,10 +263,26 @@ fn validate_admission_registration_shape(admission: &Value) -> Result<()> {
                     )));
                 }
                 let terms = stack.split_off(stack.len() - arity);
+                let delay_inside = terms.iter().any(|term| term.delay_inside);
+                let has_pos_anchor = if is_and {
+                    terms.iter().any(|term| term.has_pos_anchor)
+                } else {
+                    terms.iter().all(|term| term.has_pos_anchor)
+                };
+                let unanchored_or_inside = if is_and {
+                    terms.iter().any(|term| term.unanchored_or_inside)
+                } else {
+                    terms
+                        .iter()
+                        .any(|term| !term.has_pos_anchor || term.unanchored_or_inside)
+                };
                 let depth = terms.iter().map(|term| term.depth).max().unwrap_or(0) + 1;
                 stack.push(AdmissionSlot {
                     bare_signal: false,
                     delay_result: false,
+                    delay_inside,
+                    has_pos_anchor,
+                    unanchored_or_inside,
                     depth,
                 });
             }
@@ -304,6 +359,7 @@ fn validate_hook_dependency_index_mirror(
 struct InstructionSlot {
     bare_signal: bool,
     delay_result: bool,
+    delay_inside: bool,
     veto_term: bool,
     veto_inside: bool,
     has_pos_anchor: bool,
@@ -343,6 +399,7 @@ fn validate_hook_registration_shape(hook: &Value) -> Result<()> {
                 stack.push(InstructionSlot {
                     bare_signal: true,
                     delay_result: false,
+                    delay_inside: false,
                     veto_term: false,
                     veto_inside: false,
                     has_pos_anchor: true,
@@ -364,6 +421,7 @@ fn validate_hook_registration_shape(hook: &Value) -> Result<()> {
                 stack.push(InstructionSlot {
                     bare_signal: false,
                     delay_result: false,
+                    delay_inside: slot.delay_inside,
                     veto_term: slot.delay_result,
                     veto_inside: slot.veto_inside || slot.delay_result,
                     has_pos_anchor: false,
@@ -386,7 +444,7 @@ fn validate_hook_registration_shape(hook: &Value) -> Result<()> {
                 }
                 if delay_seconds > MAX_DELAY_SECONDS {
                     return Err(ReplayError::Message(format!(
-                        "malformed instruction plan: DELAY delaySeconds {delay_seconds} exceeds the maximum allowed delay of {MAX_DELAY_SECONDS}s (30d) (contract commitPlan reverts HookDelayTooLong)"
+                        "malformed instruction plan: DELAY delaySeconds {delay_seconds} exceeds the maximum allowed delay of {MAX_DELAY_SECONDS}s (1825d) (contract commitPlan reverts HookDelayTooLong)"
                     )));
                 }
                 if order_trigger {
@@ -405,9 +463,15 @@ fn validate_hook_registration_shape(hook: &Value) -> Result<()> {
                         "malformed instruction plan: hook {hook_id} applies DELAY to an operand containing a decaying veto (a veto's readiness decays while delay maturity is permanent; an outer delay anchored on an expired veto would silently pass; contract _validateHook reverts InvalidInstruction)"
                     )));
                 }
+                if slot.delay_inside {
+                    return Err(ReplayError::Message(format!(
+                        "malformed instruction plan: hook {hook_id} applies DELAY to an operand containing a nested delay, possibly through a veto negation (collapse the delay chain into a single duration; contract _validateHook reverts InvalidInstruction)"
+                    )));
+                }
                 stack.push(InstructionSlot {
                     bare_signal: false,
                     delay_result: true,
+                    delay_inside: true,
                     veto_term: false,
                     veto_inside: false,
                     has_pos_anchor: slot.has_pos_anchor,
@@ -436,16 +500,23 @@ fn validate_hook_registration_shape(hook: &Value) -> Result<()> {
                         "malformed instruction plan: hook {hook_id} places a decaying veto under an OR branch (a veto is only legal as a direct conjunction operand; contract _validateHook reverts InvalidInstruction)"
                     )));
                 }
+                if !is_and && terms.iter().any(|term| !term.has_pos_anchor) {
+                    return Err(ReplayError::Message(format!(
+                        "malformed instruction plan: hook {hook_id} has an OR branch without a positive signal anchor (each OR branch must contain a positive signal anchor; contract _validateHook reverts InvalidInstruction)"
+                    )));
+                }
                 let anchored = if is_and {
                     terms.iter().any(|term| term.has_pos_anchor)
                 } else {
-                    terms.iter().all(|term| term.has_pos_anchor)
+                    true
                 };
                 let veto_inside_result = terms.iter().any(|term| term.veto_inside);
+                let delay_inside_result = terms.iter().any(|term| term.delay_inside);
                 let depth = terms.iter().map(|term| term.depth).max().unwrap_or(0) + 1;
                 stack.push(InstructionSlot {
                     bare_signal: false,
                     delay_result: false,
+                    delay_inside: delay_inside_result,
                     veto_term: false,
                     veto_inside: veto_inside_result,
                     has_pos_anchor: anchored,

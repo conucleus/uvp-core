@@ -35,7 +35,7 @@ fn rejects_deeply_nested_expressions_instead_of_overflowing() {
         hook: deep,
     })
     .unwrap_err();
-    assert!(err.to_string().contains("maximum depth of 120"));
+    assert!(err.to_string().contains("maximum depth of 58"));
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn parse_depth_cap_keeps_parseable_hooks_evaluable_through_json() {
         hook: illegal,
     })
     .unwrap_err();
-    assert!(err.to_string().contains("maximum depth of 120"));
+    assert!(err.to_string().contains("maximum depth of 58"));
 }
 
 #[test]
@@ -145,47 +145,124 @@ fn cloud_ast_preserves_delay_operand_and_source() {
 }
 
 #[test]
-fn compiled_subscription_target_rejects_unknown_keys_and_shapes() {
-    let mut ast = parse_hook(ParseHookRequest {
+fn filter_gate_rejects_anchorless_and_partially_anchored_delay_operands() {
+    let bare_neg_err = parse_hook(ParseHookRequest {
         profile: Profile::CloudCompat,
-        gate: Gate::Hook,
-        hook_name: "SUB".to_string(),
-        hook: "::ANCHOR(@seller::listing.cmp)".to_string(),
-    })
-    .unwrap()
-    .cloud_ast;
-    ast["subscriptionTarget"]
-        .as_object_mut()
-        .unwrap()
-        .insert("singal".to_string(), json!("listing.cmp"));
-    let err = eval_compiled_hook(EvalCompiledHookRequest {
-        profile: Profile::CloudCompat,
-        gate: Gate::Hook,
-        ast: ast.clone(),
-        signals: vec![],
-        now: "2026-04-27T00:00:00.000Z".to_string(),
+        gate: Gate::Filter,
+        hook_name: "ADMIT".to_string(),
+        hook: "buyer::(~a.cmp)+5s".to_string(),
     })
     .unwrap_err();
     assert!(
-        err.to_string().contains("subscriptionTarget")
-            && err.to_string().contains("unsupported field: singal"),
-        "unexpected error: {err}"
+        bare_neg_err
+            .to_string()
+            .contains("delay requires a positive signal anchor"),
+        "unexpected error: {bare_neg_err}"
     );
 
-    ast["subscriptionTarget"] = json!(["seller", "listing.cmp"]);
-    let err = eval_compiled_hook(EvalCompiledHookRequest {
+    let or_unanchored_err = parse_hook(ParseHookRequest {
         profile: Profile::CloudCompat,
-        gate: Gate::Hook,
-        ast,
-        signals: vec![],
-        now: "2026-04-27T00:00:00.000Z".to_string(),
+        gate: Gate::Filter,
+        hook_name: "ADMIT".to_string(),
+        hook: "buyer::(~a.cmp | b.cmp)+5s".to_string(),
     })
     .unwrap_err();
     assert!(
-        err.to_string()
-            .contains("subscriptionTarget must be an object"),
-        "unexpected error: {err}"
+        or_unanchored_err
+            .to_string()
+            .contains("each OR branch must contain a positive signal anchor"),
+        "unexpected error: {or_unanchored_err}"
     );
+
+    let nested_or_err = parse_hook(ParseHookRequest {
+        profile: Profile::CloudCompat,
+        gate: Gate::Filter,
+        hook_name: "ADMIT".to_string(),
+        hook: "buyer::(c.cmp & (~a.cmp | b.cmp))+5s".to_string(),
+    })
+    .unwrap_err();
+    assert!(
+        nested_or_err
+            .to_string()
+            .contains("each OR branch must contain a positive signal anchor"),
+        "unexpected error: {nested_or_err}"
+    );
+
+    assert!(parse_hook(ParseHookRequest {
+        profile: Profile::CloudCompat,
+        gate: Gate::Filter,
+        hook_name: "ADMIT".to_string(),
+        hook: "buyer::(a.cmp & ~b.cmp)+5s".to_string(),
+    })
+    .is_ok());
+    assert!(parse_hook(ParseHookRequest {
+        profile: Profile::CloudCompat,
+        gate: Gate::Filter,
+        hook_name: "ADMIT".to_string(),
+        hook: "buyer::~(a.cmp+5s)".to_string(),
+    })
+    .is_ok());
+}
+
+#[test]
+fn or_merges_expires_at_commutatively_across_ready_branches() {
+    let eval_case = |hook: &str| {
+        let parsed = parse_hook(ParseHookRequest {
+            profile: Profile::EvmStrict,
+            gate: Gate::Hook,
+            hook_name: "OR_VETO".to_string(),
+            hook: hook.to_string(),
+        })
+        .unwrap();
+        eval_compiled_hook(EvalCompiledHookRequest {
+            profile: Profile::EvmStrict,
+            gate: Gate::Hook,
+            ast: parsed.cloud_ast,
+            signals: vec![
+                SignalFact {
+                    source: "buyer".to_string(),
+                    signal_name: "a.cmp".to_string(),
+                    received_at: "2026-04-27T00:00:00.000Z".to_string(),
+                },
+                SignalFact {
+                    source: "buyer".to_string(),
+                    signal_name: "b.cmp".to_string(),
+                    received_at: "2026-04-27T00:00:01.000Z".to_string(),
+                },
+                SignalFact {
+                    source: "buyer".to_string(),
+                    signal_name: "v1.cmp".to_string(),
+                    received_at: "2026-04-27T00:00:00.000Z".to_string(),
+                },
+                SignalFact {
+                    source: "buyer".to_string(),
+                    signal_name: "v2.cmp".to_string(),
+                    received_at: "2026-04-27T00:00:00.000Z".to_string(),
+                },
+            ],
+            now: "2026-04-27T00:00:02.000Z".to_string(),
+        })
+        .unwrap()
+    };
+
+    let lr = eval_case("buyer::(a.cmp & ~(v1.cmp +5s)) | (b.cmp & ~(v2.cmp +10s))");
+    let rl = eval_case("buyer::(b.cmp & ~(v2.cmp +10s)) | (a.cmp & ~(v1.cmp +5s))");
+    assert_eq!(lr.state, EvalState::Ready);
+    assert_eq!(lr.ready_at.as_deref(), Some("2026-04-27T00:00:00.000Z"));
+    assert_eq!(lr.expires_at.as_deref(), Some("2026-04-27T00:00:10.000Z"));
+    assert_eq!(lr.ready_at, rl.ready_at);
+    assert_eq!(lr.expires_at, rl.expires_at);
+
+    let with_unbounded_lr = eval_case("buyer::(a.cmp & ~(v1.cmp +5s)) | b.cmp");
+    let with_unbounded_rl = eval_case("buyer::b.cmp | (a.cmp & ~(v1.cmp +5s))");
+    assert_eq!(with_unbounded_lr.state, EvalState::Ready);
+    assert_eq!(
+        with_unbounded_lr.ready_at.as_deref(),
+        Some("2026-04-27T00:00:00.000Z")
+    );
+    assert_eq!(with_unbounded_lr.expires_at, None);
+    assert_eq!(with_unbounded_lr.ready_at, with_unbounded_rl.ready_at);
+    assert_eq!(with_unbounded_lr.expires_at, with_unbounded_rl.expires_at);
 }
 
 #[test]
@@ -214,7 +291,7 @@ fn delay_ready_at_overflow_evaluates_to_error_instead_of_panic() {
         now: "2026-04-27T00:00:01.000Z".to_string(),
     })
     .unwrap_err();
-    assert!(err.to_string().contains("30d"), "unexpected error: {err}");
+    assert!(err.to_string().contains("1825d"), "unexpected error: {err}");
 }
 
 #[test]
@@ -260,36 +337,6 @@ fn compiled_hook_evaluation_rejects_unknown_node_fields() {
 }
 
 #[test]
-fn pseudo_keyword_prefixes_do_not_bypass_the_empty_source_gate() {
-    let retired_word: String = ["M", "E", "R", "G", "E"].concat();
-    for hook in [
-        format!("::{retired_word}X@(seller::main.cmp)"),
-        "::ANCHORX(@seller::main.cmp)".to_string(),
-        "::OUTSIDER".to_string(),
-    ] {
-        let err = parse_hook(ParseHookRequest {
-            profile: Profile::CloudCompat,
-            gate: Gate::Hook,
-            hook_name: "HOOK".to_string(),
-            hook,
-        })
-        .unwrap_err();
-        assert!(
-            err.to_string().contains("empty source"),
-            "unexpected error for pseudo-prefix form: {err}"
-        );
-    }
-    let err = parse_hook(ParseHookRequest {
-        profile: Profile::CloudCompat,
-        gate: Gate::Hook,
-        hook_name: "HOOK".to_string(),
-        hook: "::OUTSIDE @seller::main.cmp".to_string(),
-    })
-    .unwrap_err();
-    assert!(err.to_string().contains("retired"), "unexpected: {err}");
-}
-
-#[test]
 fn signed_raw_duration_is_rejected_at_decode() {
     let poisoned = json!({
         "schemaVersion": CLOUD_AST_SCHEMA_VERSION,
@@ -314,8 +361,13 @@ fn signed_raw_duration_is_rejected_at_decode() {
         err.to_string().contains("invalid duration"),
         "unexpected error: {err}"
     );
-    assert!(duration_to_seconds("+5s").is_err());
-    assert!(duration_to_seconds("-5s").is_err());
+    for raw in ["+5s", "-5s"] {
+        let err = duration_to_seconds(raw).unwrap_err();
+        assert!(
+            err.to_string().contains("invalid duration"),
+            "unexpected error for {raw:?}: {err}"
+        );
+    }
 }
 
 #[test]
@@ -405,230 +457,6 @@ fn eval_rejects_signal_facts_with_invalid_identity() {
 }
 
 #[test]
-fn normal_ast_with_subscription_target_is_rejected_at_decode() {
-    let poisoned = json!({
-        "schemaVersion": CLOUD_AST_SCHEMA_VERSION,
-        "source": "buyer",
-        "mode": "normal",
-        "subscriptionTarget": { "source": "seller", "signal": "listing.cmp" },
-        "root": { "type": "signal", "signal": "main.cmp" }
-    });
-    let err = eval_compiled_hook(EvalCompiledHookRequest {
-        profile: Profile::CloudCompat,
-        gate: Gate::Hook,
-        ast: poisoned,
-        signals: vec![],
-        now: "2026-04-27T00:00:00Z".to_string(),
-    })
-    .unwrap_err();
-    assert!(
-        err.to_string()
-            .contains("normal hook AST must not carry subscriptionTarget"),
-        "unexpected error: {err}"
-    );
-}
-
-#[test]
-fn unsupported_hook_modes_are_rejected_at_decode() {
-    for mode in ["outside_spawn", "anchor", "bundle"] {
-        let err = eval_compiled_hook(EvalCompiledHookRequest {
-            profile: Profile::CloudCompat,
-            gate: Gate::Hook,
-            ast: json!({
-                "schemaVersion": CLOUD_AST_SCHEMA_VERSION,
-                "source": "",
-                "mode": mode,
-                "root": { "type": "signal", "signal": "main.cmp" }
-            }),
-            signals: vec![],
-            now: "2026-04-27T00:00:00Z".to_string(),
-        })
-        .expect_err("unsupported mode must not decode");
-        assert!(
-            err.to_string()
-                .contains("unsupported compiled hook AST mode"),
-            "unexpected error for {mode}: {err}"
-        );
-    }
-}
-
-#[test]
-fn subscription_ast_without_target_is_rejected_at_decode() {
-    let cloud_ast = json!({
-        "schemaVersion": CLOUD_AST_SCHEMA_VERSION,
-        "source": "",
-        "mode": "subscription",
-        "root": { "type": "subscription", "source": "seller", "signal": "listing.cmp" }
-    });
-    let err = eval_compiled_hook(EvalCompiledHookRequest {
-        profile: Profile::CloudCompat,
-        gate: Gate::Hook,
-        ast: cloud_ast,
-        signals: vec![],
-        now: "2026-04-27T00:00:00Z".to_string(),
-    })
-    .expect_err("subscription AST without target must not be evaluated");
-    assert!(
-        err.to_string().contains("subscriptionTarget"),
-        "unexpected error: {err}"
-    );
-}
-
-#[test]
-fn mint_and_route_validation_matches_go_decode() {
-    for (field, value) in [("mint", "per-fact"), ("route", "order")] {
-        let mut ast = json!({
-            "schemaVersion": CLOUD_AST_SCHEMA_VERSION,
-            "source": "buyer",
-            "mode": "normal",
-            "root": { "type": "signal", "signal": "main.cmp" }
-        });
-        ast[field] = json!(value);
-        let err = eval_compiled_hook(EvalCompiledHookRequest {
-            profile: Profile::CloudCompat,
-            gate: Gate::Hook,
-            ast,
-            signals: vec![],
-            now: "2026-04-27T00:00:00Z".to_string(),
-        })
-        .expect_err("normal-mode mint/route must not decode");
-        assert!(
-            err.to_string()
-                .contains("mint/route is only allowed on subscription mode"),
-            "unexpected error for {field}: {err}"
-        );
-    }
-    let legal = json!({
-        "schemaVersion": CLOUD_AST_SCHEMA_VERSION,
-        "source": "",
-        "mode": "subscription",
-        "subscriptionTarget": { "source": "seller", "signal": "listing.cmp" },
-        "mint": "per-fact",
-        "route": "fanin",
-        "root": { "type": "subscription", "source": "seller", "signal": "listing.cmp" }
-    });
-    let eval = eval_compiled_hook(EvalCompiledHookRequest {
-        profile: Profile::CloudCompat,
-        gate: Gate::Hook,
-        ast: legal,
-        signals: vec![],
-        now: "2026-04-27T00:00:00Z".to_string(),
-    })
-    .unwrap();
-    assert_eq!(eval.state, EvalState::NeedsMore);
-
-    let poisoned_mint = json!({
-        "schemaVersion": CLOUD_AST_SCHEMA_VERSION,
-        "source": "",
-        "mode": "subscription",
-        "subscriptionTarget": { "source": "seller", "signal": "listing.cmp" },
-        "mint": "bulk",
-        "root": { "type": "subscription", "source": "seller", "signal": "listing.cmp" }
-    });
-    let err = eval_compiled_hook(EvalCompiledHookRequest {
-        profile: Profile::CloudCompat,
-        gate: Gate::Hook,
-        ast: poisoned_mint,
-        signals: vec![],
-        now: "2026-04-27T00:00:00Z".to_string(),
-    })
-    .expect_err("non per-fact mint must not decode");
-    assert!(
-        err.to_string().contains("mint only supports per-fact"),
-        "unexpected error: {err}"
-    );
-
-    let poisoned_route = json!({
-        "schemaVersion": CLOUD_AST_SCHEMA_VERSION,
-        "source": "",
-        "mode": "subscription",
-        "subscriptionTarget": { "source": "seller", "signal": "listing.cmp" },
-        "route": "broadcast",
-        "root": { "type": "subscription", "source": "seller", "signal": "listing.cmp" }
-    });
-    let err = eval_compiled_hook(EvalCompiledHookRequest {
-        profile: Profile::CloudCompat,
-        gate: Gate::Hook,
-        ast: poisoned_route,
-        signals: vec![],
-        now: "2026-04-27T00:00:00Z".to_string(),
-    })
-    .expect_err("unknown route must not decode");
-    assert!(
-        err.to_string().contains("route is invalid"),
-        "unexpected error: {err}"
-    );
-
-    let poisoned_type = json!({
-        "schemaVersion": CLOUD_AST_SCHEMA_VERSION,
-        "source": "",
-        "mode": "subscription",
-        "subscriptionTarget": { "source": "seller", "signal": "listing.cmp" },
-        "mint": 5,
-        "root": { "type": "subscription", "source": "seller", "signal": "listing.cmp" }
-    });
-    let err = eval_compiled_hook(EvalCompiledHookRequest {
-        profile: Profile::CloudCompat,
-        gate: Gate::Hook,
-        ast: poisoned_type,
-        signals: vec![],
-        now: "2026-04-27T00:00:00Z".to_string(),
-    })
-    .expect_err("non-string mint must not decode");
-    assert!(
-        err.to_string().contains("mint must be a string"),
-        "unexpected error: {err}"
-    );
-}
-
-#[test]
-fn subscription_ast_with_nonempty_source_is_rejected_at_decode() {
-    let cloud_ast = json!({
-        "schemaVersion": CLOUD_AST_SCHEMA_VERSION,
-        "source": "buyer",
-        "mode": "subscription",
-        "subscriptionTarget": { "source": "seller", "signal": "listing.cmp" },
-        "root": { "type": "subscription", "source": "seller", "signal": "listing.cmp" }
-    });
-    let err = eval_compiled_hook(EvalCompiledHookRequest {
-        profile: Profile::CloudCompat,
-        gate: Gate::Hook,
-        ast: cloud_ast,
-        signals: vec![],
-        now: "2026-04-27T00:00:00Z".to_string(),
-    })
-    .expect_err("subscription AST with headed source must not decode");
-    assert!(
-        err.to_string().contains("source must be empty"),
-        "unexpected error: {err}"
-    );
-}
-
-#[test]
-fn subscription_ast_target_root_mismatch_is_rejected_at_decode() {
-    let cloud_ast = json!({
-        "schemaVersion": CLOUD_AST_SCHEMA_VERSION,
-        "source": "",
-        "mode": "subscription",
-        "subscriptionTarget": { "source": "seller", "signal": "listing.cmp" },
-        "root": { "type": "subscription", "source": "seller", "signal": "intent.cmp" }
-    });
-    let err = eval_compiled_hook(EvalCompiledHookRequest {
-        profile: Profile::CloudCompat,
-        gate: Gate::Hook,
-        ast: cloud_ast,
-        signals: vec![],
-        now: "2026-04-27T00:00:00Z".to_string(),
-    })
-    .expect_err("mismatched subscriptionTarget/root must not decode");
-    assert!(
-        err.to_string()
-            .contains("subscriptionTarget does not match the root subscription node"),
-        "unexpected error: {err}"
-    );
-}
-
-#[test]
 fn rejects_duration_overflow() {
     let err = parse_hook(ParseHookRequest {
         profile: Profile::CloudCompat,
@@ -649,9 +477,13 @@ fn duration_with_multibyte_tail_fails_bounded_instead_of_panicking() {
             "unexpected error for {raw:?}: {err}"
         );
     }
-    assert!(duration_to_seconds("10x").is_err());
+    let bad_unit = duration_to_seconds("10x").unwrap_err();
+    assert!(
+        bad_unit.to_string().contains("invalid duration"),
+        "unexpected error for \"10x\": {bad_unit}"
+    );
     assert_eq!(duration_to_seconds("48h").unwrap(), 48 * 60 * 60);
-    assert_eq!(duration_to_seconds("30d").unwrap(), 30 * 24 * 60 * 60);
+    assert_eq!(duration_to_seconds("1825d").unwrap(), 1825 * 24 * 60 * 60);
 }
 
 #[test]
@@ -739,35 +571,6 @@ fn compiled_ast_atoms_with_invalid_identity_are_rejected_at_decode() {
             "unexpected error: {message}"
         );
     }
-
-    let subscription_ast = |source: &str, signal: &str| {
-        json!({
-            "schemaVersion": CLOUD_AST_SCHEMA_VERSION,
-            "source": "",
-            "mode": "subscription",
-            "subscriptionTarget": { "source": "seller", "signal": "listing.cmp" },
-            "root": { "type": "subscription", "source": source, "signal": signal }
-        })
-    };
-    for ast in [
-        subscription_ast("has space", "listing.cmp"),
-        subscription_ast(&"s".repeat(37), "listing.cmp"),
-        subscription_ast("seller", "cmp"),
-    ] {
-        let err = eval_compiled_hook(EvalCompiledHookRequest {
-            profile: Profile::CloudCompat,
-            gate: Gate::Hook,
-            ast,
-            signals: vec![],
-            now: "2026-04-27T00:00:00Z".to_string(),
-        })
-        .unwrap_err();
-        let message = err.to_string();
-        assert!(
-            message.contains("plain identifier of at most 36") || message.contains("stage.signal"),
-            "unexpected error: {message}"
-        );
-    }
 }
 
 #[test]
@@ -821,71 +624,6 @@ fn top_level_source_identity_is_validated_on_the_raw_text() {
         "null source: {}",
         err
     );
-}
-
-#[test]
-fn subscription_mode_rejects_non_string_and_whitespace_source() {
-    let subscription_ast = |source: Value| {
-        json!({
-            "schemaVersion": CLOUD_AST_SCHEMA_VERSION,
-            "source": source,
-            "mode": "subscription",
-            "subscriptionTarget": { "source": "seller", "signal": "listing.cmp" },
-            "root": { "type": "subscription", "source": "seller", "signal": "listing.cmp" }
-        })
-    };
-    for source in [json!(5), json!(" "), json!("\tbuyer")] {
-        let err = eval_compiled_hook(EvalCompiledHookRequest {
-            profile: Profile::CloudCompat,
-            gate: Gate::Hook,
-            ast: subscription_ast(source.clone()),
-            signals: vec![],
-            now: "2026-04-27T00:00:00Z".to_string(),
-        })
-        .unwrap_err();
-        let message = err.to_string();
-        assert!(
-            message.contains("must be a string") || message.contains("must be empty"),
-            "poison subscription source {source:?}: {message}"
-        );
-    }
-}
-
-#[test]
-fn top_level_subscription_target_identity_is_validated_on_the_raw_text() {
-    let target_ast = |target: Value| {
-        json!({
-            "schemaVersion": CLOUD_AST_SCHEMA_VERSION,
-            "source": "",
-            "mode": "subscription",
-            "subscriptionTarget": target,
-            "root": { "type": "subscription", "source": "seller", "signal": "listing.cmp" }
-        })
-    };
-    for target in [
-        json!({ "source": " seller", "signal": "listing.cmp" }),
-        json!({ "source": "seller ", "signal": "listing.cmp" }),
-        json!({ "source": "has space", "signal": "listing.cmp" }),
-        json!({ "source": "seller", "signal": " listing.cmp" }),
-        json!({ "source": "seller", "signal": "cmp" }),
-        json!({ "source": "seller", "signal": "a.b.c" }),
-    ] {
-        let err = eval_compiled_hook(EvalCompiledHookRequest {
-            profile: Profile::CloudCompat,
-            gate: Gate::Hook,
-            ast: target_ast(target.clone()),
-            signals: vec![],
-            now: "2026-04-27T00:00:00Z".to_string(),
-        })
-        .unwrap_err();
-        let message = err.to_string();
-        assert!(
-            message.contains("plain identifier of at most 36")
-                || message.contains("stage.signal")
-                || message.contains("does not match"),
-            "poison subscriptionTarget {target:?}: {message}"
-        );
-    }
 }
 
 #[test]
@@ -1093,5 +831,73 @@ fn gate_rides_the_json_boundary_and_defaults_to_hook() {
     assert!(
         eval_hooked.contains("only allowed as a direct operand of a conjunction"),
         "absent gate must keep hook-gate decode defense: {eval_hooked}"
+    );
+}
+
+#[test]
+fn cloud_compat_preserves_submillisecond_ready_at_and_expires_at() {
+    let parsed_wait = parse_hook(ParseHookRequest {
+        profile: Profile::CloudCompat,
+        gate: Gate::Hook,
+        hook_name: "WAIT".to_string(),
+        hook: "buyer::ship.cmp + 5s".to_string(),
+    })
+    .expect("wait hook compiles");
+    let cloud_wait = eval_compiled_hook(EvalCompiledHookRequest {
+        profile: Profile::CloudCompat,
+        gate: Gate::Hook,
+        ast: parsed_wait.cloud_ast.clone(),
+        signals: vec![SignalFact {
+            source: "buyer".to_string(),
+            signal_name: "ship.cmp".to_string(),
+            received_at: "2026-04-27T00:00:00.123456Z".to_string(),
+        }],
+        now: "2026-04-27T00:00:01.000Z".to_string(),
+    })
+    .expect("cloud eval succeeds");
+    assert_eq!(
+        cloud_wait.ready_at.as_deref(),
+        Some("2026-04-27T00:00:05.123456Z")
+    );
+
+    let evm_wait = eval_compiled_hook(EvalCompiledHookRequest {
+        profile: Profile::EvmStrict,
+        gate: Gate::Hook,
+        ast: parsed_wait.cloud_ast,
+        signals: vec![SignalFact {
+            source: "buyer".to_string(),
+            signal_name: "ship.cmp".to_string(),
+            received_at: "2026-04-27T00:00:00.123456Z".to_string(),
+        }],
+        now: "2026-04-27T00:00:01.000Z".to_string(),
+    })
+    .expect("evm eval succeeds");
+    assert_eq!(
+        evm_wait.ready_at.as_deref(),
+        Some("2026-04-27T00:00:05.000Z")
+    );
+
+    let parsed_veto = parse_hook(ParseHookRequest {
+        profile: Profile::CloudCompat,
+        gate: Gate::Filter,
+        hook_name: "ADMIT".to_string(),
+        hook: "buyer::~(cancel.cmp + 10s)".to_string(),
+    })
+    .expect("filter hook compiles");
+    let cloud_veto = eval_compiled_hook(EvalCompiledHookRequest {
+        profile: Profile::CloudCompat,
+        gate: Gate::Filter,
+        ast: parsed_veto.cloud_ast,
+        signals: vec![SignalFact {
+            source: "buyer".to_string(),
+            signal_name: "cancel.cmp".to_string(),
+            received_at: "2026-04-27T00:00:00.000500Z".to_string(),
+        }],
+        now: "2026-04-27T00:00:05.000Z".to_string(),
+    })
+    .expect("cloud veto eval succeeds");
+    assert_eq!(
+        cloud_veto.expires_at.as_deref(),
+        Some("2026-04-27T00:00:10.000500Z")
     );
 }

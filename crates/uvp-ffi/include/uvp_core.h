@@ -7,6 +7,11 @@ extern "C" {
 
 char* uvp_compile_json(const char* request_json);
 char* uvp_parse_hook_json(const char* request_json);
+/* 静态 Dock 文档分析：请求为 {"dock": <Dock 文档>, "published": [{"uid":
+ * "zx-<32hex>", "definition": <Zhixu 文档>}...]}；响应信封同其余
+ * uvp_*_json，value 为 uvp.dock.v1 编译产物（dkid/docHash/from/to/signalMap
+ * 含 resolved ids、rawExpression、validWhen AST、dependencies 与 atoms）。 */
+char* uvp_analyze_dock_json(const char* request_json);
 char* uvp_eval_compiled_hook_json(const char* request_json);
 char* uvp_replay_json(const char* request_json);
 /* 云轨重放走带：请求为 {"ast": <cloudAst.v1>, "facts": [{"signalName":
@@ -21,8 +26,6 @@ char* uvp_replay_compiled_hook_json(const char* request_json);
  * uvp_parse_hook_json 相同；lint_zhixu 请求为 {"definition": <Zhixu>}。 */
 char* uvp_lint_hook_json(const char* request_json);
 char* uvp_lint_zhixu_json(const char* request_json);
-/* supplier 定义尺寸校验（DDL 列宽对齐）：请求为 {"supplier": <Supplier>}，
- * 违例按 ok:false 信封返回，通过时 value 为 true。 */
 
 /* 定义身份 uid 派生：请求为定义文档 JSON（object），响应信封与其余
  * uvp_*_json 相同；value 为 "zx-<32hex>"（uvp:definition-uid:v2 内容派生）。 */

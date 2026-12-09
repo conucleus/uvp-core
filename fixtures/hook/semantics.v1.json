@@ -66,63 +66,6 @@
       }
     },
     {
-      "name": "subscription entry fans class events into executor",
-      "profile": "cloud_compat",
-      "hookName": "SUBSCRIBE",
-      "hook": "::ANCHOR(@seller::listing.cmp)",
-      "expect": {
-        "source": "",
-        "mode": "subscription",
-        "runtimeCondition": "ANCHOR(@seller::listing.cmp)",
-        "normalizedExpression": "::ANCHOR(@seller::listing.cmp)",
-        "dependencies": [
-          {
-            "kind": "positive",
-            "source": "seller",
-            "signalName": "listing.cmp"
-          }
-        ]
-      }
-    },
-    {
-      "name": "subscription entry addresses another class in the same domain",
-      "profile": "cloud_compat",
-      "hookName": "SUBSCRIBE",
-      "hook": "::ANCHOR(@buyer::juice_demand.requested)",
-      "expect": {
-        "source": "",
-        "mode": "subscription",
-        "runtimeCondition": "ANCHOR(@buyer::juice_demand.requested)",
-        "normalizedExpression": "::ANCHOR(@buyer::juice_demand.requested)",
-        "dependencies": [
-          {
-            "kind": "positive",
-            "source": "buyer",
-            "signalName": "juice_demand.requested"
-          }
-        ]
-      }
-    },
-    {
-      "name": "subscription entry tolerates whitespace between ANCHOR and target",
-      "profile": "cloud_compat",
-      "hookName": "SUBSCRIBE",
-      "hook": "::ANCHOR (@seller::a.b)",
-      "expect": {
-        "source": "",
-        "mode": "subscription",
-        "runtimeCondition": "ANCHOR(@seller::a.b)",
-        "normalizedExpression": "::ANCHOR(@seller::a.b)",
-        "dependencies": [
-          {
-            "kind": "positive",
-            "source": "seller",
-            "signalName": "a.b"
-          }
-        ]
-      }
-    },
-    {
       "name": "cloud delay over grouped operands keeps single parentheses",
       "profile": "cloud_compat",
       "hookName": "TIMEOUT",
@@ -154,25 +97,6 @@
             "source": "buyer",
             "signalName": "ship.cmp",
             "delaySeconds": 5
-          }
-        ]
-      }
-    },
-    {
-      "name": "36-byte subscription target source boundary",
-      "profile": "cloud_compat",
-      "hookName": "HOOK",
-      "hook": "::ANCHOR(@ssssssssssssssssssssssssssssssssssss::main.cmp)",
-      "expect": {
-        "source": "",
-        "mode": "subscription",
-        "runtimeCondition": "ANCHOR(@ssssssssssssssssssssssssssssssssssss::main.cmp)",
-        "normalizedExpression": "::ANCHOR(@ssssssssssssssssssssssssssssssssssss::main.cmp)",
-        "dependencies": [
-          {
-            "kind": "positive",
-            "source": "ssssssssssssssssssssssssssssssssssss",
-            "signalName": "main.cmp"
           }
         ]
       }
@@ -469,6 +393,51 @@
           }
         ]
       }
+    },
+    {
+      "name": "filter gate admits a bare plain negation at the root",
+      "profile": "evm_strict",
+      "gate": "filter",
+      "hookName": "ADMIT",
+      "hook": "buyer::~pay.cmp",
+      "expect": {
+        "source": "buyer",
+        "mode": "normal",
+        "runtimeCondition": "~pay.cmp",
+        "normalizedExpression": "buyer::~pay.cmp",
+        "dependencies": [
+          {
+            "kind": "negative",
+            "source": "buyer",
+            "signalName": "pay.cmp"
+          }
+        ]
+      }
+    },
+    {
+      "name": "whitespace between + and the duration literal is tolerated",
+      "profile": "evm_strict",
+      "hookName": "TIMEOUT",
+      "hook": "buyer::(pay.cmp + 5s)",
+      "expect": {
+        "source": "buyer",
+        "mode": "normal",
+        "runtimeCondition": "pay.cmp+5s",
+        "normalizedExpression": "buyer::pay.cmp+5s",
+        "dependencies": [
+          {
+            "kind": "positive",
+            "source": "buyer",
+            "signalName": "pay.cmp"
+          },
+          {
+            "kind": "timer",
+            "source": "buyer",
+            "signalName": "pay.cmp",
+            "delaySeconds": 5
+          }
+        ]
+      }
     }
   ],
   "evalCases": [
@@ -497,7 +466,8 @@
         }
       ],
       "expect": {
-        "state": "ready"
+        "state": "ready",
+        "readyAt": "2026-04-27T00:00:00.000Z"
       }
     },
     {
@@ -698,36 +668,6 @@
       }
     },
     {
-      "name": "subscription entry defers per-event delivery to state machine",
-      "profile": "cloud_compat",
-      "hookName": "SUBSCRIBE",
-      "hook": "::ANCHOR(@seller::listing.cmp)",
-      "now": "2026-04-27T00:00:00.000Z",
-      "signals": [],
-      "expect": {
-        "state": "needs_more",
-        "reasonContains": "delivered per"
-      }
-    },
-    {
-      "name": "subscription stays needs_more even when the target signal is already delivered",
-      "profile": "cloud_compat",
-      "hookName": "SUBSCRIBE",
-      "hook": "::ANCHOR(@seller::listing.cmp)",
-      "now": "2026-04-27T00:00:00.000Z",
-      "signals": [
-        {
-          "source": "seller",
-          "signalName": "listing.cmp",
-          "receivedAt": "2026-04-26T00:00:00.000Z"
-        }
-      ],
-      "expect": {
-        "state": "needs_more",
-        "reasonContains": "delivered per"
-      }
-    },
-    {
       "name": "or composite delay anchors on earliest maturing branch (waiting)",
       "profile": "evm_strict",
       "hookName": "TRIGGER",
@@ -897,7 +837,7 @@
       "profile": "cloud_compat",
       "hookName": "BOTH",
       "hook": "buyer::(a.cmp +5s) & (b.cmp +10s) & c.cmp",
-      "now": "2026-04-27T00:00:00.000Z",
+      "now": "2026-04-27T00:00:00.900Z",
       "signals": [
         {
           "source": "buyer",
@@ -944,24 +884,6 @@
       }
     },
     {
-      "name": "subscription channel addressing ignores a same-named fact from another source class",
-      "profile": "cloud_compat",
-      "hookName": "SUBSCRIBE",
-      "hook": "::ANCHOR(@seller::listing.cmp)",
-      "now": "2026-04-27T00:00:00.000Z",
-      "signals": [
-        {
-          "source": "buyer",
-          "signalName": "listing.cmp",
-          "receivedAt": "2026-04-27T00:00:00.000Z"
-        }
-      ],
-      "expect": {
-        "state": "needs_more",
-        "reasonContains": "delivered per"
-      }
-    },
-    {
       "name": "decaying veto passes while the negated signal is absent",
       "profile": "evm_strict",
       "hookName": "WINDOW",
@@ -1005,7 +927,7 @@
     },
     {
       "name": "decaying veto still passes one millisecond before the negated delay matures",
-      "profile": "evm_strict",
+      "profile": "cloud_compat",
       "hookName": "WINDOW",
       "hook": "buyer::ship.cmp & ~(cancel.cmp +14d)",
       "now": "2026-05-10T23:59:59.999Z",
@@ -1160,6 +1082,175 @@
         "state": "impossible",
         "reasonContains": "negated condition exists: execute.approved+5s"
       }
+    },
+    {
+      "name": "or with every branch absent stays needs_more",
+      "profile": "evm_strict",
+      "hookName": "ANY",
+      "hook": "buyer::a.cmp | b.cmp",
+      "now": "2026-04-27T00:00:00.000Z",
+      "signals": [],
+      "expect": {
+        "state": "needs_more"
+      }
+    },
+    {
+      "name": "delay passes an absent operand through as needs_more",
+      "profile": "evm_strict",
+      "hookName": "TIMEOUT",
+      "hook": "buyer::a.cmp +5s",
+      "now": "2026-04-27T00:00:00.000Z",
+      "signals": [],
+      "expect": {
+        "state": "needs_more"
+      }
+    },
+    {
+      "name": "and with every operand absent stays needs_more",
+      "profile": "evm_strict",
+      "hookName": "ALL",
+      "hook": "buyer::a.cmp & b.cmp",
+      "now": "2026-04-27T00:00:00.000Z",
+      "signals": [],
+      "expect": {
+        "state": "needs_more"
+      }
+    },
+    {
+      "name": "filter admission with two live vetoes expires at the tighter maturity",
+      "profile": "evm_strict",
+      "gate": "filter",
+      "hookName": "ADMIT",
+      "hook": "buyer::execute.locked & ~(execute.approved +5s) & ~(execute.reviewed +10s)",
+      "now": "2026-04-27T00:00:04.000Z",
+      "signals": [
+        {
+          "source": "buyer",
+          "signalName": "execute.locked",
+          "receivedAt": "2026-04-27T00:00:02.000Z"
+        },
+        {
+          "source": "buyer",
+          "signalName": "execute.approved",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "source": "buyer",
+          "signalName": "execute.reviewed",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "state": "ready",
+        "readyAt": "2026-04-27T00:00:02.000Z",
+        "expiresAt": "2026-04-27T00:00:05.000Z"
+      }
+    },
+    {
+      "name": "or of two ready decaying-veto branches keeps earliest anchor and latest expiresAt",
+      "profile": "evm_strict",
+      "hookName": "OR_VETO_MAX",
+      "hook": "buyer::(a.cmp & ~(v1.cmp +5s)) | (b.cmp & ~(v2.cmp +10s))",
+      "now": "2026-04-27T00:00:02.000Z",
+      "signals": [
+        {
+          "source": "buyer",
+          "signalName": "a.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "source": "buyer",
+          "signalName": "b.cmp",
+          "receivedAt": "2026-04-27T00:00:01.000Z"
+        },
+        {
+          "source": "buyer",
+          "signalName": "v1.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "source": "buyer",
+          "signalName": "v2.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "state": "ready",
+        "readyAt": "2026-04-27T00:00:00.000Z",
+        "expiresAt": "2026-04-27T00:00:10.000Z"
+      }
+    },
+    {
+      "name": "or of a decaying-veto branch and an unbounded ready branch has no expiresAt",
+      "profile": "evm_strict",
+      "hookName": "OR_VETO_UNBOUNDED",
+      "hook": "buyer::(a.cmp & ~(v1.cmp +5s)) | b.cmp",
+      "now": "2026-04-27T00:00:02.000Z",
+      "signals": [
+        {
+          "source": "buyer",
+          "signalName": "a.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "source": "buyer",
+          "signalName": "b.cmp",
+          "receivedAt": "2026-04-27T00:00:01.000Z"
+        },
+        {
+          "source": "buyer",
+          "signalName": "v1.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "state": "ready",
+        "readyAt": "2026-04-27T00:00:00.000Z",
+        "expiresAt": null
+      }
+    },
+    {
+      "name": "future positive fact is ignored as needs_more",
+      "profile": "evm_strict",
+      "hookName": "FUTURE_POS",
+      "hook": "buyer::pay.cmp",
+      "now": "2026-04-27T00:00:05.000Z",
+      "signals": [
+        {
+          "source": "buyer",
+          "signalName": "pay.cmp",
+          "receivedAt": "2026-04-27T00:00:10.000Z"
+        }
+      ],
+      "expect": {
+        "state": "needs_more",
+        "readyAt": null,
+        "expiresAt": null
+      }
+    },
+    {
+      "name": "future negative fact is ignored so positive guard stays ready",
+      "profile": "evm_strict",
+      "hookName": "FUTURE_NEG",
+      "hook": "buyer::pay.cmp & ~refund.cmp",
+      "now": "2026-04-27T00:00:05.000Z",
+      "signals": [
+        {
+          "source": "buyer",
+          "signalName": "pay.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "source": "buyer",
+          "signalName": "refund.cmp",
+          "receivedAt": "2026-04-27T00:00:10.000Z"
+        }
+      ],
+      "expect": {
+        "state": "ready",
+        "readyAt": "2026-04-27T00:00:00.000Z",
+        "expiresAt": null
+      }
     }
   ],
   "invalidCases": [
@@ -1175,7 +1266,7 @@
       "profile": "cloud_compat",
       "hookName": "HOOK",
       "hook": "::main.cmp",
-      "messageContains": "empty source is only allowed"
+      "messageContains": "hook source must not be empty"
     },
     {
       "name": "single segment short name",
@@ -1211,97 +1302,6 @@
       "hookName": "HOOK",
       "hook": "buyer::pay.cmp +0s",
       "messageContains": "invalid duration"
-    },
-    {
-      "name": "outside entry is retired",
-      "profile": "cloud_compat",
-      "hookName": "HOOK",
-      "hook": "::OUTSIDE@(seller::main.cmp)",
-      "messageContains": "retired"
-    },
-    {
-      "name": "legacy anchor header form is retired",
-      "profile": "cloud_compat",
-      "hookName": "HOOK",
-      "hook": "::ANCHOR@(main.settle)",
-      "messageContains": "retired"
-    },
-    {
-      "name": "bare outsource is retired",
-      "profile": "cloud_compat",
-      "hookName": "HOOK",
-      "hook": "::OUTSOURCE@(seller::main.cmp)",
-      "messageContains": "retired"
-    },
-    {
-      "name": "bare outside is retired",
-      "profile": "cloud_compat",
-      "hookName": "HOOK",
-      "hook": "buyer::OUTSIDE",
-      "messageContains": "retired"
-    },
-    {
-      "name": "subscription mixed with operators is rejected",
-      "profile": "cloud_compat",
-      "hookName": "HOOK",
-      "hook": "::ANCHOR(@seller::main.cmp) & other.cmp",
-      "messageContains": "must be the complete hook condition"
-    },
-    {
-      "name": "headed subscription entry is rejected",
-      "profile": "cloud_compat",
-      "hookName": "HOOK",
-      "hook": "buyer::ANCHOR(@seller::main.cmp)",
-      "messageContains": "empty source header"
-    },
-    {
-      "name": "subscription target requires full signal name",
-      "profile": "cloud_compat",
-      "hookName": "HOOK",
-      "hook": "::ANCHOR(@seller::cmp)",
-      "messageContains": "stage.signal"
-    },
-    {
-      "name": "subscription source requires plain identifier",
-      "profile": "cloud_compat",
-      "hookName": "HOOK",
-      "hook": "::ANCHOR(@::listing.cmp)",
-      "messageContains": "plain identifier"
-    },
-    {
-      "name": "subscription target with extra separator is rejected",
-      "profile": "cloud_compat",
-      "hookName": "HOOK",
-      "hook": "::ANCHOR(@seller::main.cmp::extra)",
-      "messageContains": "stage.signal"
-    },
-    {
-      "name": "subscription target with embedded space is rejected",
-      "profile": "cloud_compat",
-      "hookName": "HOOK",
-      "hook": "::ANCHOR(@seller names::listing.cmp)",
-      "messageContains": "plain identifier"
-    },
-    {
-      "name": "subscription target with three signal segments is rejected",
-      "profile": "cloud_compat",
-      "hookName": "HOOK",
-      "hook": "::ANCHOR(@seller::a.b.c)",
-      "messageContains": "stage.signal"
-    },
-    {
-      "name": "oversized subscription target signal is rejected",
-      "profile": "cloud_compat",
-      "hookName": "HOOK",
-      "hook": "::ANCHOR(@seller::main.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)",
-      "messageContains": "maximum length of 100"
-    },
-    {
-      "name": "oversized subscription target source is rejected",
-      "profile": "cloud_compat",
-      "hookName": "HOOK",
-      "hook": "::ANCHOR(@sssssssssssssssssssssssssssssssssssss::main.cmp)",
-      "messageContains": "maximum length of 36"
     },
     {
       "name": "unparenthesized chained delay is rejected",
@@ -1361,11 +1361,11 @@
       "messageContains": "negation only supports direct signal references"
     },
     {
-      "name": "filter gate keeps the 30d delay cap",
+      "name": "filter gate keeps the 1825d delay cap",
       "profile": "evm_strict",
       "gate": "filter",
       "hookName": "ADMIT",
-      "hook": "buyer::~(a.cmp +31d)",
+      "hook": "buyer::~(a.cmp +1826d)",
       "messageContains": "exceeds the maximum allowed delay"
     },
     {
@@ -1460,6 +1460,152 @@
       "hookName": "hook name",
       "hook": "buyer::main.cmp",
       "messageContains": "hook_name must not contain whitespace"
+    },
+    {
+      "name": "filter gate rejects anchorless delay operand",
+      "profile": "evm_strict",
+      "gate": "filter",
+      "hookName": "ADMIT",
+      "hook": "buyer::(~a.cmp)+5s",
+      "messageContains": "delay requires a positive signal anchor"
+    },
+    {
+      "name": "filter gate rejects partially anchored OR inside delay operand",
+      "profile": "evm_strict",
+      "gate": "filter",
+      "hookName": "ADMIT",
+      "hook": "buyer::(~a.cmp | b.cmp)+5s",
+      "messageContains": "each OR branch must contain a positive signal anchor"
+    },
+    {
+      "name": "filter gate rejects unanchored OR inside delay operand",
+      "profile": "evm_strict",
+      "gate": "filter",
+      "hookName": "ADMIT",
+      "hook": "buyer::(~a.cmp | ~b.cmp)+5s",
+      "messageContains": "each OR branch must contain a positive signal anchor"
+    }
+  ],
+  "delayLiteralCases": [
+    {
+      "name": "one second",
+      "literal": "1s",
+      "seconds": 1
+    },
+    {
+      "name": "sub-minute seconds",
+      "literal": "59s",
+      "seconds": 59
+    },
+    {
+      "name": "minute-boundary seconds",
+      "literal": "60s",
+      "seconds": 60
+    },
+    {
+      "name": "one minute",
+      "literal": "1m",
+      "seconds": 60
+    },
+    {
+      "name": "minutes",
+      "literal": "90m",
+      "seconds": 5400
+    },
+    {
+      "name": "minutes at the 1825d cap",
+      "literal": "2628000m",
+      "seconds": 157680000
+    },
+    {
+      "name": "one hour",
+      "literal": "1h",
+      "seconds": 3600
+    },
+    {
+      "name": "hours at the 1825d cap",
+      "literal": "43800h",
+      "seconds": 157680000
+    },
+    {
+      "name": "one day",
+      "literal": "1d",
+      "seconds": 86400
+    },
+    {
+      "name": "observation window",
+      "literal": "14d",
+      "seconds": 1209600
+    },
+    {
+      "name": "cap in days",
+      "literal": "1825d",
+      "seconds": 157680000
+    },
+    {
+      "name": "cap in seconds",
+      "literal": "157680000s",
+      "seconds": 157680000
+    },
+    {
+      "name": "empty literal",
+      "literal": ""
+    },
+    {
+      "name": "bare integer",
+      "literal": "1"
+    },
+    {
+      "name": "bare unit",
+      "literal": "s"
+    },
+    {
+      "name": "zero duration",
+      "literal": "0s"
+    },
+    {
+      "name": "leading zero",
+      "literal": "05m"
+    },
+    {
+      "name": "signed duration",
+      "literal": "+5s"
+    },
+    {
+      "name": "fractional duration",
+      "literal": "1.5h"
+    },
+    {
+      "name": "week unit",
+      "literal": "10w"
+    },
+    {
+      "name": "non-ascii unit",
+      "literal": "1ü"
+    },
+    {
+      "name": "one second past the cap",
+      "literal": "157680001s"
+    },
+    {
+      "name": "1826 days",
+      "literal": "1826d"
+    },
+    {
+      "name": "i64 overflow",
+      "literal": "9223372036854775808d"
+    },
+    {
+      "name": "i64 max days",
+      "literal": "9223372036854775807d"
+    },
+    {
+      "name": "18-digit days",
+      "literal": "999999999999999999d"
+    },
+    {
+      "name": "uppercase unit",
+      "literal": "5S"
     }
   ],
   "replayCases": [
@@ -1489,7 +1635,7 @@
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f01"
                   }
                 ],
-                "orderTriggerKind": "mint",
+                "orderTriggerKind": "trigger",
                 "emitReady": true
               }
             ],
@@ -1719,7 +1865,7 @@
                     "arity": 2
                   }
                 ],
-                "orderTriggerKind": "mint",
+                "orderTriggerKind": "trigger",
                 "emitReady": true
               }
             ],
@@ -2042,7 +2188,7 @@
       }
     },
     {
-      "name": "flags-zero watcher on unmaterialized stage is skipped",
+      "name": "flags-zero watcher on unmaterialized stage is evaluated but not announced",
       "events": [
         {
           "eventName": "PlanRegistered",
@@ -2113,159 +2259,6 @@
       }
     },
     {
-      "name": "order-link birth derives child trigger readiness without child signal",
-      "events": [
-        {
-          "eventName": "PlanRegistered",
-          "blockNumber": 1,
-          "logIndex": 0,
-          "transactionHash": "0x01",
-          "plan": {
-            "planId": "0x0000000000000000000000000000000000000000000000000000000000000a07",
-            "zhixuId": "corpus-replay",
-            "version": "1",
-            "compiledHooks": [
-              {
-                "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b07",
-                "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c07",
-                "stageIdentifier": "stage",
-                "hookName": "BIRTH",
-                "orderTriggerKind": "mint",
-                "emitReady": true,
-                "instructions": [
-                  {
-                    "op": "SIGNAL",
-                    "sourceId": "0x000000000000000000000000000000000000000000000000000000000000d0b0",
-                    "signalId": "0x000000000000000000000000000000000000000000000000000000000000e0b0",
-                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f07"
-                  }
-                ]
-              }
-            ],
-            "dependencyIndex": {
-              "0x0000000000000000000000000000000000000000000000000000000000000f07": [
-                "0x0000000000000000000000000000000000000000000000000000000000000b07"
-              ]
-            }
-          }
-        },
-        {
-          "eventName": "PlanRegistered",
-          "blockNumber": 2,
-          "logIndex": 0,
-          "transactionHash": "0x02",
-          "plan": {
-            "planId": "0x0000000000000000000000000000000000000000000000000000000000000a17",
-            "zhixuId": "corpus-replay",
-            "version": "1",
-            "compiledHooks": [],
-            "dependencyIndex": {}
-          }
-        },
-        {
-          "eventName": "OrderRegistered",
-          "blockNumber": 3,
-          "logIndex": 0,
-          "transactionHash": "0x03",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a17",
-          "zhixuId": "corpus-replay",
-          "orderId": "origin-1",
-          "registeredAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "SignalSubmitted",
-          "blockNumber": 4,
-          "logIndex": 0,
-          "transactionHash": "0x04",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a17",
-          "zhixuId": "corpus-replay",
-          "orderId": "origin-1",
-          "sourceId": "0x000000000000000000000000000000000000000000000000000000000000d007",
-          "signalId": "0x000000000000000000000000000000000000000000000000000000000000e007",
-          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f07",
-          "senderId": "origin-sender",
-          "submittedAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "OrderRegistered",
-          "blockNumber": 5,
-          "logIndex": 0,
-          "transactionHash": "0x05",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a07",
-          "zhixuId": "corpus-replay",
-          "orderId": "link-child-1",
-          "registeredAt": "2026-04-27T00:00:01.000Z"
-        },
-        {
-          "eventName": "OrderTriggered",
-          "blockNumber": 6,
-          "logIndex": 0,
-          "transactionHash": "0x06",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a07",
-          "orderId": "link-child-1",
-          "triggerStageId": "0x0000000000000000000000000000000000000000000000000000000000000c07",
-          "sourceId": "0x000000000000000000000000000000000000000000000000000000000000d007",
-          "signalId": "0x000000000000000000000000000000000000000000000000000000000000e007",
-          "submitter": "origin-sender"
-        },
-        {
-          "eventName": "HookStatusChanged",
-          "blockNumber": 6,
-          "logIndex": 1,
-          "transactionHash": "0x06",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a07",
-          "zhixuId": "corpus-replay",
-          "orderId": "link-child-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b07",
-          "status": "ready"
-        },
-        {
-          "eventName": "HookReady",
-          "blockNumber": 6,
-          "logIndex": 2,
-          "transactionHash": "0x06",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a07",
-          "zhixuId": "corpus-replay",
-          "orderId": "link-child-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b07",
-          "stageIdentifier": "stage",
-          "hookName": "BIRTH"
-        },
-        {
-          "eventName": "StageMaterialized",
-          "blockNumber": 6,
-          "logIndex": 3,
-          "transactionHash": "0x06",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a07",
-          "orderId": "link-child-1",
-          "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c07",
-          "triggerHookId": "0x0000000000000000000000000000000000000000000000000000000000000b07",
-          "sourceId": "0x000000000000000000000000000000000000000000000000000000000000d007",
-          "signalId": "0x000000000000000000000000000000000000000000000000000000000000e007"
-        }
-      ],
-      "expect": {
-        "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a17::origin-1",
-        "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f07",
-        "senderId": "origin-sender",
-        "eventId": "4:0:0x04",
-        "observedCount": 1,
-        "mismatchCount": 0,
-        "observedEvents": [
-          "HookReady"
-        ],
-        "finalHookStatuses": {
-          "0x0000000000000000000000000000000000000000000000000000000000000a07::link-child-1": {
-            "0x0000000000000000000000000000000000000000000000000000000000000b07": "ready"
-          }
-        },
-        "stateOrderKeys": [
-          "0x0000000000000000000000000000000000000000000000000000000000000a17::origin-1",
-          "0x0000000000000000000000000000000000000000000000000000000000000a07::link-child-1"
-        ]
-      }
-    },
-    {
       "name": "outside trigger birth records the birth fact on the child order",
       "events": [
         {
@@ -2283,7 +2276,7 @@
                 "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c08",
                 "stageIdentifier": "stage",
                 "hookName": "BIRTH",
-                "orderTriggerKind": "mint",
+                "orderTriggerKind": "trigger",
                 "emitReady": true,
                 "instructions": [
                   {
@@ -2387,120 +2380,6 @@
         "finalHookStatuses": {
           "0x0000000000000000000000000000000000000000000000000000000000000a08::born-1": {
             "0x0000000000000000000000000000000000000000000000000000000000000b08": "ready"
-          }
-        }
-      }
-    },
-    {
-      "name": "dock birth records the entrance fact on the docked child order",
-      "events": [
-        {
-          "eventName": "PlanRegistered",
-          "blockNumber": 1,
-          "logIndex": 0,
-          "transactionHash": "0x01",
-          "plan": {
-            "planId": "0x0000000000000000000000000000000000000000000000000000000000000a09",
-            "zhixuId": "corpus-replay",
-            "version": "1",
-            "compiledHooks": [
-              {
-                "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b09",
-                "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c09",
-                "stageIdentifier": "stage",
-                "hookName": "ENTER",
-                "orderTriggerKind": "dock",
-                "emitReady": true,
-                "instructions": [
-                  {
-                    "op": "SIGNAL",
-                    "sourceId": "0x000000000000000000000000000000000000000000000000000000000000d0b0",
-                    "signalId": "0x000000000000000000000000000000000000000000000000000000000000e0b0",
-                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f09"
-                  }
-                ]
-              }
-            ],
-            "dependencyIndex": {
-              "0x0000000000000000000000000000000000000000000000000000000000000f09": [
-                "0x0000000000000000000000000000000000000000000000000000000000000b09"
-              ]
-            }
-          }
-        },
-        {
-          "eventName": "OrderRegistered",
-          "blockNumber": 2,
-          "logIndex": 0,
-          "transactionHash": "0x02",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a09",
-          "zhixuId": "corpus-replay",
-          "orderId": "dock-1",
-          "registeredAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "SignalSubmitted",
-          "blockNumber": 3,
-          "logIndex": 0,
-          "transactionHash": "0x03",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a09",
-          "zhixuId": "corpus-replay",
-          "orderId": "dock-1",
-          "sourceId": "0x000000000000000000000000000000000000000000000000000000000000d009",
-          "signalId": "0x000000000000000000000000000000000000000000000000000000000000e009",
-          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f09",
-          "senderId": "docking-module",
-          "submittedAt": "2026-04-27T00:00:01.000Z"
-        },
-        {
-          "eventName": "HookStatusChanged",
-          "blockNumber": 3,
-          "logIndex": 1,
-          "transactionHash": "0x03",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a09",
-          "zhixuId": "corpus-replay",
-          "orderId": "dock-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b09",
-          "status": "ready"
-        },
-        {
-          "eventName": "HookReady",
-          "blockNumber": 3,
-          "logIndex": 2,
-          "transactionHash": "0x03",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a09",
-          "zhixuId": "corpus-replay",
-          "orderId": "dock-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b09",
-          "stageIdentifier": "stage",
-          "hookName": "ENTER"
-        },
-        {
-          "eventName": "StageMaterialized",
-          "blockNumber": 3,
-          "logIndex": 3,
-          "transactionHash": "0x03",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a09",
-          "orderId": "dock-1",
-          "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c09",
-          "triggerHookId": "0x0000000000000000000000000000000000000000000000000000000000000b09",
-          "sourceId": "0x000000000000000000000000000000000000000000000000000000000000d009",
-          "signalId": "0x000000000000000000000000000000000000000000000000000000000000e009"
-        }
-      ],
-      "expect": {
-        "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a09::dock-1",
-        "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f09",
-        "senderId": "docking-module",
-        "eventId": "3:0:0x03",
-        "observedCount": 1,
-        "mismatchCount": 0,
-        "observedEvents": [
-          "HookReady"
-        ],
-        "finalHookStatuses": {
-          "0x0000000000000000000000000000000000000000000000000000000000000a09::dock-1": {
-            "0x0000000000000000000000000000000000000000000000000000000000000b09": "ready"
           }
         }
       }
@@ -3482,78 +3361,6 @@
       }
     },
     {
-      "name": "dock hook ready without the entrance fact is a missing observation",
-      "events": [
-        {
-          "eventName": "PlanRegistered",
-          "blockNumber": 1,
-          "logIndex": 0,
-          "transactionHash": "0x21",
-          "plan": {
-            "planId": "0x0000000000000000000000000000000000000000000000000000000000000a31",
-            "zhixuId": "corpus-replay-dock-orphan",
-            "version": "1",
-            "compiledHooks": [
-              {
-                "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b31",
-                "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c31",
-                "stageIdentifier": "stage",
-                "hookName": "ENTER",
-                "orderTriggerKind": "dock",
-                "emitReady": true,
-                "instructions": [
-                  {
-                    "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d31",
-                    "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e31",
-                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f31"
-                  }
-                ]
-              }
-            ],
-            "dependencyIndex": {
-              "0x0000000000000000000000000000000000000000000000000000000000000f31": [
-                "0x0000000000000000000000000000000000000000000000000000000000000b31"
-              ]
-            }
-          }
-        },
-        {
-          "eventName": "OrderRegistered",
-          "blockNumber": 2,
-          "logIndex": 0,
-          "transactionHash": "0x22",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a31",
-          "zhixuId": "corpus-replay-dock-orphan",
-          "orderId": "orphan-1",
-          "registeredAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "HookReady",
-          "blockNumber": 3,
-          "logIndex": 0,
-          "transactionHash": "0x23",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a31",
-          "zhixuId": "corpus-replay-dock-orphan",
-          "orderId": "orphan-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b31",
-          "stageIdentifier": "stage",
-          "hookName": "ENTER"
-        }
-      ],
-      "expect": {
-        "observedCount": 0,
-        "mismatchCount": 1,
-        "mismatchDetails": [
-          {
-            "reason": "missing-observed",
-            "hook": "0x0000000000000000000000000000000000000000000000000000000000000a31::orphan-1::0x0000000000000000000000000000000000000000000000000000000000000b31",
-            "occurrence": 0
-          }
-        ]
-      }
-    },
-    {
       "name": "timer poke without an evaluation clock fails loudly",
       "events": [
         {
@@ -4260,6 +4067,278 @@
         "eventId": "3:0:0x03",
         "observedCount": 1,
         "mismatchCount": 0
+      }
+    },
+    {
+      "name": "or arms maturing at the same moment surface one dueAt",
+      "events": [
+        {
+          "eventName": "PlanRegistered",
+          "blockNumber": 1,
+          "logIndex": 0,
+          "transactionHash": "0x01",
+          "plan": {
+            "planId": "0x0000000000000000000000000000000000000000000000000000000000000a40",
+            "zhixuId": "corpus-replay-or-tie",
+            "version": "1",
+            "compiledHooks": [
+              {
+                "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b40",
+                "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c40",
+                "stageIdentifier": "main",
+                "hookName": "OR_TIE",
+                "instructions": [
+                  {
+                    "op": "SIGNAL",
+                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d40",
+                    "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e40",
+                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f40"
+                  },
+                  {
+                    "op": "DELAY",
+                    "delaySeconds": 5
+                  },
+                  {
+                    "op": "SIGNAL",
+                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d41",
+                    "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e41",
+                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f41"
+                  },
+                  {
+                    "op": "DELAY",
+                    "delaySeconds": 5
+                  },
+                  {
+                    "op": "OR",
+                    "arity": 2
+                  }
+                ],
+                "orderTriggerKind": "none",
+                "emitReady": true
+              }
+            ],
+            "dependencyIndex": {
+              "0x0000000000000000000000000000000000000000000000000000000000000f40": [
+                "0x0000000000000000000000000000000000000000000000000000000000000b40"
+              ],
+              "0x0000000000000000000000000000000000000000000000000000000000000f41": [
+                "0x0000000000000000000000000000000000000000000000000000000000000b40"
+              ]
+            }
+          }
+        },
+        {
+          "eventName": "OrderRegistered",
+          "blockNumber": 2,
+          "logIndex": 0,
+          "transactionHash": "0x02",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a40",
+          "zhixuId": "corpus-replay-or-tie",
+          "orderId": "order-1",
+          "registeredAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "eventName": "SignalSubmitted",
+          "blockNumber": 3,
+          "logIndex": 0,
+          "transactionHash": "0x03",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a40",
+          "zhixuId": "corpus-replay-or-tie",
+          "orderId": "order-1",
+          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d40",
+          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e40",
+          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f40",
+          "senderId": "first-arm-executor",
+          "submittedAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "eventName": "HookStatusChanged",
+          "blockNumber": 4,
+          "logIndex": 0,
+          "transactionHash": "0x04",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a40",
+          "zhixuId": "corpus-replay-or-tie",
+          "orderId": "order-1",
+          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b40",
+          "status": "wait",
+          "dueAt": "2026-04-27T00:00:05.000Z"
+        },
+        {
+          "eventName": "SignalSubmitted",
+          "blockNumber": 5,
+          "logIndex": 0,
+          "transactionHash": "0x05",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a40",
+          "zhixuId": "corpus-replay-or-tie",
+          "orderId": "order-1",
+          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d41",
+          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e41",
+          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f41",
+          "senderId": "second-arm-executor",
+          "submittedAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "eventName": "TimerPoked",
+          "blockNumber": 6,
+          "logIndex": 0,
+          "transactionHash": "0x06",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a40",
+          "zhixuId": "corpus-replay-or-tie",
+          "orderId": "order-1",
+          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b40",
+          "pokedAt": "2026-04-27T00:00:06.000Z"
+        },
+        {
+          "eventName": "HookReady",
+          "blockNumber": 7,
+          "logIndex": 0,
+          "transactionHash": "0x07",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a40",
+          "zhixuId": "corpus-replay-or-tie",
+          "orderId": "order-1",
+          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b40",
+          "stageIdentifier": "main",
+          "hookName": "OR_TIE"
+        }
+      ],
+      "expect": {
+        "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a40::order-1",
+        "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f40",
+        "senderId": "first-arm-executor",
+        "eventId": "3:0:0x03",
+        "observedCount": 2,
+        "mismatchCount": 0,
+        "observedEvents": [
+          "HookStatusChanged",
+          "HookReady"
+        ],
+        "waitDueAt": "2026-04-27T00:00:05.000Z",
+        "finalHookStatuses": {
+          "0x0000000000000000000000000000000000000000000000000000000000000a40::order-1": {
+            "0x0000000000000000000000000000000000000000000000000000000000000b40": "ready"
+          }
+        }
+      }
+    },
+    {
+      "name": "terminal ready latch absorbs a late negative fact",
+      "events": [
+        {
+          "eventName": "PlanRegistered",
+          "blockNumber": 1,
+          "logIndex": 0,
+          "transactionHash": "0x01",
+          "plan": {
+            "planId": "0x0000000000000000000000000000000000000000000000000000000000000a41",
+            "zhixuId": "corpus-replay-latch",
+            "version": "1",
+            "compiledHooks": [
+              {
+                "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b41",
+                "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c41",
+                "stageIdentifier": "main",
+                "hookName": "LATCH",
+                "instructions": [
+                  {
+                    "op": "SIGNAL",
+                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d42",
+                    "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e42",
+                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f42"
+                  },
+                  {
+                    "op": "SIGNAL",
+                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d43",
+                    "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e43",
+                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f43"
+                  },
+                  {
+                    "op": "NOT"
+                  },
+                  {
+                    "op": "AND",
+                    "arity": 2
+                  }
+                ],
+                "orderTriggerKind": "none",
+                "emitReady": true
+              }
+            ],
+            "dependencyIndex": {
+              "0x0000000000000000000000000000000000000000000000000000000000000f42": [
+                "0x0000000000000000000000000000000000000000000000000000000000000b41"
+              ],
+              "0x0000000000000000000000000000000000000000000000000000000000000f43": [
+                "0x0000000000000000000000000000000000000000000000000000000000000b41"
+              ]
+            }
+          }
+        },
+        {
+          "eventName": "OrderRegistered",
+          "blockNumber": 2,
+          "logIndex": 0,
+          "transactionHash": "0x02",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a41",
+          "zhixuId": "corpus-replay-latch",
+          "orderId": "order-1",
+          "registeredAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "eventName": "SignalSubmitted",
+          "blockNumber": 3,
+          "logIndex": 0,
+          "transactionHash": "0x03",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a41",
+          "zhixuId": "corpus-replay-latch",
+          "orderId": "order-1",
+          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d42",
+          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e42",
+          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f42",
+          "senderId": "positive-executor",
+          "submittedAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "eventName": "HookReady",
+          "blockNumber": 4,
+          "logIndex": 0,
+          "transactionHash": "0x04",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a41",
+          "zhixuId": "corpus-replay-latch",
+          "orderId": "order-1",
+          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b41",
+          "stageIdentifier": "main",
+          "hookName": "LATCH"
+        },
+        {
+          "eventName": "SignalSubmitted",
+          "blockNumber": 5,
+          "logIndex": 0,
+          "transactionHash": "0x05",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a41",
+          "zhixuId": "corpus-replay-latch",
+          "orderId": "order-1",
+          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d43",
+          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e43",
+          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f43",
+          "senderId": "late-negative-executor",
+          "submittedAt": "2026-04-27T00:00:30.000Z"
+        }
+      ],
+      "expect": {
+        "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a41::order-1",
+        "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f42",
+        "senderId": "positive-executor",
+        "eventId": "3:0:0x03",
+        "observedCount": 1,
+        "mismatchCount": 0,
+        "observedEvents": [
+          "HookReady"
+        ],
+        "finalHookStatuses": {
+          "0x0000000000000000000000000000000000000000000000000000000000000a41::order-1": {
+            "0x0000000000000000000000000000000000000000000000000000000000000b41": "ready"
+          }
+        }
       }
     }
   ]
