@@ -71,49 +71,57 @@ pub fn signal_atoms(expr: &Expr, source: &str) -> Vec<String> {
 
 pub fn positive_signal_atoms(expr: &Expr, source: &str) -> Vec<String> {
     let mut out = Vec::new();
-    fn walk(expr: &Expr, source: &str, out: &mut Vec<String>) {
+    fn walk(expr: &Expr, source: &str, positive: bool, out: &mut Vec<String>) {
         match expr {
-            Expr::Signal(signal) => out.push(format!("{source}::{signal}")),
-            Expr::Not(_) => {}
-            Expr::Delay { expr, .. } => walk(expr, source, out),
+            Expr::Signal(signal) => {
+                if positive {
+                    out.push(format!("{source}::{signal}"));
+                }
+            }
+            Expr::Not(inner) => walk(inner, source, !positive, out),
+            Expr::Delay { expr, .. } => walk(expr, source, positive, out),
             Expr::And(terms) | Expr::Or(terms) => {
                 for term in terms {
-                    walk(term, source, out);
+                    walk(term, source, positive, out);
                 }
             }
         }
     }
-    walk(expr, source, &mut out);
+    walk(expr, source, true, &mut out);
     out
 }
 
-/// 合取语境正位原子（见证必经集用）：与 `positive_signal_atoms` 的差别只在
-/// 不下降 Or——析取语境里没有任何单个原子是见证的必要条件（`(a|b)` 的见证
-/// 可只经 b），把析取臂的原子当必经项剪枝会误剪仍能长出见证的子树。
 pub fn conjunctive_positive_atoms(expr: &Expr, source: &str) -> Vec<String> {
     let mut out = Vec::new();
-    fn walk(expr: &Expr, source: &str, out: &mut Vec<String>) {
+    fn walk(expr: &Expr, source: &str, positive: bool, out: &mut Vec<String>) {
         match expr {
-            Expr::Signal(signal) => out.push(format!("{source}::{signal}")),
-            Expr::Not(_) => {}
-            Expr::Delay { expr, .. } => walk(expr, source, out),
-            Expr::And(terms) => {
-                for term in terms {
-                    walk(term, source, out);
+            Expr::Signal(signal) => {
+                if positive {
+                    out.push(format!("{source}::{signal}"));
                 }
             }
-            Expr::Or(_) => {}
+            Expr::Not(inner) => walk(inner, source, !positive, out),
+            Expr::Delay { expr, .. } => walk(expr, source, positive, out),
+            Expr::And(terms) => {
+                if positive {
+                    for term in terms {
+                        walk(term, source, true, out);
+                    }
+                }
+            }
+            Expr::Or(terms) => {
+                if !positive {
+                    for term in terms {
+                        walk(term, source, false, out);
+                    }
+                }
+            }
         }
     }
-    walk(expr, source, &mut out);
+    walk(expr, source, true, &mut out);
     out
 }
 
-/// 落地位阻断项的原子集：只认合取语境正位上的直接负门（~x），且该原子
-/// 在整个表达式里再无任何正位出现——析取臂内的否定（A|~x）可由另一臂
-/// 救活、正负同位的原子（x&…&~x、(x+d)&~x）落地也可能是成真条件，都
-/// 不是「落地即永死」的阻断项。时间窗负位（~(x+d)）随时间翻转、不随落
-/// 地关死；否定下不下降 Or。
 pub fn negative_signal_atoms(expr: &Expr, source: &str) -> Vec<String> {
     fn conjunctive_negations(expr: &Expr, source: &str, out: &mut Vec<String>) {
         match expr {
@@ -130,23 +138,14 @@ pub fn negative_signal_atoms(expr: &Expr, source: &str) -> Vec<String> {
             Expr::Or(_) | Expr::Delay { .. } | Expr::Signal(_) => {}
         }
     }
-    fn appears_positive(expr: &Expr, source: &str, atom: &str, positive: bool) -> bool {
-        match expr {
-            Expr::Signal(signal) => positive && format!("{source}::{signal}") == atom,
-            Expr::Not(inner) => appears_positive(inner, source, atom, !positive),
-            Expr::Delay { expr, .. } => appears_positive(expr, source, atom, positive),
-            Expr::And(terms) | Expr::Or(terms) => terms
-                .iter()
-                .any(|term| appears_positive(term, source, atom, positive)),
-        }
-    }
+    let positives: BTreeSet<String> = positive_signal_atoms(expr, source).into_iter().collect();
     let mut candidates = Vec::new();
     conjunctive_negations(expr, source, &mut candidates);
     candidates.sort_unstable();
     candidates.dedup();
     candidates
         .into_iter()
-        .filter(|atom| !appears_positive(expr, source, atom, true))
+        .filter(|atom| !positives.contains(atom))
         .collect()
 }
 
