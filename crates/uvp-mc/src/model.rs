@@ -4,7 +4,7 @@
 //! uvp-hook-dsl 的真求值器以具体时间戳进行，语义层无双源；求值错误响
 //! 亮上抛，绝不折算成「未就绪」。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, TimeZone, Utc};
 use uvp_hook_dsl::{DecodedCompiledHook, EvalState};
@@ -13,15 +13,17 @@ use crate::vocab::{DelaySite, Vocabulary};
 use crate::{McError, Result};
 
 pub const EPOCH_BASE_SECS: i64 = 1735689600;
+pub const EPOCH_BASE_MS: i64 = EPOCH_BASE_SECS * 1000;
+const MS_PER_SEC: i64 = 1000;
 
 pub fn epoch_to_dt(epoch: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(EPOCH_BASE_SECS + epoch, 0)
+    Utc.timestamp_millis_opt(EPOCH_BASE_MS + epoch)
         .single()
         .expect("model-check epochs stay inside the DateTime range")
 }
 
 pub fn dt_to_epoch(dt: DateTime<Utc>) -> i64 {
-    dt.timestamp() - EPOCH_BASE_SECS
+    dt.timestamp_millis() - EPOCH_BASE_MS
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -114,7 +116,7 @@ fn delay_deadlines(
         let Some(ready_at) = outcome.ready_at else {
             continue;
         };
-        let candidate = dt_to_epoch(ready_at) + site.duration_seconds;
+        let candidate = dt_to_epoch(ready_at) + site.duration_seconds.saturating_mul(MS_PER_SEC);
         if candidate > now {
             future.push(candidate);
         } else if candidate == now {
@@ -169,11 +171,20 @@ pub fn enabled_actions(
             .any(|(i, epoch)| universe[i] && relevant[i] && epoch.is_none());
         if at_boundary && has_unlanded_relevant {
             let mut cuts = vec![state.now, to_epoch];
-            for &deadline in &deadlines {
+            let mut frontier: Vec<i64> = deadlines.clone();
+            let mut seen: BTreeSet<i64> = frontier.iter().copied().collect();
+            while let Some(point) = frontier.pop() {
                 for site in delay_sites {
-                    let critical = deadline.saturating_sub(site.duration_seconds);
-                    if critical > state.now && critical < to_epoch {
-                        cuts.push(critical);
+                    let dur_ms = site.duration_seconds.saturating_mul(MS_PER_SEC);
+                    if dur_ms <= 0 {
+                        continue;
+                    }
+                    let critical = point.saturating_sub(dur_ms);
+                    if critical > state.now && seen.insert(critical) {
+                        if critical < to_epoch {
+                            cuts.push(critical);
+                        }
+                        frontier.push(critical);
                     }
                 }
             }

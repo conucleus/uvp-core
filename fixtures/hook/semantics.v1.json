@@ -466,7 +466,8 @@
         }
       ],
       "expect": {
-        "state": "ready"
+        "state": "ready",
+        "readyAt": "2026-04-27T00:00:00.000Z"
       }
     },
     {

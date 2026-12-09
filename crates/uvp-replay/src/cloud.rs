@@ -548,33 +548,45 @@ mod tests {
 
     #[test]
     fn malformed_ast_fails_loudly() {
-        let result = replay_compiled_hook(CloudReplayRequest {
+        let err = replay_compiled_hook(CloudReplayRequest {
             ast: json!({"schemaVersion": "uvp.cloudAst.v1", "mode": "normal"}),
             gate: None,
             facts: vec![],
             now: iso(0),
-        });
-        assert!(result.is_err());
+        })
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("missing field") || err.to_string().contains("source"),
+            "unexpected error: {err}"
+        );
     }
 
     #[test]
     fn malformed_fact_identity_fails_loudly() {
-        let result = walk(
+        let err = walk(
             READY_FIRST,
             &[("not-a-two-part-signal", iso(3600))],
             &iso(0),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("signal") || err.to_string().contains("stage"),
+            "unexpected error: {err}"
         );
-        assert!(result.is_err());
     }
 
     #[test]
     fn malformed_timestamp_fails_loudly() {
-        let result = walk(
+        let err = walk(
             READY_FIRST,
             &[("b.ready", "not-a-timestamp".to_string())],
             &iso(0),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("timestamp") || err.to_string().contains("RFC3339"),
+            "unexpected error: {err}"
         );
-        assert!(result.is_err());
     }
 
     #[test]
@@ -588,13 +600,17 @@ mod tests {
         .expect("filter expression must compile")
         .cloud_ast;
 
-        let default_hook = replay_compiled_hook(CloudReplayRequest {
+        let default_hook_err = replay_compiled_hook(CloudReplayRequest {
             ast: ast.clone(),
             gate: None,
             facts: vec![],
             now: iso(0),
-        });
-        assert!(default_hook.is_err());
+        })
+        .unwrap_err();
+        assert!(
+            default_hook_err.to_string().contains("decaying") || default_hook_err.to_string().contains("AND"),
+            "unexpected default hook gate error: {default_hook_err}"
+        );
 
         let filtered = replay_compiled_hook(CloudReplayRequest {
             ast: ast.clone(),
@@ -605,12 +621,16 @@ mod tests {
         .expect("filter gate must replay bare veto");
         assert_eq!(filtered.status, STATUS_READY);
 
-        let unknown = replay_compiled_hook(CloudReplayRequest {
+        let unknown_err = replay_compiled_hook(CloudReplayRequest {
             ast,
             gate: Some("bogus".to_string()),
             facts: vec![],
             now: iso(0),
-        });
-        assert!(unknown.is_err());
+        })
+        .unwrap_err();
+        assert!(
+            unknown_err.to_string().contains("gate") || unknown_err.to_string().contains("bogus"),
+            "unexpected unknown gate error: {unknown_err}"
+        );
     }
 }

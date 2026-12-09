@@ -85,48 +85,18 @@ struct DockVectorExpected {
     doc_hash: String,
     from: DockEndpoint,
     to: DockTarget,
-    outputs: Vec<DockOutput>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DockEndpoint {
     zhixu: String,
-    source: String,
-    source_id: String,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DockTarget {
     zhixu: String,
-    stage: String,
-    stage_id: String,
-    source: String,
-    source_id: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DockOutput {
-    signal: String,
-    signal_id: String,
-    source_id: String,
-    stage_id: String,
-    target_order_relation: u8,
-    atoms: Vec<DockAtom>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DockAtom {
-    source: String,
-    source_id: String,
-    stage: String,
-    stage_id: String,
-    signal: String,
-    signal_id: String,
-    target_order_relation: u8,
 }
 
 #[test]
@@ -221,78 +191,10 @@ fn dock_identity_matches_every_pinned_cell() {
             cell.name
         );
         assert_eq!(
-            uvp_ir::keccak256_utf8_hex(&cell.expected.from.source),
-            cell.expected.from.source_id,
-            "{}: from.sourceId diverged from the pinned vector",
-            cell.name
-        );
-        assert_eq!(
             uvp_ir::derive_definition_uid(&cell.input.to).unwrap(),
             cell.expected.to.zhixu,
             "{}: to.zhixu uid diverged from the pinned vector",
             cell.name
         );
-        assert_eq!(
-            uvp_ir::keccak256_utf8_hex(&cell.expected.to.stage),
-            cell.expected.to.stage_id,
-            "{}: to.stageId diverged from the pinned vector",
-            cell.name
-        );
-        assert_eq!(
-            uvp_ir::keccak256_utf8_hex(&cell.expected.to.source),
-            cell.expected.to.source_id,
-            "{}: to.sourceId diverged from the pinned vector",
-            cell.name
-        );
-        for output in &cell.expected.outputs {
-            let full_output_signal = format!("{}.{}", cell.expected.to.stage, output.signal);
-            assert_eq!(
-                uvp_ir::keccak256_utf8_hex(&full_output_signal),
-                output.signal_id,
-                "{}: output {} signalId diverged",
-                cell.name,
-                output.signal
-            );
-            assert_eq!(
-                output.source_id, cell.expected.to.source_id,
-                "{}: output {} sourceId diverged",
-                cell.name, output.signal
-            );
-            assert_eq!(
-                output.stage_id, cell.expected.to.stage_id,
-                "{}: output {} stageId diverged",
-                cell.name, output.signal
-            );
-            assert_eq!(
-                output.target_order_relation, 0,
-                "{}: output {} targetOrderRelation diverged",
-                cell.name, output.signal
-            );
-            for atom in &output.atoms {
-                assert_eq!(
-                    uvp_ir::keccak256_utf8_hex(&atom.source),
-                    atom.source_id,
-                    "{}: atom sourceId diverged",
-                    cell.name
-                );
-                assert_eq!(
-                    uvp_ir::keccak256_utf8_hex(&atom.stage),
-                    atom.stage_id,
-                    "{}: atom stageId diverged",
-                    cell.name
-                );
-                assert_eq!(
-                    uvp_ir::keccak256_utf8_hex(&format!("{}.{}", atom.stage, atom.signal)),
-                    atom.signal_id,
-                    "{}: atom signalId diverged",
-                    cell.name
-                );
-                assert_eq!(
-                    atom.target_order_relation, 0,
-                    "{}: atom targetOrderRelation diverged",
-                    cell.name
-                );
-            }
-        }
     }
 }

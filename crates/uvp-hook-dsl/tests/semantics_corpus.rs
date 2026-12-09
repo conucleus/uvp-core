@@ -184,13 +184,11 @@ fn evaluates_semantic_corpus() {
         let output_value = serde_json::to_value(&output).expect("eval output should serialize");
 
         assert_eq!(output_value["state"], case.expect.state, "{}", case.name);
-        if case.expect.ready_at.is_some() {
-            assert_eq!(
-                output.ready_at, case.expect.ready_at,
-                "readyAt mismatch: {}",
-                case.name
-            );
-        }
+        assert_eq!(
+            output.ready_at, case.expect.ready_at,
+            "readyAt mismatch: {}",
+            case.name
+        );
         assert_eq!(
             output.expires_at, case.expect.expires_at,
             "expiresAt mismatch: {}",
@@ -258,7 +256,14 @@ fn parses_delay_literal_corpus() {
                 assert_eq!(seconds, expected, "{}", case.name);
             }
             None => {
-                assert!(result.is_err(), "{} must be rejected", case.name);
+                let err = result
+                    .expect_err(&format!("{} must be rejected", case.name))
+                    .to_string();
+                assert!(
+                    err.contains("duration") || err.contains("delay") || err.contains("syntax") || err.contains("unexpected") || err.contains("invalid"),
+                    "{} unexpected error: {err}",
+                    case.name
+                );
             }
         }
     }

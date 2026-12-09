@@ -361,8 +361,13 @@ fn signed_raw_duration_is_rejected_at_decode() {
         err.to_string().contains("invalid duration"),
         "unexpected error: {err}"
     );
-    assert!(duration_to_seconds("+5s").is_err());
-    assert!(duration_to_seconds("-5s").is_err());
+    for raw in ["+5s", "-5s"] {
+        let err = duration_to_seconds(raw).unwrap_err();
+        assert!(
+            err.to_string().contains("invalid duration"),
+            "unexpected error for {raw:?}: {err}"
+        );
+    }
 }
 
 #[test]
@@ -472,7 +477,11 @@ fn duration_with_multibyte_tail_fails_bounded_instead_of_panicking() {
             "unexpected error for {raw:?}: {err}"
         );
     }
-    assert!(duration_to_seconds("10x").is_err());
+    let bad_unit = duration_to_seconds("10x").unwrap_err();
+    assert!(
+        bad_unit.to_string().contains("invalid duration"),
+        "unexpected error for \"10x\": {bad_unit}"
+    );
     assert_eq!(duration_to_seconds("48h").unwrap(), 48 * 60 * 60);
     assert_eq!(duration_to_seconds("1825d").unwrap(), 1825 * 24 * 60 * 60);
 }

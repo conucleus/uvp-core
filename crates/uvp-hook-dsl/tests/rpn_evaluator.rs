@@ -210,14 +210,12 @@ fn rpn_evaluator_matches_full_semantic_corpus_eval_cases() {
                 "corpus expect.state mismatch on {}",
                 case.name
             );
-            if let Some(expected_ready) = &case.expect.ready_at {
-                assert_eq!(
-                    actual.ready_at,
-                    Some(iso_to_unix_seconds(expected_ready)),
-                    "corpus expect.readyAt mismatch on {}",
-                    case.name
-                );
-            }
+            assert_eq!(
+                actual.ready_at,
+                case.expect.ready_at.as_deref().map(iso_to_unix_seconds),
+                "corpus expect.readyAt mismatch on {}",
+                case.name
+            );
             assert_eq!(
                 actual.expires_at,
                 case.expect.expires_at.as_deref().map(iso_to_unix_seconds),

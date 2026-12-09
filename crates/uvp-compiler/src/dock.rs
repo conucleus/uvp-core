@@ -111,6 +111,22 @@ pub fn compile_dock_artifact(dock_value: &Value, published_value: &Value) -> Doc
             format!("stage {to_stage_name:?} must not declare a non-empty trigger"),
         ));
     }
+    let to_stage_is_dynamic = to_stage
+        .executor
+        .as_ref()
+        .and_then(|exec| exec.supplier_id.as_deref())
+        .map(str::trim)
+        .unwrap_or("")
+        .is_empty();
+    if to_stage_is_dynamic && !to_stage.receive_signals.is_empty() {
+        issues.push(DockIssue::new(
+            "DK013",
+            "spec.to.stage",
+            format!(
+                "dynamic dock target stage {to_stage_name:?} must not declare receiveSignals (dock-controller is a signal bridge, not an executable delivery endpoint)"
+            ),
+        ));
+    }
 
     let mut outputs = Vec::new();
     for (signal, expression) in &dock.spec.signal_map {
@@ -611,10 +627,7 @@ mod tests {
                             { "name": "start" },
                             { "name": "submit" },
                             { "name": "cancel" }
-                        ],
-                        "receiveSignals": {
-                            "START": "initiator::birth_stage.created"
-                        }
+                        ]
                     }
                 ]
             }
@@ -841,5 +854,41 @@ mod tests {
             issues.iter().any(|issue| issue.code == "DK018"),
             "expected DK018, got {issues:?}"
         );
+    }
+
+    #[test]
+    fn dock_golden_vectors_match_compiler_output() {
+        let raw = include_str!("../../../fixtures/commitments/golden-vectors.v1.json");
+        let root: Value = serde_json::from_str(raw).expect("golden vectors json");
+        let dock_vectors = root["dockVectors"].as_array().expect("dockVectors array");
+        assert!(!dock_vectors.is_empty());
+        for cell in dock_vectors {
+            let name = cell["name"].as_str().unwrap_or("unnamed");
+            let from_def = &cell["input"]["from"];
+            let to_def = &cell["input"]["to"];
+            let from_uid = uvp_ir::derive_definition_uid(from_def).expect("from uid");
+            let to_uid = uvp_ir::derive_definition_uid(to_def).expect("to uid");
+            let published = json!([
+                { "uid": from_uid, "definition": from_def },
+                { "uid": to_uid, "definition": to_def }
+            ]);
+            let artifact = compile_dock_artifact(&cell["input"]["dock"], &published)
+                .unwrap_or_else(|issues| panic!("{name}: compile_dock_artifact failed: {issues:?}"));
+            let expected = &cell["expected"];
+            assert_eq!(artifact["dkid"], expected["dkid"], "{name}: dkid");
+            assert_eq!(artifact["docHash"], expected["docHash"], "{name}: docHash");
+            assert_eq!(artifact["from"], expected["from"], "{name}: from");
+            assert_eq!(artifact["to"], expected["to"], "{name}: to");
+            let actual_outputs = artifact["signalMap"].as_array().expect("signalMap");
+            let expected_outputs = expected["outputs"].as_array().expect("expected outputs");
+            assert_eq!(actual_outputs.len(), expected_outputs.len(), "{name}: outputs len");
+            for (actual, exp) in actual_outputs.iter().zip(expected_outputs.iter()) {
+                assert_eq!(actual["signal"], exp["signal"], "{name}: signal");
+                assert_eq!(actual["signalId"], exp["signalId"], "{name}: signalId");
+                assert_eq!(actual["sourceId"], exp["sourceId"], "{name}: sourceId");
+                assert_eq!(actual["stageId"], exp["stageId"], "{name}: stageId");
+                assert_eq!(actual["atoms"], exp["atoms"], "{name}: atoms");
+            }
+        }
     }
 }
