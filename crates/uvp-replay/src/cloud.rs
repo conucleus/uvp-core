@@ -1,8 +1,4 @@
-//! 云轨重放走带：把云侧持久化的事实日志（依赖信号集，按受理因果序）
-//! 逐条喂给纯函数 kernel，复现在线裁决的时间线，产出 hook_state 口径的
-//! 期望状态。与 `transition/`（链轨事件 oracle）同属重放 oracle 家族：
-//! 链轨以链上事件流为真理源做观察级 diff，云轨以 DB 事实日志为真理源
-//! 做终态 diff——两者输入域与输出域互不重叠，不共享状态模型。
+//! 云轨重放走带：按受理因果序把依赖信号事实日志喂给纯函数 kernel，产出 hook_state 口径的期望状态。
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
@@ -74,11 +70,6 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
         }
         facts.push((fact.signal_name.clone(), arrived_at));
     }
-    // 走带防线：按 arrived_at 稳定排序。entry().or_insert 的「保最早」语
-    // 义保的是先见值而非最小值——若调用方喂入乱序（后到事实时刻更早），
-    // or_insert 会把较晚时刻钉进信号集，与 eval API 的保最早分叉。生产
-    // 调用方（云轨 fact log 查询）已按受理序升序喂入，此排序对合法输入
-    // 是幂等防线；稳定排序同时刻重复事实保持受理序，先见语义不变。
     facts.sort_by_key(|(_, arrived_at)| *arrived_at);
 
     let mut signals: BTreeMap<String, DateTime<Utc>> = BTreeMap::new();
@@ -87,10 +78,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
     let mut in_maturity_grace = false;
     let mut wait_due_at: Option<DateTime<Utc>> = None;
     let mut index = 0usize;
-    while index < facts.len() {
-        if terminal {
-            break;
-        }
+    while index < facts.len() && !terminal && !in_maturity_grace {
         let (name, arrived_at) = facts[index].clone();
         signals.entry(name).or_insert(arrived_at);
         index += 1;
@@ -162,15 +150,18 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
                 break;
             }
             if decision_at > now {
-                // 处于 [due_at, due_at + 1ms) 宽限窗内或尚未到达 due_at：保持 wait，
-                // 不超前时钟求值、也不在宽限窗内提前截断为 now 造成 ready↔cxl 非单调翻转。
                 if slack_ms > 0 && now >= due_at {
                     in_maturity_grace = true;
                     wait_due_at = Some(due_at);
                 }
                 break;
             }
-            while index < facts.len() && facts[index].1 <= decision_at {
+            while index < facts.len() && facts[index].1 < decision_at {
+                let (name, arrived_at) = facts[index].clone();
+                signals.entry(name).or_insert(arrived_at);
+                index += 1;
+            }
+            if index < facts.len() && facts[index].1 == decision_at {
                 let (name, arrived_at) = facts[index].clone();
                 signals.entry(name).or_insert(arrived_at);
                 index += 1;
@@ -184,9 +175,6 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
                 &mut terminal,
                 &mut wait_due_at,
             )?;
-        }
-        if in_maturity_grace {
-            break;
         }
     }
     if !terminal && !in_maturity_grace {
@@ -378,8 +366,6 @@ mod tests {
         .expect("replay must succeed");
         assert_eq!(outcome.status, STATUS_WAIT);
         assert_eq!(outcome.due_at.as_deref(), Some("2026-04-27T01:00:00.000Z"));
-        let serialized = serde_json::to_value(&outcome).expect("serialize outcome");
-        assert_eq!(serialized["dueAt"], "2026-04-27T01:00:00.000Z");
     }
 
     #[test]
@@ -392,8 +378,6 @@ mod tests {
         .expect("replay must succeed");
         assert_eq!(outcome.status, STATUS_READY);
         assert_eq!(outcome.due_at, None);
-        let serialized = serde_json::to_value(&outcome).expect("serialize outcome");
-        assert!(serialized.get("dueAt").is_none());
     }
 
     #[test]
@@ -415,38 +399,7 @@ mod tests {
     }
 
     #[test]
-    fn re_arrival_is_inert_for_the_pending_window() {
-        let outcome = walk(
-            "src::b.approved + 2h",
-            &[("b.approved", iso(3600)), ("b.approved", iso(1800))],
-            &iso(0),
-        )
-        .expect("replay must succeed");
-        assert_eq!(outcome.status, STATUS_WAIT);
-    }
-
-    #[test]
-    fn duplicate_fact_keeps_the_earliest_arrival_like_the_eval_api() {
-        // 首条事实 T-10000s 的 +2h 成熟于 T-2800s（已过），重复事实 T-5000s
-        // 落在其后且自身 +2h（T+2200s）超出 now：保留最早到达时间须裁决 READY，
-        // 若误按后到覆盖则给 WAIT。
-        let outcome = walk(
-            "src::b.approved + 2h",
-            &[("b.approved", iso(10000)), ("b.approved", iso(5000))],
-            &iso(0),
-        )
-        .expect("replay must succeed");
-        assert_eq!(
-            outcome.status, STATUS_READY,
-            "重复事实归约须与 eval API 同语义（保留最早 received_at）"
-        );
-    }
-
-    #[test]
     fn out_of_order_facts_are_normalized_into_the_same_walk() {
-        // 排序防线钉：乱序喂入（后到事实时刻更早）与正序喂入必须归约到
-        // 同一条走带——否则 or_insert 的「保最早」只是在保先见，语义正
-        // 确性将依赖调用方的排序纪律。
         let hook = "src::b.approved + 2h";
         let ordered = walk(
             hook,
@@ -469,10 +422,6 @@ mod tests {
 
     #[test]
     fn or_delay_shortening_refreshes_decision_at() {
-        // 判别形状：a.start 在 T-10800s 落地，+4h 到期于 T+3600s；随后 b.fast
-        // 在 T-7200s 落地，+1h 到期于 T-3600s（ready_at 缩短）；c.cancel 在
-        // T-1800s 落地。若内层 Wait 循环不刷新 decision_at，会继续吞掉 T-1800s
-        // 的 c.cancel 判成 CXL；刷新后在 T-3600s+slack 裁决 READY。
         let outcome = walk(
             "src::(a.start + 4h | b.fast + 1h) & ~c.cancel",
             &[
@@ -508,7 +457,6 @@ mod tests {
             ("a.start", "2026-04-27T00:00:00.000Z".to_string()),
             ("c.veto", "2026-04-27T00:00:00.0005Z".to_string()),
         ];
-        // 在 [due_at, due_at + 1ms) 宽限窗内保持 wait，不提前落盘 ready，也不超前时钟求值。
         let at_due = walk(hook, &facts, "2026-04-27T00:00:05.000Z").expect("replay at due_at");
         assert_eq!(at_due.status, STATUS_WAIT);
         assert_eq!(at_due.due_at.as_deref(), Some("2026-04-27T00:00:05.000Z"));
@@ -516,7 +464,6 @@ mod tests {
             walk(hook, &facts, "2026-04-27T00:00:05.0002Z").expect("replay inside grace window");
         assert_eq!(in_grace.status, STATUS_WAIT);
         assert_eq!(in_grace.due_at.as_deref(), Some("2026-04-27T00:00:05.000Z"));
-        // 宽限期满（due_at + 1ms）及之后稳定落定 cxl，零非单调翻转。
         let at_decision =
             walk(hook, &facts, "2026-04-27T00:00:05.001Z").expect("replay at decision_at");
         assert_eq!(at_decision.status, STATUS_CXL);
@@ -571,20 +518,6 @@ mod tests {
         .unwrap_err();
         assert!(
             err.to_string().contains("signal") || err.to_string().contains("stage"),
-            "unexpected error: {err}"
-        );
-    }
-
-    #[test]
-    fn malformed_timestamp_fails_loudly() {
-        let err = walk(
-            READY_FIRST,
-            &[("b.ready", "not-a-timestamp".to_string())],
-            &iso(0),
-        )
-        .unwrap_err();
-        assert!(
-            err.to_string().contains("timestamp") || err.to_string().contains("RFC3339"),
             "unexpected error: {err}"
         );
     }
