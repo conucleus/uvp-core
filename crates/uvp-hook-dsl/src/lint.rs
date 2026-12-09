@@ -892,21 +892,57 @@ fn lint_excessive_operand_count(group: &SpannedExpr, hook_name: &str) -> LintDia
     }
 }
 
-/// YAML 歧义标量 advisory（只警不拒）：`010`、`0b101`、`1_000`、
-/// `y|yes|on`（及同族 `n|no|off`）、`.inf/.nan`、合并键 `<<:` 这几类裸
-/// 标量在三轨装载器里解析形态互不相同（同一 YAML 两轨静默得到不同定义
-/// uid，已实证）。规则只扫原始 YAML 文本（装载后这些形态已被抹平），对
-/// JSON 输入不适用；引号包裹的值不属于歧义面。
 pub fn lint_yaml_ambiguous_scalars(raw: &str) -> Vec<LintDiagnostic> {
     let mut out = Vec::new();
+    let mut block_parent_indent: Option<usize> = None;
     for (line_number, line) in raw.lines().enumerate() {
+        let indent = line.bytes().take_while(|&b| b == b' ').count();
+        let trimmed = line.trim();
+        if let Some(parent_indent) = block_parent_indent {
+            if trimmed.is_empty() || indent > parent_indent {
+                continue;
+            }
+            block_parent_indent = None;
+        }
         let stripped = strip_yaml_comment(line).trim();
         if stripped.is_empty() {
+            continue;
+        }
+        if starts_block_scalar(stripped) {
+            block_parent_indent = Some(indent);
             continue;
         }
         scan_yaml_fragment(stripped, line_number + 1, &mut out);
     }
     out
+}
+
+fn starts_block_scalar(stripped: &str) -> bool {
+    let candidate = strip_sequence_prefixes(stripped).trim();
+    let rhs = match split_yaml_entry(candidate) {
+        Some((_, value)) => value,
+        None => candidate,
+    };
+    is_block_scalar_indicator(rhs)
+}
+
+fn is_block_scalar_indicator(value: &str) -> bool {
+    let Some(rest) = value.strip_prefix(['|', '>']) else {
+        return false;
+    };
+    if rest.is_empty() {
+        return true;
+    }
+    let mut saw_chomp = false;
+    let mut saw_indent = false;
+    for ch in rest.chars() {
+        match ch {
+            '+' | '-' if !saw_chomp => saw_chomp = true,
+            '1'..='9' if !saw_indent => saw_indent = true,
+            _ => return false,
+        }
+    }
+    true
 }
 
 fn strip_yaml_comment(line: &str) -> &str {
@@ -976,7 +1012,7 @@ fn scan_yaml_fragment(fragment: &str, line_number: usize, out: &mut Vec<LintDiag
         scan_yaml_value(value, line_number, out);
         return;
     }
-    if let Some(token) = first_bare_token(fragment) {
+    if let Some(token) = single_bare_scalar(fragment) {
         if let Some(kind) = ambiguous_scalar_kind(token) {
             out.push(yaml_scalar_diagnostic(kind, token, line_number));
         }
@@ -994,7 +1030,7 @@ fn scan_yaml_value(value: &str, line_number: usize, out: &mut Vec<LintDiagnostic
         }
         return;
     }
-    if let Some(token) = first_bare_token(value) {
+    if let Some(token) = single_bare_scalar(value) {
         if let Some(kind) = ambiguous_scalar_kind(token) {
             out.push(yaml_scalar_diagnostic(kind, token, line_number));
         }
@@ -1080,10 +1116,7 @@ fn split_yaml_entry(line: &str) -> Option<(&str, &str)> {
             b'\'' => in_single = true,
             b'{' | b'[' => depth += 1,
             b'}' | b']' => depth = depth.saturating_sub(1),
-            b':' if depth == 0 => {
-                if bytes.get(index + 1) == Some(&b':') {
-                    continue;
-                }
+            b':' if depth == 0 && bytes.get(index + 1).is_none_or(|b| b.is_ascii_whitespace()) => {
                 let key = line[..index].trim();
                 let value = line[index + 1..].trim();
                 if key.is_empty() {
@@ -1101,16 +1134,16 @@ fn key_is_merge_key(key: &str) -> bool {
     key == "<<"
 }
 
-fn first_bare_token(value: &str) -> Option<&str> {
-    if value.is_empty() || value.starts_with('\'') || value.starts_with('"') {
+fn single_bare_scalar(value: &str) -> Option<&str> {
+    let value = value.trim();
+    if value.is_empty()
+        || value.starts_with('\'')
+        || value.starts_with('"')
+        || value.chars().any(char::is_whitespace)
+    {
         return None;
     }
-    let token = value.split_whitespace().next()?;
-    let token = token.split('#').next()?.trim_end();
-    if token.is_empty() {
-        return None;
-    }
-    Some(token)
+    Some(value)
 }
 
 fn ambiguous_scalar_kind(token: &str) -> Option<&'static str> {
