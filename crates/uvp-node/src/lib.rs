@@ -79,11 +79,3 @@ pub fn semantic_version() -> String {
 pub fn build_fingerprint() -> String {
     env!("UVP_BUILD_FINGERPRINT").to_string()
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn semantic_version_export_matches_the_shared_literal() {
-        assert_eq!(uvp_hook_dsl::SEMANTIC_VERSION, "uvp.semantic.v1");
-    }
-}

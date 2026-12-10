@@ -1,3 +1,7 @@
+pub mod envelope;
+
+pub use envelope::{envelope_json, Diagnostic, Envelope};
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -69,9 +73,6 @@ pub struct ZhixuStage {
     pub receive_signals: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub file_resources: BTreeMap<String, Value>,
-    /// Stage-level file-write target allowlist: references to other stages in this
-    /// definition whose files this stage may write (self is implicit). Run-time
-    /// authorization reuses this stage's assigned supplier/role.
     #[serde(
         default,
         skip_serializing_if = "Vec::is_empty",

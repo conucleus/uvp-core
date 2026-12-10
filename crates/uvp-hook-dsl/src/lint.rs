@@ -1,4 +1,4 @@
-//! UVP Core Lint v1（`docs/product/prd_109_core_lint.md`，PRD 109）。
+//! UVP Core Lint v1。
 
 use crate::{ast::normalize_tight, Expr, HookError, Profile, SEMANTIC_VERSION};
 use serde::Serialize;
@@ -438,10 +438,6 @@ pub fn lint_hook(
     lint_hook_with_condition(profile, gate, hook_name, hook).map(|result| result.report)
 }
 
-/// 同单 hook 挂在接收阶段上时的 header source 语境检查：普通 hook 的
-/// header source 可以合法地不等于接收阶段自身的 source——语义是「在本订
-/// 单上等一条落在别处的跨源信号」，不是「别处每发生一次就通知我」。作者
-/// 极易混写且写混后 hook 永远等不到、无报警，故 advisory 只警不拒。
 pub fn header_source_diagnostic(
     hook_source: &str,
     receiving_source: &str,

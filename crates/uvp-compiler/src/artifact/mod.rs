@@ -77,7 +77,7 @@ fn cloud_stage_artifact(entry: &StageEntry) -> Result<Value> {
     }
     stage.insert(
         "triggers".to_string(),
-        serde_json::to_value(crate::analysis::trigger_signal_names(entry))
+        serde_json::to_value(entry.stage.trigger_signal_names())
             .map_err(|err| CompilerError::Message(err.to_string()))?,
     );
     Ok(Value::Object(stage))

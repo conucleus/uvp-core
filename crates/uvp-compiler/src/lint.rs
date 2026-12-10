@@ -79,7 +79,7 @@ pub fn lint_zhixu_json(input: &str) -> String {
                 .map(|report| serde_json::to_value(&report).unwrap_or(Value::Null))
                 .map_err(|err| crate::CompilerError::Message(err.to_string()))
         });
-    crate::envelope_json(result)
+    uvp_model::envelope_json(result)
 }
 
 struct StageHook {

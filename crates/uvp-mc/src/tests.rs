@@ -111,7 +111,6 @@ fn sound_demo_passes_all_check_kinds() {
 fn one_sided_negative_gate_fails_claim_mutex() {
     let mut definition = demo_definition();
     let signals = &mut definition["spec"]["stages"][0]["sendSignals"];
-    // release 丢掉 ~refund：单边负门只挡自己先落，refund 先落仍可共存。
     signals[1]["validWhen"] = json!([
         "buyer::escrow.held",
         "buyer::~escrow.released",
@@ -139,9 +138,6 @@ fn one_sided_negative_gate_fails_claim_mutex() {
 
 #[test]
 fn or_predicate_witness_via_the_other_arm_is_not_pruned_away() {
-    // 谓词 (arm_a | arm_b) 的见证可仅经 arm_b 臂可达：arm_a 永不可落且其
-    // 阻断项 lock 恰是 arm_b 的唯一正门。Or 不下降到 must 剪枝集，因此含
-    // lock 的路径不会被误剪，lock 落地后 arm_b 随之落地，必报 Violation。
     let definition = json!({
         "apiVersion": "uvp/v0",
         "kind": "Zhixu",
@@ -196,8 +192,6 @@ fn or_predicate_witness_via_the_other_arm_is_not_pruned_away() {
 
 #[test]
 fn conjunctive_predicate_pruning_keeps_its_reachability_verdict() {
-    // 纯合取谓词的合取臂原子进入 must 剪枝集；当独立负门阻断项未落地时，
-    // 见证 {veto_p, veto_q} 仍可达，剪枝不得误剪，检查必报 Violation。
     let definition = json!({
         "apiVersion": "uvp/v0",
         "kind": "Zhixu",
@@ -251,7 +245,6 @@ fn conjunctive_predicate_pruning_keeps_its_reachability_verdict() {
 
 #[test]
 fn bare_run_flags_dead_intent_and_reports_coexistence() {
-    // dead: stuck 要求 held 与 ~held 同时成立，任何可达状态都不适格。
     let definition = json!({
         "apiVersion": "uvp/v0",
         "kind": "Zhixu",
@@ -303,7 +296,6 @@ fn bare_run_flags_dead_intent_and_reports_coexistence() {
         lookup("buyer::lane.free_go", "buyer::lane.independent"),
         "no cross-negative pair must coexist"
     );
-    // demo 的互负门对：共存矩阵必须报 mutex。
     let demo = run(demo_definition(), Vec::new());
     let demo_pairs = demo.intent_pairs.as_ref().expect("demo matrix");
     let pair = demo_pairs
@@ -348,8 +340,6 @@ fn state_cap_is_loud() {
     );
 }
 
-// 互模拟引理钉：不被任何延时位点读取纪元的事实，其纪元对一切求值不可
-// 见——规范化（折算为 0）前后 enabled_actions 与截止推进完全一致。
 #[test]
 fn irrelevant_epoch_is_invisible_to_evaluation() {
     let definition = json!({
@@ -531,10 +521,6 @@ fn check_delay_sites_do_not_bleed_across_sibling_checks() {
     );
 }
 
-// 时间行为钉：截止推进真实发生在探索里。claim 只能在 held 后 10s 窗口内
-// 落地；落地后时间推进过窗，「claim 已落 ∧ 窗已过」即坏状态，反例必须含
-// advance 步。同一形态也钉住阻断项判定：窗口负位（~(held+10s)）不得被当
-// 成落地位阻断项，否则 held 落地即剪光见证子树，本检查会假绿。
 #[test]
 fn window_closure_advances_time_and_closes_gates() {
     let definition = json!({
@@ -803,9 +789,6 @@ fn exhaustive_status(vocab: &Vocabulary, source: &Check) -> Status {
     }
 }
 
-// 差分钉：剪枝（落地阻断项整枝剪除）与闭包宇宙收窄只许换速度、不许换
-// 结论——剪枝版结论与全事实宇宙、无剪枝的穷举版不一致即红（假 PASS 的
-// oracle 撒谎面）。
 #[test]
 fn pruned_verdicts_match_exhaustive_exploration() {
     for seed in 1..=200u64 {
@@ -839,8 +822,6 @@ fn pruned_verdicts_match_exhaustive_exploration() {
     }
 }
 
-// Or 臂内的否定（aux | ~x）与正负同位（gate & (aux | ~gate)）均不是落地
-// 阻断项，不可整枝剪除；admission_closed 与 bad_state 必须与穷举结论一致且判 Fail。
 #[test]
 fn or_arm_negation_and_same_site_polarity_match_exhaustive() {
     let shape_a = json!({

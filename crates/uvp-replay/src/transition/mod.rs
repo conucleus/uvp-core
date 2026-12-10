@@ -145,7 +145,6 @@ pub(crate) fn record_signal_and_evaluate(
     let signal_id = value_str(event, "signalId")?;
     let submitted_at = value_str(event, "submittedAt")?;
 
-    // Evaluate declared pre-state admission rules before admitting the signal.
     if let Some(admissions) = plan.get("admissions").and_then(Value::as_array) {
         for admission in admissions {
             let matches_signal = admission.get("sourceId").and_then(Value::as_str)

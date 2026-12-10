@@ -83,7 +83,7 @@ pub fn compile_json(input: &str) -> String {
     let result = serde_json::from_str::<CompileRequest>(input)
         .map_err(|err| CompilerError::Message(format!("invalid compile request: {err}")))
         .and_then(|req| compile_request(&req));
-    envelope_json(result)
+    uvp_model::envelope_json(result)
 }
 
 pub fn analyze_dock_json(input: &str) -> String {
@@ -93,7 +93,7 @@ pub fn analyze_dock_json(input: &str) -> String {
             dock::compile_dock_artifact(&req.dock, &req.published)
                 .map_err(|issues| dock::dock_error(&issues))
         });
-    envelope_json(result)
+    uvp_model::envelope_json(result)
 }
 
 pub fn compile_request(req: &CompileRequest) -> Result<Value> {
@@ -105,46 +105,4 @@ pub fn compile_request(req: &CompileRequest) -> Result<Value> {
              the chain-track hook_plan lowering lives in the TS compiler)"
         ))),
     }
-}
-
-#[derive(Debug, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Envelope {
-    ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    value: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    diagnostics: Option<Vec<Diagnostic>>,
-}
-
-#[derive(Debug, serde::Serialize)]
-struct Diagnostic {
-    message: String,
-}
-
-fn envelope_json(result: Result<Value>) -> String {
-    let envelope = match result {
-        Ok(value) => Envelope {
-            ok: true,
-            value: Some(value),
-            diagnostics: None,
-        },
-        Err(err) => Envelope {
-            ok: false,
-            value: None,
-            diagnostics: Some(vec![Diagnostic {
-                message: err.to_string(),
-            }]),
-        },
-    };
-    serde_json::to_string(&envelope).unwrap_or_else(|err| {
-        serde_json::json!({
-            "ok": false,
-            "infrastructure": true,
-            "diagnostics": [
-                { "message": format!("uvp-core response envelope serialization failed: {err}") }
-            ]
-        })
-        .to_string()
-    })
 }

@@ -102,8 +102,6 @@ pub fn mc_check(request: McCheckRequest) -> Result<McCheckReport> {
     })
 }
 
-/// 裸跑套件：零检查项时对定义自身做形式体检——每个意图在闭包宇宙内至
-/// 少存在一个适格时刻（死意图即红），意图两两共存矩阵供人眼扫意外组合。
 fn bare_run(
     vocab: &Vocabulary,
     max_states: u64,
@@ -150,7 +148,7 @@ pub fn mc_check_json(input: &str) -> String {
     let result = serde_json::from_str::<McCheckRequest>(input)
         .map_err(|err| McError::Message(format!("invalid mc check request: {err}")))
         .and_then(mc_check);
-    envelope_json(result)
+    uvp_model::envelope_json(result)
 }
 
 #[derive(Debug, Deserialize)]
@@ -168,38 +166,5 @@ pub fn mc_lint_json(input: &str) -> String {
             let vocab = Vocabulary::build(&request.definition, &request.checks)?;
             Ok(lint::lint(&vocab, &request.checks)?.to_value())
         });
-    envelope_json(result)
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Envelope<T: Serialize> {
-    ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    value: Option<T>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    diagnostics: Option<Vec<Diagnostic>>,
-}
-
-#[derive(Debug, Serialize)]
-struct Diagnostic {
-    message: String,
-}
-
-fn envelope_json<T: Serialize>(result: Result<T>) -> String {
-    let envelope = match result {
-        Ok(value) => Envelope {
-            ok: true,
-            value: Some(value),
-            diagnostics: None,
-        },
-        Err(err) => Envelope::<T> {
-            ok: false,
-            value: None,
-            diagnostics: Some(vec![Diagnostic {
-                message: err.to_string(),
-            }]),
-        },
-    };
-    serde_json::to_string(&envelope).expect("mc envelope should serialize")
+    uvp_model::envelope_json(result)
 }

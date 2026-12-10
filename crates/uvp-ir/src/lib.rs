@@ -216,7 +216,6 @@ mod tests {
         assert_eq!(uid.len(), 35);
         assert!(uid[3..].chars().all(|c| c.is_ascii_hexdigit()), "{uid}");
 
-        // Display fields and track selectors must not fork the identity.
         let changed_metadata = json!({
             "apiVersion": "uvp/v0", "kind": "Zhixu",
             "metadata": {
@@ -239,7 +238,6 @@ mod tests {
         });
         assert_eq!(uid, derive_definition_uid(&stripped_shell).unwrap());
 
-        // Track-neutral logic still forks the identity.
         let changed_logic = json!({
             "apiVersion": "uvp/v0", "kind": "Zhixu",
             "metadata": {"name": "weaving_order"},

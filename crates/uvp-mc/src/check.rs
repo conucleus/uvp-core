@@ -55,8 +55,6 @@ impl<'v> Checker<'v> {
         Ok(outcome)
     }
 
-    /// 死意图：其正位闭包宇宙内从未适格——适格自相矛盾或依赖永不可落
-    /// 的意图链，信号永不可发。反例不存在（全称失败），报告意图本身。
     pub fn run_dead_intent(&mut self, fact: usize) -> Result<CheckOutcome> {
         let name = self.vocab.facts[fact].clone();
         let &intent = self
@@ -205,8 +203,6 @@ fn admission_closed(vocab: &Vocabulary, max_states: u64, check: &Check) -> Resul
         seeds.push(fact);
         let universe: Vec<usize> = vocab.positive_closure(&seeds).into_iter().collect();
 
-        // 违反要求该意图未落且仍适格：已落地或被落地阻断项关死的子树不
-        // 可能出违反，整枝剪除。
         let blockers = vocab.intent_blockers(fact);
         let prune_fn = |state: &McState| {
             state.fact_epochs[fact].is_some()

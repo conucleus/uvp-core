@@ -106,20 +106,11 @@ impl DecodedCompiledHook {
         &self,
         signals: &BTreeMap<String, DateTime<Utc>>,
         now: DateTime<Utc>,
-    ) -> BTreeMap<String, SignalEntry> {
+    ) -> BTreeMap<String, DateTime<Utc>> {
         signals
             .iter()
             .filter(|(_, received_at)| **received_at <= now)
-            .map(|(name, received_at)| {
-                (
-                    signal_key(&self.source, name),
-                    SignalEntry {
-                        source: self.source.clone(),
-                        signal_name: name.clone(),
-                        received_at: *received_at,
-                    },
-                )
-            })
+            .map(|(name, received_at)| (signal_key(&self.source, name), *received_at))
             .collect()
     }
 }
@@ -127,7 +118,7 @@ impl DecodedCompiledHook {
 fn min_active_delay_due_expr(
     expr: &Expr,
     source: &str,
-    signals: &BTreeMap<String, SignalEntry>,
+    signals: &BTreeMap<String, DateTime<Utc>>,
     now: DateTime<Utc>,
 ) -> Result<Option<DateTime<Utc>>> {
     match expr {
@@ -248,7 +239,7 @@ fn signal_map(
     signals: Vec<SignalFact>,
     profile: Profile,
     now: DateTime<Utc>,
-) -> Result<BTreeMap<String, SignalEntry>> {
+) -> Result<BTreeMap<String, DateTime<Utc>>> {
     let mut result = BTreeMap::new();
     for signal in signals {
         if !signal.source.is_empty()
@@ -271,16 +262,12 @@ fn signal_map(
         }
         result
             .entry(signal_key(&signal.source, &signal.signal_name))
-            .and_modify(|existing: &mut SignalEntry| {
-                if received_at < existing.received_at {
-                    existing.received_at = received_at;
+            .and_modify(|existing: &mut DateTime<Utc>| {
+                if received_at < *existing {
+                    *existing = received_at;
                 }
             })
-            .or_insert(SignalEntry {
-                source: signal.source,
-                signal_name: signal.signal_name,
-                received_at,
-            });
+            .or_insert(received_at);
     }
     Ok(result)
 }
@@ -440,15 +427,6 @@ fn optional_ast_str<'a>(object: &'a serde_json::Map<String, Value>, key: &str) -
     }
 }
 
-#[derive(Clone)]
-struct SignalEntry {
-    #[allow(dead_code)]
-    source: String,
-    #[allow(dead_code)]
-    signal_name: String,
-    received_at: DateTime<Utc>,
-}
-
 struct InternalEval {
     state: EvalState,
     anchors: Vec<DateTime<Utc>>,
@@ -460,7 +438,7 @@ struct InternalEval {
 fn eval_expr(
     expr: &Expr,
     source: &str,
-    signals: &BTreeMap<String, SignalEntry>,
+    signals: &BTreeMap<String, DateTime<Utc>>,
     now: DateTime<Utc>,
 ) -> Result<InternalEval> {
     match expr {
@@ -725,14 +703,13 @@ fn branch_maturity(evaluated: &InternalEval) -> Option<DateTime<Utc>> {
 fn eval_signal(
     source: &str,
     signal: &str,
-    signals: &BTreeMap<String, SignalEntry>,
+    signals: &BTreeMap<String, DateTime<Utc>>,
 ) -> Result<InternalEval> {
-    let entry = signals.get(&signal_key(source, signal));
-    if let Some(entry) = entry {
+    if let Some(&received_at) = signals.get(&signal_key(source, signal)) {
         return Ok(InternalEval {
             state: EvalState::Ready,
-            anchors: vec![entry.received_at],
-            ready_at: Some(entry.received_at),
+            anchors: vec![received_at],
+            ready_at: Some(received_at),
             expires_at: None,
             reason: None,
         });

@@ -12,9 +12,7 @@ use crate::{McError, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopKind {
-    /// 命中违反：立即终止，该状态即反例。
     Violation,
-    /// 命中满足：立即终止，见证成立。
     Satisfied,
 }
 
@@ -130,8 +128,6 @@ fn explore(
     })
 }
 
-/// 纪元可被求值读到的真相集：任一操作数原子落在宇宙内的延时位点，其
-/// 全部操作数原子。其余事实的纪元没有任何表达式能读到。
 pub(crate) fn relevant_epoch_mask(
     vocab: &Vocabulary,
     delay_sites: &[DelaySite],

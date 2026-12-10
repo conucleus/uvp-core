@@ -72,33 +72,20 @@ pub enum HookError {
 
 type Result<T> = std::result::Result<T, HookError>;
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Envelope<T: Serialize> {
-    pub ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub value: Option<T>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub diagnostics: Option<Vec<Diagnostic>>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct Diagnostic {
-    pub message: String,
-}
+pub use uvp_model::{Diagnostic, Envelope};
 
 pub fn parse_hook_json(input: &str) -> String {
     let result = serde_json::from_str::<ParseHookRequest>(input)
         .map_err(|err| HookError::Message(format!("invalid parse hook request: {err}")))
         .and_then(parse_hook);
-    envelope_json(result)
+    uvp_model::envelope_json(result)
 }
 
 pub fn eval_compiled_hook_json(input: &str) -> String {
     let result = serde_json::from_str::<EvalCompiledHookRequest>(input)
         .map_err(|err| HookError::Message(format!("invalid eval compiled hook request: {err}")))
         .and_then(eval_compiled_hook);
-    envelope_json(result)
+    uvp_model::envelope_json(result)
 }
 
 pub fn lint_hook_json(input: &str) -> String {
@@ -108,32 +95,5 @@ pub fn lint_hook_json(input: &str) -> String {
             lint_hook(req.profile, req.gate, &req.hook_name, &req.hook)
                 .map_err(|err| HookError::Message(err.to_string()))
         });
-    envelope_json(result)
-}
-
-fn envelope_json<T: Serialize>(result: Result<T>) -> String {
-    let envelope = match result {
-        Ok(value) => Envelope {
-            ok: true,
-            value: Some(value),
-            diagnostics: None,
-        },
-        Err(err) => Envelope::<T> {
-            ok: false,
-            value: None,
-            diagnostics: Some(vec![Diagnostic {
-                message: err.to_string(),
-            }]),
-        },
-    };
-    serde_json::to_string(&envelope).unwrap_or_else(|err| {
-        serde_json::json!({
-            "ok": false,
-            "infrastructure": true,
-            "diagnostics": [
-                { "message": format!("uvp-core response envelope serialization failed: {err}") }
-            ]
-        })
-        .to_string()
-    })
+    uvp_model::envelope_json(result)
 }

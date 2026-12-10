@@ -787,6 +787,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror",
+ "uvp-model",
 ]
 
 [[package]]
@@ -842,6 +843,7 @@ dependencies = [
  "sha2",
  "thiserror",
  "uvp-hook-dsl",
+ "uvp-model",
 ]
 
 [[package]]

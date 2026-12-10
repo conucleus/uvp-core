@@ -54,7 +54,7 @@ fn stage_analysis(entry: &StageEntry) -> Result<Value> {
     );
     stage.insert(
         "triggers".to_string(),
-        serialized(&trigger_signal_names(entry))?,
+        serialized(&entry.stage.trigger_signal_names())?,
     );
     stage.insert(
         "executor".to_string(),
@@ -96,10 +96,6 @@ fn stage_analysis(entry: &StageEntry) -> Result<Value> {
     stage.insert("hooks".to_string(), Value::Array(hooks));
 
     Ok(Value::Object(stage))
-}
-
-pub(crate) fn trigger_signal_names(entry: &StageEntry) -> Vec<String> {
-    entry.stage.trigger_signal_names()
 }
 
 fn hook_analysis(hook_name: &str, raw_expression: &str) -> Result<Value> {

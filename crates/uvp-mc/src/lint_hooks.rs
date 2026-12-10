@@ -36,15 +36,12 @@ pub struct LintHooksReport {
     pub findings: Vec<HookConjunctFinding>,
 }
 
-/// 一次满足分支：positives 须全部落地，negatives 须全程不落地。
 #[derive(Default, Clone, Debug)]
 struct Branch {
     positives: Vec<usize>,
     negatives: Vec<usize>,
 }
 
-/// 组合式收集满足分支：And 合并（笛卡尔），Or 并联，正负冲突的分支丢弃；
-/// 超容量置 exhausted（调用方按保守方向处理）。
 fn branches_of_expr(
     expr: &Expr,
     source: &str,

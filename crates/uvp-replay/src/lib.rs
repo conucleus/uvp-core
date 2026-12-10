@@ -87,7 +87,7 @@ pub fn replay_json(input: &str) -> String {
         }
         Ok(result)
     });
-    envelope_json(result)
+    uvp_model::envelope_json(result)
 }
 
 pub fn replay_compiled_hook_json(input: &str) -> String {
@@ -99,7 +99,7 @@ pub fn replay_compiled_hook_json(input: &str) -> String {
                 ReplayError::Message(format!("serialize cloud replay outcome: {err}"))
             })
         });
-    envelope_json(result)
+    uvp_model::envelope_json(result)
 }
 
 pub fn replay_chain_events(mut events: Vec<Value>, options: &ReplayOptions) -> Result<Value> {
@@ -335,46 +335,4 @@ fn value_i64(value: &Value, key: &str) -> Result<i64> {
 
 fn event_i64(value: &Value, key: &str) -> i64 {
     value.get(key).and_then(Value::as_i64).unwrap_or(0)
-}
-
-#[derive(Debug, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Envelope {
-    ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    value: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    diagnostics: Option<Vec<Diagnostic>>,
-}
-
-#[derive(Debug, serde::Serialize)]
-struct Diagnostic {
-    message: String,
-}
-
-fn envelope_json(result: Result<Value>) -> String {
-    let envelope = match result {
-        Ok(value) => Envelope {
-            ok: true,
-            value: Some(value),
-            diagnostics: None,
-        },
-        Err(err) => Envelope {
-            ok: false,
-            value: None,
-            diagnostics: Some(vec![Diagnostic {
-                message: err.to_string(),
-            }]),
-        },
-    };
-    serde_json::to_string(&envelope).unwrap_or_else(|err| {
-        serde_json::json!({
-            "ok": false,
-            "infrastructure": true,
-            "diagnostics": [
-                { "message": format!("uvp-core response envelope serialization failed: {err}") }
-            ]
-        })
-        .to_string()
-    })
 }
