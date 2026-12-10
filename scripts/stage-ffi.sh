@@ -63,7 +63,15 @@ else
 fi
 
 dylib_path="$ABS_DEST/lib/libuvp_ffi.$dylib_ext"
+if [ ! -f "$dylib_path" ]; then
+	echo "stage-ffi: expected dylib not found at $dylib_path" >&2
+	exit 1
+fi
 dylib_sha256=$($sha_cmd "$dylib_path" | awk '{print $1}')
+if [ -z "$dylib_sha256" ]; then
+	echo "stage-ffi: failed to compute sha256 for $dylib_path" >&2
+	exit 1
+fi
 core_version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$UVP_CORE_DIR/Cargo.toml" | head -n 1)
 
 env_tmp="$ABS_DEST/.ffi.env.tmp.$$"
