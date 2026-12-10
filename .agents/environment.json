@@ -1,0 +1,3 @@
+{
+  "install": "set -euo pipefail && toolchain=\"$(sed -n 's/^channel = \"\\(.*\\)\"/\\1/p' rust-toolchain.toml)\" && rustup toolchain install \"$toolchain\" --component rustfmt --component clippy --target wasm32-unknown-unknown --no-self-update && cargo fetch --locked"
+}
