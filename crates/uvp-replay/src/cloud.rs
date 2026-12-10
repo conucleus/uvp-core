@@ -11,6 +11,7 @@ use uvp_hook_dsl::{
 use crate::{ReplayError, Result};
 
 const MATURITY_DECISION_SLACK_MS: i64 = 1;
+pub const MAX_REPLAY_STEPS: usize = 10_000;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -77,6 +78,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
     let mut terminal = false;
     let mut in_maturity_grace = false;
     let mut wait_due_at: Option<DateTime<Utc>> = None;
+    let mut steps = 0usize;
     let mut index = 0usize;
     while index < facts.len() && !terminal && !in_maturity_grace {
         let (name, arrived_at) = facts[index].clone();
@@ -90,6 +92,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
             &mut status,
             &mut terminal,
             &mut wait_due_at,
+            &mut steps,
         )?;
         while !terminal {
             let (mut due_at, slack_ms) = match step.state {
@@ -123,6 +126,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
                     &mut status,
                     &mut terminal,
                     &mut wait_due_at,
+                    &mut steps,
                 )?;
                 if terminal || step.state != expected_state {
                     break;
@@ -174,6 +178,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
                 &mut status,
                 &mut terminal,
                 &mut wait_due_at,
+                &mut steps,
             )?;
         }
     }
@@ -185,6 +190,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
             &mut status,
             &mut terminal,
             &mut wait_due_at,
+            &mut steps,
         )?;
     }
     let due_at = if status == STATUS_WAIT {
@@ -234,7 +240,14 @@ fn eval_step(
     status: &mut &'static str,
     terminal: &mut bool,
     wait_due_at: &mut Option<DateTime<Utc>>,
+    steps: &mut usize,
 ) -> Result<uvp_hook_dsl::HookEval> {
+    if *steps >= MAX_REPLAY_STEPS {
+        return Err(ReplayError::Message(format!(
+            "replay step budget exceeded ({MAX_REPLAY_STEPS})"
+        )));
+    }
+    *steps += 1;
     let evaluated = decoded
         .eval(signals, at)
         .map_err(|err| ReplayError::Message(err.to_string()))?;

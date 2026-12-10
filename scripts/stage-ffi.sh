@@ -50,3 +50,32 @@ if [ "$copied" -eq 0 ]; then
 	echo "stage-ffi: no release library artifacts under $UVP_CORE_DIR/target/release" >&2
 	exit 1
 fi
+
+ABS_DEST=$(CDPATH= cd -- "$DEST_DIR" && pwd)
+if [ "$os_name" = "Darwin" ]; then
+	dylib_ext="dylib"
+	rpath_flag="-Wl,-rpath,$ABS_DEST/lib"
+	sha_cmd="shasum -a 256"
+else
+	dylib_ext="so"
+	rpath_flag="-Wl,-rpath,$ABS_DEST/lib"
+	sha_cmd="sha256sum"
+fi
+
+dylib_path="$ABS_DEST/lib/libuvp_ffi.$dylib_ext"
+dylib_sha256=$($sha_cmd "$dylib_path" | awk '{print $1}')
+core_version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$UVP_CORE_DIR/Cargo.toml" | head -n 1)
+
+env_tmp="$ABS_DEST/.ffi.env.tmp.$$"
+cat > "$env_tmp" <<EOF
+UVP_CORE_VERSION="$core_version"
+UVP_CORE_DYLIB_SHA256="$dylib_sha256"
+UVP_CORE_DYLIB_PATH="$dylib_path"
+CGO_CFLAGS="-I$ABS_DEST/include"
+CGO_LDFLAGS="-L$ABS_DEST/lib -luvp_ffi $rpath_flag"
+EOF
+if cmp -s "$env_tmp" "$ABS_DEST/ffi.env" 2>/dev/null; then
+	rm -f "$env_tmp"
+else
+	mv -f "$env_tmp" "$ABS_DEST/ffi.env"
+fi

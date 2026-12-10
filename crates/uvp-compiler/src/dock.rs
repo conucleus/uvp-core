@@ -560,6 +560,7 @@ fn compile_output(
         "targetOrderRelation": 0,
         "rawExpression": expression,
         "ast": parsed.ast,
+        "cloudAst": parsed.cloud_ast,
         "dependencies": serde_json::to_value(&parsed.dependencies)
             .map_err(|err| vec![DockIssue::new("DK001", &base_path, err.to_string())])?,
         "atoms": atoms,
