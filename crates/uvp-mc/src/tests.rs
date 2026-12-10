@@ -906,8 +906,14 @@ fn or_arm_negation_and_same_site_polarity_match_exhaustive() {
     let parsed_c = crate::vocab::parse_predicate("buyer::~((lane.a & ~lane.b) + 10s)")
         .expect("double negation delay parses");
     let pos_c = crate::vocab::positive_signal_atoms(&parsed_c.expr, "buyer");
-    assert!(pos_c.iter().any(|atom| atom == "buyer::lane.b"), "double-negated b must be positive: {pos_c:?}");
-    assert!(!pos_c.iter().any(|atom| atom == "buyer::lane.a"), "single-negated a must not be positive: {pos_c:?}");
+    assert!(
+        pos_c.iter().any(|atom| atom == "buyer::lane.b"),
+        "double-negated b must be positive: {pos_c:?}"
+    );
+    assert!(
+        !pos_c.iter().any(|atom| atom == "buyer::lane.a"),
+        "single-negated a must not be positive: {pos_c:?}"
+    );
     let cases: Vec<(serde_json::Value, Vec<Check>)> = vec![
         (
             shape_a,

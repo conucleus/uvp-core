@@ -85,7 +85,11 @@ impl DecodedCompiledHook {
         Ok(HookEval {
             state: evaluated.state,
             ready_at: evaluated.ready_at,
-            expires_at: evaluated.expires_at,
+            expires_at: surface_expires_at(
+                evaluated.state,
+                evaluated.ready_at,
+                evaluated.expires_at,
+            ),
         })
     }
 
@@ -207,15 +211,28 @@ pub fn eval_compiled_hook(req: EvalCompiledHookRequest) -> Result<EvalCompiledHo
     let signals = signal_map(req.signals, req.profile, now)?;
     let result = eval_expr(&decoded.expr, &decoded.source, &signals, now)?;
 
+    let expires_at = surface_expires_at(result.state, result.ready_at, result.expires_at);
     Ok(EvalCompiledHookOutput {
         uvp_core_version: CORE_VERSION,
         semantic_version: SEMANTIC_VERSION,
         profile: req.profile,
         state: result.state,
         ready_at: result.ready_at.map(format_eval_timestamp),
-        expires_at: result.expires_at.map(format_eval_timestamp),
+        expires_at: expires_at.map(format_eval_timestamp),
         reason: result.reason,
     })
+}
+
+fn surface_expires_at(
+    state: EvalState,
+    ready_at: Option<DateTime<Utc>>,
+    expires_at: Option<DateTime<Utc>>,
+) -> Option<DateTime<Utc>> {
+    if state == EvalState::Wait {
+        expires_at.filter(|exp| ready_at.is_some_and(|ready| *exp <= ready))
+    } else {
+        expires_at
+    }
 }
 
 fn format_eval_timestamp(ts: DateTime<Utc>) -> String {
@@ -544,6 +561,10 @@ fn eval_expr(
                         if let Some(ready_at) = evaluated.ready_at {
                             waits.push(ready_at);
                         }
+                        min_expires = [min_expires, evaluated.expires_at]
+                            .into_iter()
+                            .flatten()
+                            .min();
                     }
                     EvalState::Ready => {
                         if evaluated
@@ -583,7 +604,7 @@ fn eval_expr(
                     state: EvalState::Wait,
                     anchors: Vec::new(),
                     ready_at: Some(ready_at),
-                    expires_at: None,
+                    expires_at: min_expires,
                     reason: None,
                 });
             }
@@ -598,6 +619,9 @@ fn eval_expr(
         Expr::Or(terms) => {
             let mut waits = Vec::new();
             let mut has_open = false;
+            let mut has_needs_more = false;
+            let mut has_unbounded_wait = false;
+            let mut max_wait_expires: Option<DateTime<Utc>> = None;
             let mut all_impossible = true;
             let mut ready: Option<InternalEval> = None;
             let mut has_unbounded_ready = false;
@@ -632,9 +656,19 @@ fn eval_expr(
                         if let Some(ready_at) = evaluated.ready_at {
                             waits.push(ready_at);
                         }
+                        match evaluated.expires_at {
+                            None => has_unbounded_wait = true,
+                            Some(expires_at) => {
+                                max_wait_expires = Some(
+                                    max_wait_expires
+                                        .map_or(expires_at, |current| current.max(expires_at)),
+                                );
+                            }
+                        }
                     }
                     EvalState::NeedsMore => {
                         has_open = true;
+                        has_needs_more = true;
                         all_impossible = false;
                     }
                     EvalState::Impossible => {}
@@ -653,7 +687,11 @@ fn eval_expr(
                     state: EvalState::Wait,
                     anchors: Vec::new(),
                     ready_at: Some(ready_at),
-                    expires_at: None,
+                    expires_at: if has_needs_more || has_unbounded_wait {
+                        None
+                    } else {
+                        max_wait_expires
+                    },
                     reason: None,
                 });
             }

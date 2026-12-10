@@ -94,7 +94,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
         while !terminal {
             let (mut due_at, slack_ms) = match step.state {
                 EvalState::Wait => {
-                    let Some(due_at) = step.ready_at else {
+                    let Some(due_at) = wait_due_boundary(&step) else {
                         break;
                     };
                     (due_at, MATURITY_DECISION_SLACK_MS)
@@ -128,7 +128,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
                     break;
                 }
                 let next_due = match expected_state {
-                    EvalState::Wait => step.ready_at,
+                    EvalState::Wait => wait_due_boundary(&step),
                     EvalState::Ready => next_ready_boundary(&decoded, &signals, current_at, &step)?,
                     EvalState::Impossible | EvalState::NeedsMore => None,
                 };
@@ -195,6 +195,10 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
     Ok(CloudReplayOutcome { status, due_at })
 }
 
+fn wait_due_boundary(step: &uvp_hook_dsl::HookEval) -> Option<DateTime<Utc>> {
+    [step.ready_at, step.expires_at].into_iter().flatten().min()
+}
+
 fn next_ready_boundary(
     decoded: &DecodedCompiledHook,
     signals: &BTreeMap<String, DateTime<Utc>>,
@@ -247,7 +251,7 @@ fn eval_step(
         }
         EvalState::Wait => {
             *status = STATUS_WAIT;
-            *wait_due_at = evaluated.ready_at;
+            *wait_due_at = wait_due_boundary(&evaluated);
         }
         EvalState::NeedsMore => {
             *status = STATUS_INIT;
@@ -541,7 +545,8 @@ mod tests {
         })
         .unwrap_err();
         assert!(
-            default_hook_err.to_string().contains("decaying") || default_hook_err.to_string().contains("AND"),
+            default_hook_err.to_string().contains("decaying")
+                || default_hook_err.to_string().contains("AND"),
             "unexpected default hook gate error: {default_hook_err}"
         );
 
@@ -565,5 +570,22 @@ mod tests {
             unknown_err.to_string().contains("gate") || unknown_err.to_string().contains("bogus"),
             "unexpected unknown gate error: {unknown_err}"
         );
+    }
+
+    #[test]
+    fn nested_and_wait_preserves_earlier_decaying_veto_expiry() {
+        let hook = "src::(a.s + 10s) & ~(v.s + 15s) & (c.s + 20s)";
+        let t0 = "2026-04-27T00:00:00.000Z".to_string();
+        let facts = [("a.s", t0.clone()), ("v.s", t0.clone()), ("c.s", t0)];
+
+        let waiting =
+            walk(hook, &facts, "2026-04-27T00:00:05.000Z").expect("wait before veto expiry");
+        assert_eq!(waiting.status, STATUS_WAIT);
+        assert_eq!(waiting.due_at.as_deref(), Some("2026-04-27T00:00:15.000Z"));
+
+        let expired = walk(hook, &facts, "2026-04-27T00:00:15.001Z")
+            .expect("cxl after decaying veto decision boundary");
+        assert_eq!(expired.status, STATUS_CXL);
+        assert_eq!(expired.due_at, None);
     }
 }

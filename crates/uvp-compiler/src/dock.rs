@@ -880,7 +880,9 @@ mod tests {
                 { "uid": to_uid, "definition": to_def }
             ]);
             let artifact = compile_dock_artifact(&cell["input"]["dock"], &published)
-                .unwrap_or_else(|issues| panic!("{name}: compile_dock_artifact failed: {issues:?}"));
+                .unwrap_or_else(|issues| {
+                    panic!("{name}: compile_dock_artifact failed: {issues:?}")
+                });
             let expected = &cell["expected"];
             assert_eq!(artifact["dkid"], expected["dkid"], "{name}: dkid");
             assert_eq!(artifact["docHash"], expected["docHash"], "{name}: docHash");
@@ -888,7 +890,11 @@ mod tests {
             assert_eq!(artifact["to"], expected["to"], "{name}: to");
             let actual_outputs = artifact["signalMap"].as_array().expect("signalMap");
             let expected_outputs = expected["outputs"].as_array().expect("expected outputs");
-            assert_eq!(actual_outputs.len(), expected_outputs.len(), "{name}: outputs len");
+            assert_eq!(
+                actual_outputs.len(),
+                expected_outputs.len(),
+                "{name}: outputs len"
+            );
             for (actual, exp) in actual_outputs.iter().zip(expected_outputs.iter()) {
                 assert_eq!(actual["signal"], exp["signal"], "{name}: signal");
                 assert_eq!(actual["signalId"], exp["signalId"], "{name}: signalId");

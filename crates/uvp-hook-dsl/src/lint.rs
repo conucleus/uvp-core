@@ -1127,7 +1127,10 @@ fn single_bare_scalar(value: &str) -> Option<&str> {
 
 fn ambiguous_scalar_kind(token: &str) -> Option<&'static str> {
     let lower_token = token.to_ascii_lowercase();
-    if matches!(lower_token.as_str(), "y" | "yes" | "on" | "n" | "no" | "off") {
+    if matches!(
+        lower_token.as_str(),
+        "y" | "yes" | "on" | "n" | "no" | "off"
+    ) {
         return Some("yaml-1.1 boolean word");
     }
     let body = token.strip_prefix(['+', '-']).unwrap_or(token);

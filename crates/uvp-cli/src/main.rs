@@ -149,7 +149,9 @@ fn run_lint(path: &str, format: &str, deny: &[String]) -> ExitCode {
         "json" => println!("{}", serde_json::to_string(&value).unwrap_or(envelope)),
         "text" => print_lint_text(report),
         _ => {
-            eprintln!("error: unsupported --format value {format:?} (expected \"text\" or \"json\")");
+            eprintln!(
+                "error: unsupported --format value {format:?} (expected \"text\" or \"json\")"
+            );
             return ExitCode::FAILURE;
         }
     }

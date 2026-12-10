@@ -84,10 +84,8 @@ impl Drop for TempFileGuard {
 
 #[test]
 fn lint_command_exit_codes_follow_deny_policy() {
-    let dirty_path = std::env::temp_dir().join(format!(
-        "uvp_cli_lint_dirty_{}.yaml",
-        std::process::id()
-    ));
+    let dirty_path =
+        std::env::temp_dir().join(format!("uvp_cli_lint_dirty_{}.yaml", std::process::id()));
     let _guard = TempFileGuard(dirty_path.clone());
     let dirty_yaml = dirty_path.to_str().expect("temp path utf8");
     std::fs::write(

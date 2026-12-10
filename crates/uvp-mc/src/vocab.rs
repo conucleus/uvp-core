@@ -260,62 +260,26 @@ impl Vocabulary {
         })
     }
 
-    /// 适格闭包：种子原子，加上经由意图适格表达式可达的全部原子，传递
-    /// 到底。闭包外原子不参与种子相关求值，故在此宇宙上穷举与在全宇宙
-    /// 上穷举对相关性质等价。
-    pub fn closure(&self, seeds: &[usize]) -> BTreeSet<usize> {
-        let mut out: BTreeSet<usize> = seeds.iter().copied().collect();
-        let mut queue: Vec<usize> = seeds.to_vec();
-        while let Some(fact) = queue.pop() {
-            let Some(&intent) = self.intent_fact.get(&fact) else {
-                continue;
-            };
-            for atom in signal_atoms(
-                &self.intents[intent].decoded.expr,
-                &self.intents[intent].decoded.source,
-            ) {
-                if let Some(index) = self.fact_index.get(&atom) {
-                    if out.insert(*index) {
-                        queue.push(*index);
-                    }
-                }
-            }
-        }
-        out
-    }
-
-    /// 正位闭包（存在性检查用）：只收适格表达式里不被 Not 压住的原子。
-    /// 负位原子是阻断项——见证路径永不落地它们，排除出宇宙后求值只会
-    /// 更宽松，违反若存在必仍可见，通过则全宇宙亦通过。
     pub fn positive_closure(&self, seeds: &[usize]) -> BTreeSet<usize> {
-        let mut out: BTreeSet<usize> = seeds.iter().copied().collect();
-        let mut queue: Vec<usize> = seeds.to_vec();
-        while let Some(fact) = queue.pop() {
-            let Some(&intent) = self.intent_fact.get(&fact) else {
-                continue;
-            };
-            for atom in positive_signal_atoms(
-                &self.intents[intent].decoded.expr,
-                &self.intents[intent].decoded.source,
-            ) {
-                if let Some(index) = self.fact_index.get(&atom) {
-                    if out.insert(*index) {
-                        queue.push(*index);
-                    }
-                }
-            }
-        }
-        out
+        self.collect_closure(seeds, positive_signal_atoms)
     }
 
     pub fn dependency_closure(&self, seeds: &[usize]) -> BTreeSet<usize> {
+        self.collect_closure(seeds, signal_atoms)
+    }
+
+    fn collect_closure(
+        &self,
+        seeds: &[usize],
+        extract: fn(&Expr, &str) -> Vec<String>,
+    ) -> BTreeSet<usize> {
         let mut out: BTreeSet<usize> = seeds.iter().copied().collect();
         let mut queue: Vec<usize> = seeds.to_vec();
         while let Some(fact) = queue.pop() {
             let Some(&intent) = self.intent_fact.get(&fact) else {
                 continue;
             };
-            for atom in signal_atoms(
+            for atom in extract(
                 &self.intents[intent].decoded.expr,
                 &self.intents[intent].decoded.source,
             ) {
@@ -330,13 +294,9 @@ impl Vocabulary {
     }
 
     pub fn intent_facts(&self) -> Vec<usize> {
-        let mut out: Vec<usize> = self.intent_fact.keys().copied().collect();
-        out.sort_unstable();
-        out
+        self.intent_fact.keys().copied().collect()
     }
 
-    /// 意图的落地位阻断项：适格表达式里以负位出现的原子。事实不撤回，
-    /// 阻断项一经落地该意图永久不适格——剪枝与死意图判定的依据。
     pub fn delay_sites_for(&self, check: Option<&Check>) -> Vec<DelaySite> {
         let mut sites = self.delay_sites.clone();
         if let Some(check) = check {

@@ -27,7 +27,7 @@ The current delay contract is part of the shared semantic surface:
 - Units are exactly one lowercase character from `s`, `m`, `h`, `d` (seconds,
   minutes, hours, days); the integer is a positive literal — no sign, leading
   zeros, or fractions — and each delay operator chooses its own value (subject
-  to the 30-day per-delay cap).
+  to the 1825-day per-delay cap).
 - Compiled Cloud AST delay nodes contain `rawDuration` and `durationSeconds`.
 - Runtime evaluation uses the compiled AST and signal timestamps; Cloud adapters
   persist waits in `hook_state` rather than creating one thread per wait.

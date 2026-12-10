@@ -260,7 +260,11 @@ fn parses_delay_literal_corpus() {
                     .expect_err(&format!("{} must be rejected", case.name))
                     .to_string();
                 assert!(
-                    err.contains("duration") || err.contains("delay") || err.contains("syntax") || err.contains("unexpected") || err.contains("invalid"),
+                    err.contains("duration")
+                        || err.contains("delay")
+                        || err.contains("syntax")
+                        || err.contains("unexpected")
+                        || err.contains("invalid"),
                     "{} unexpected error: {err}",
                     case.name
                 );
