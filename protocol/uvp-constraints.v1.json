@@ -1,7 +1,7 @@
 {
   "version": "uvp.constraints.v1",
   "title": "UVP 跨语言验证约束注册表",
-  "description": "跨轨接受面约束的单一出处。三线 validator（Rust: uvp-core crates/uvp-compiler + uvp-hook-dsl；Go: uvp 仓 pkg/compiler + uvp-utils pkg/uvpcore/ffi（经 uvp-core FFI 继承）；TS: uvp-protocol packages/compiler）共用的长度/枚举/字符集/取值域规则在此登记；params 一律从各线代码实测抄录。三线一致性 harness（Rust: uvp-core crates/uvp-compiler/tests；TS: uvp-protocol packages/compiler/test；Go: uvp-utils pkg/uvpcore/ffi constraints_meta_test.go）钉住本文件：Rust/TS 钉 version 与 sha256 并逐 rule 生成边界探针打真 validator，Go 钉 meta schemaVersion 与内容 sha256；任何一处改表，三线测试同声报警。",
+  "description": "跨轨接受面约束的单一出处。三线 validator（Rust: uvp-core crates/uvp-compiler + uvp-hook-dsl；Go: uvp 仓 pkg/compiler + pkg/uvpcore/ffi（经 uvp-core FFI 继承）；TS: uvp-protocol packages/compiler）共用的长度/枚举/字符集/取值域规则在此登记；params 一律从各线代码实测抄录。三线一致性 harness（Rust: uvp-core crates/uvp-compiler/tests；TS: uvp-protocol packages/compiler/test；Go: uvp pkg/uvpcore/ffi constraints_meta_test.go）钉住本文件：Rust/TS 钉 version 与 sha256 并逐 rule 生成边界探针打真 validator，Go 钉 meta schemaVersion 与内容 sha256；任何一处改表，三线测试同声报警。",
   "constraintTypes": [
     "max_length",
     "min_length",
@@ -15,7 +15,7 @@
     "error.<line> 存真实错误码/错误名/错误消息锚点（harness 断言用子串匹配）；line 未实现时为 null 且不出现在 applies。",
     "lineParams 只在某线实测参数与 ruling 参数不一致时登记（不对称登记，漂移现场存档）；缺省表示该线与 constraint.params 一致。",
     "go 线的 hook DSL 约束经 pkg/hookdsl → uvp-core FFI 继承（uvpcore.ParseHook），Go 本地另有防御纵深校验，两者都登记在 error.go / notes。",
-    "rejectionSurfaces 是合约拒绝面×实现线镜像状态矩阵（雏形）：登记 Solidity 拒绝面真源与 rust/go/ts 三线镜像状态（mirrored / inherit-ffi / none），供镜像债对账；矩阵不驱动探针，改表由三线 sha256 钉（Rust uvp-core crates/uvp-compiler/tests、TS uvp-protocol packages/compiler/test、Go uvp-utils pkg/uvpcore/ffi）报警。"
+    "rejectionSurfaces 是合约拒绝面×实现线镜像状态矩阵（雏形）：登记 Solidity 拒绝面真源与 rust/go/ts 三线镜像状态（mirrored / inherit-ffi / none），供镜像债对账；矩阵不驱动探针，改表由三线 sha256 钉（Rust uvp-core crates/uvp-compiler/tests、TS uvp-protocol packages/compiler/test、Go uvp pkg/uvpcore/ffi）报警。"
   ],
   "rules": [
     {
@@ -579,7 +579,7 @@
       ],
       "sources": {
         "rust": "crates/uvp-compiler/src/validate/mod.rs file_resource_key_issue（fileResources 与 executor.selectableResource 共用）",
-        "go": "uvp-utils api/core/v0/file_resources.go ValidateFilePayloads（经 uvp pkg/compiler/input/enums.go 与 patch.go 调用）",
+        "go": "uvp api/core/v0/file_resources.go ValidateFilePayloads（经 uvp pkg/compiler/input/enums.go 与 patch.go 调用）",
         "ts": "packages/compiler/src/onchain/instructions/hooks.ts assertFileResources（on-chain 编译入口）"
       },
       "ruling": "fileResources 与 executor.selectableResource 统一为不透明非空合法 JSON 映射，不要求对象形态或 fileType；键名必须非空且无首尾空白。cloud 与 chain target 同口径。"
@@ -638,13 +638,13 @@
   "rejectionSurfaces": [
     {
       "id": "signal-capability-vocabulary-gate",
-      "surface": "提交的事实键必须落在 plan 声明的 signalCapabilities 词表内，词表外 revert InvalidSignalCapability（trigger 出生通道复用 ORDER_TRIGGER_MINT 位，与跨订单 relation≠0 通道，UVPStateMachine/UVPDerivedSignalModule）",
+      "surface": "提交的事实键必须落在 plan 声明的 signalCapabilities 词表内，词表外 revert InvalidSignalCapability（trigger 出生通道复用 ORDER_TRIGGER_MINT 位，UVPStateMachine）",
       "mirrors": {
         "rust": "none",
         "go": "none",
         "ts": "none"
       },
-      "note": "跨订单 capability 通道的合约侧词表闸与编译线预检镜像均缺，归 T3 评估。"
+      "note": "合约侧词表闸在 UVPStateMachine 执行，编译线不替代链上词表检查。"
     },
     {
       "id": "hook-delay-upper-bound",
@@ -657,11 +657,11 @@
     },
     {
       "id": "delay-positive-anchor-invariant",
-      "surface": "DELAY 操作数须含正向信号锚点（hasPosAnchor）；NOT 操作数须裸 SIGNAL；order-trigger hook 禁 DELAY——违者 revert InvalidInstruction（UVPStateMachine._validateHook）",
+      "surface": "DELAY 操作数须含正向信号锚点（hasPosAnchor）；order-trigger hook 禁 DELAY——违者 revert InvalidInstruction（UVPStateMachine._validateHook）",
       "mirrors": {
         "rust": "mirrored（uvp-hook-dsl validate_anchors 编译期 + uvp-replay delay_value 求值期复验）",
         "go": "inherit-ffi（pkg/hookdsl 经 uvp-core FFI 继承）",
-        "ts": "mirrored（onchain-hook-plan validateInstructions 栈机镜像：order-trigger×DELAY、DELAY 缺正锚、NOT 裸操作数）"
+        "ts": "mirrored（onchain-hook-plan validateInstructions 栈机镜像：order-trigger×DELAY、DELAY 缺正锚）"
       }
     },
     {

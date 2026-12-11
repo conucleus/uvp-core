@@ -267,13 +267,13 @@
       "layer": "application",
       "producers": ["go-cloud-engine"],
       "retryable": false,
-      "backoff": "fixed",
+      "backoff": "none",
       "dead_letter": true,
       "benign_scan_outcome": false,
       "internal_names": {
-        "go-cloud-engine": ["Permanentf(\"解析已编译 hook AST 失败\") (hookdsl.DecodeCompiledHook)", "poke poison-row postponePoisonHookState (pokePoisonBackoff 1h)"]
+        "go-cloud-engine": ["Permanentf(\"解析已编译 hook AST 失败\") (hookdsl.DecodeCompiledHook)"]
       },
-      "notes": "Two lanes: hook delivery dead-letters the row immediately (re-decode of the same bytes is futile); the poke worker postpones the poison row by a fixed 1h window so one poisoned wait row cannot head-of-line block all delayed hooks (UVP-06)."
+      "notes": "Two lanes: hook delivery dead-letters the row immediately (re-decode of the same bytes is futile); the poke worker transitions the un-decodable wait row directly to persistent poison state so one poisoned row cannot head-of-line block delayed hooks (manual revive is the only exit)."
     },
     {
       "code": "missing_executor_config",

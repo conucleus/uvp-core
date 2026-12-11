@@ -392,7 +392,7 @@ pub(crate) fn validate_onchain_stage_materialization(entries: &[StageEntry]) -> 
             }
             zero_hook_stages.insert(entry.stage_identifier.as_str());
             issues.push(format!(
-                "{} declares no receiveSignals and no trigger and compiles to zero hooks: the stage can never materialize on-chain (materialization only happens via this stage's own order-trigger/EMIT_READY hooks) and its sendSignals have no hook to hang on — submitSignal requires the source stage to be materialized and reverts UnknownHook forever (deadlock, no recovery path); declare a trigger set or declare receiveSignals",
+                "{} declares no receiveSignals and no trigger and compiles to zero hooks: the stage can never materialize on-chain (materialization only happens via this stage's own order-trigger/EMIT_READY hooks) and its sendSignals have no hook to hang on — submitSignal requires the source stage to be materialized and reverts StageNotMaterialized forever (deadlock, no recovery path); declare a trigger set or declare receiveSignals",
                 entry.stage_identifier
             ));
         }

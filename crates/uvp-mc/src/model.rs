@@ -14,7 +14,7 @@ use crate::{McError, Result};
 
 pub const EPOCH_BASE_SECS: i64 = 1735689600;
 pub const EPOCH_BASE_MS: i64 = EPOCH_BASE_SECS * 1000;
-const MS_PER_SEC: i64 = 1000;
+pub const MS_PER_SEC: i64 = 1000;
 
 pub fn epoch_to_dt(epoch: i64) -> DateTime<Utc> {
     Utc.timestamp_millis_opt(EPOCH_BASE_MS + epoch)
@@ -46,11 +46,7 @@ impl McState {
         let mut times = BTreeMap::new();
         for (index, epoch) in self.fact_epochs.iter().enumerate() {
             let Some(epoch) = epoch else { continue };
-            let name = vocab.facts[index]
-                .split_once("::")
-                .map(|(_, signal)| signal)
-                .unwrap_or(&vocab.facts[index]);
-            times.insert(name.to_string(), epoch_to_dt(*epoch));
+            times.insert(vocab.facts[index].clone(), epoch_to_dt(*epoch));
         }
         times
     }
@@ -66,13 +62,25 @@ impl McState {
     }
 }
 
+fn scoped_times(times: &SignalTimes, source: &str) -> SignalTimes {
+    let prefix = format!("{source}::");
+    times
+        .iter()
+        .filter_map(|(fact, dt)| {
+            fact.strip_prefix(&prefix)
+                .map(|signal| (signal.to_string(), *dt))
+        })
+        .collect()
+}
+
 pub fn eval_state(
     decoded: &DecodedCompiledHook,
     times: &SignalTimes,
     now: i64,
 ) -> Result<EvalState> {
+    let scoped = scoped_times(times, &decoded.source);
     decoded
-        .eval(times, epoch_to_dt(now))
+        .eval(&scoped, epoch_to_dt(now))
         .map(|outcome| outcome.state)
         .map_err(|err| McError::Message(format!("evaluate {err}")))
 }
@@ -107,8 +115,9 @@ fn delay_deadlines(
             source: site.source.clone(),
             expr: site.operand.clone(),
         };
+        let scoped = scoped_times(times, &site.source);
         let outcome = operand
-            .eval(times, now_dt)
+            .eval(&scoped, now_dt)
             .map_err(|err| McError::Message(format!("evaluate delay operand: {err}")))?;
         if outcome.state != EvalState::Ready {
             continue;
@@ -195,17 +204,18 @@ pub fn enabled_actions(
             }
             cuts.sort_unstable();
             cuts.dedup();
+            let tick_ms = vocab.tick_ms;
             let mut intermediates = Vec::new();
             for pair in cuts.windows(2) {
                 let (lo, hi) = (pair[0], pair[1]);
                 if lo > state.now {
                     intermediates.push(lo);
                 }
-                if hi > lo + 1 {
-                    intermediates.push(lo + 1);
+                if hi > lo + tick_ms {
+                    intermediates.push(lo + tick_ms);
                 }
-                if hi - 1 > lo + 1 {
-                    intermediates.push(hi - 1);
+                if hi - tick_ms > lo + tick_ms {
+                    intermediates.push(hi - tick_ms);
                 }
             }
             intermediates.sort_unstable();

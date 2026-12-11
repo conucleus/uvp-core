@@ -28,6 +28,7 @@ pub struct DelaySite {
 
 pub struct Vocabulary {
     pub zhixu_name: String,
+    pub tick_ms: i64,
     pub facts: Vec<String>,
     pub fact_index: BTreeMap<String, usize>,
     pub declared: BTreeSet<String>,
@@ -252,8 +253,14 @@ impl Vocabulary {
             })
             .collect::<Result<BTreeMap<usize, usize>>>()?;
 
+        let tick_ms = match profile {
+            Profile::CloudCompat => 1,
+            Profile::EvmStrict => crate::model::MS_PER_SEC,
+        };
+
         Ok(Vocabulary {
             zhixu_name: definition.metadata.name,
+            tick_ms,
             facts,
             fact_index,
             declared,
