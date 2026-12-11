@@ -4,7 +4,9 @@
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use uvp_hook_dsl::{decode_compiled_hook, Expr, Gate, ParseHookOutput, Profile};
+use uvp_hook_dsl::{
+    decode_compiled_hook, parse_hook, Expr, Gate, ParseHookOutput, ParseHookRequest, Profile,
+};
 use uvp_model::{ZhixuDefinition, ZhixuExecutor, ZhixuStage};
 
 use crate::lower::{
@@ -407,9 +409,52 @@ pub(crate) fn validate_onchain_stage_materialization(entries: &[StageEntry]) -> 
         return issues;
     }
 
+    struct ParsedSendSignal {
+        full_name: String,
+        is_trigger: bool,
+        valid_when: Option<Expr>,
+    }
+
+    let mut stage_sends: BTreeMap<&str, Vec<ParsedSendSignal>> = BTreeMap::new();
     let mut parsed_hooks: Vec<(&str, Vec<Expr>)> = Vec::with_capacity(entries.len());
     for entry in entries {
-        if zero_hook_stages.contains(entry.stage_identifier.as_str()) {
+        let stage_id = entry.stage_identifier.as_str();
+        let mut sends = Vec::with_capacity(entry.stage.send_signals.len());
+        for declared in &entry.stage.send_signals {
+            let full_name = if declared.name.contains('.') {
+                declared.name.clone()
+            } else {
+                format!("{stage_id}.{}", declared.name)
+            };
+            let mut valid_when_exprs = Vec::new();
+            if let Some(valid_when) = &declared.valid_when {
+                for item in valid_when {
+                    if let Ok(parsed) = parse_hook(ParseHookRequest {
+                        profile: Profile::EvmStrict,
+                        gate: Gate::Filter,
+                        hook_name: "ADMIT".to_string(),
+                        hook: item.clone(),
+                    }) {
+                        if let Ok(decoded) = decode_compiled_hook(&parsed.ast, Gate::Filter) {
+                            valid_when_exprs.push(decoded.expr);
+                        }
+                    }
+                }
+            }
+            let valid_when = match valid_when_exprs.len() {
+                0 => None,
+                1 => valid_when_exprs.pop(),
+                _ => Some(Expr::And(valid_when_exprs)),
+            };
+            sends.push(ParsedSendSignal {
+                full_name,
+                is_trigger: declared.trigger,
+                valid_when,
+            });
+        }
+        stage_sends.insert(stage_id, sends);
+
+        if zero_hook_stages.contains(stage_id) {
             continue;
         }
         let mut exprs = Vec::with_capacity(entry.stage.receive_signals.len());
@@ -420,21 +465,56 @@ pub(crate) fn validate_onchain_stage_materialization(entries: &[StageEntry]) -> 
                 }
             }
         }
-        parsed_hooks.push((entry.stage_identifier.as_str(), exprs));
+        parsed_hooks.push((stage_id, exprs));
     }
 
+    let empty_signals: BTreeSet<String> = BTreeSet::new();
+    let empty_forbidden: BTreeSet<&str> = BTreeSet::new();
     let mut materialized: BTreeSet<&str> = BTreeSet::new();
     for &birth_stage in &trigger_stages {
+        let mut emittable: BTreeSet<String> = BTreeSet::new();
+        if let Some(sends) = stage_sends.get(birth_stage) {
+            for signal in sends {
+                if !signal.is_trigger {
+                    continue;
+                }
+                let ok = signal.valid_when.as_ref().is_none_or(|expr| {
+                    expr_satisfiable_from_signals(expr, &empty_signals, &empty_forbidden)
+                });
+                if ok {
+                    emittable.insert(signal.full_name.clone());
+                }
+            }
+        }
+        if emittable.is_empty() {
+            continue;
+        }
         let mut reachable: BTreeSet<&str> = BTreeSet::from([birth_stage]);
         loop {
             let mut changed = false;
+            for &stage_id in &reachable {
+                if let Some(sends) = stage_sends.get(stage_id) {
+                    for signal in sends {
+                        if emittable.contains(&signal.full_name) {
+                            continue;
+                        }
+                        let ok = signal.valid_when.as_ref().is_none_or(|expr| {
+                            expr_satisfiable_from_signals(expr, &emittable, &empty_forbidden)
+                        });
+                        if ok {
+                            emittable.insert(signal.full_name.clone());
+                            changed = true;
+                        }
+                    }
+                }
+            }
             for (stage_id, exprs) in &parsed_hooks {
                 if reachable.contains(stage_id) {
                     continue;
                 }
                 if exprs
                     .iter()
-                    .any(|expr| expr_satisfiable_from_materialized(expr, &reachable))
+                    .any(|expr| expr_satisfiable_from_signals(expr, &emittable, &empty_forbidden))
                 {
                     reachable.insert(stage_id);
                     changed = true;
@@ -459,18 +539,45 @@ pub(crate) fn validate_onchain_stage_materialization(entries: &[StageEntry]) -> 
     issues
 }
 
-fn expr_satisfiable_from_materialized(expr: &Expr, materialized: &BTreeSet<&str>) -> bool {
+fn collect_conjunctive_bare_negatives<'a>(expr: &'a Expr, out: &mut BTreeSet<&'a str>) {
     match expr {
-        Expr::Signal(signal) => parse_signal_reference(signal)
-            .is_some_and(|(stage_id, _)| materialized.contains(stage_id.as_str())),
+        Expr::Not(inner) => {
+            if let Expr::Signal(signal) = inner.as_ref() {
+                out.insert(signal.as_str());
+            }
+        }
+        Expr::And(terms) => {
+            for term in terms {
+                collect_conjunctive_bare_negatives(term, out);
+            }
+        }
+        Expr::Signal(_) | Expr::Delay { .. } | Expr::Or(_) => {}
+    }
+}
+
+fn expr_satisfiable_from_signals(
+    expr: &Expr,
+    emittable: &BTreeSet<String>,
+    forbidden: &BTreeSet<&str>,
+) -> bool {
+    match expr {
+        Expr::Signal(signal) => {
+            emittable.contains(signal.as_str()) && !forbidden.contains(signal.as_str())
+        }
         Expr::Not(_) => true,
-        Expr::Delay { expr, .. } => expr_satisfiable_from_materialized(expr, materialized),
-        Expr::And(terms) => terms
-            .iter()
-            .all(|term| expr_satisfiable_from_materialized(term, materialized)),
+        Expr::Delay { expr, .. } => expr_satisfiable_from_signals(expr, emittable, forbidden),
+        Expr::And(terms) => {
+            let mut local_forbidden = forbidden.clone();
+            for term in terms {
+                collect_conjunctive_bare_negatives(term, &mut local_forbidden);
+            }
+            terms
+                .iter()
+                .all(|term| expr_satisfiable_from_signals(term, emittable, &local_forbidden))
+        }
         Expr::Or(terms) => terms
             .iter()
-            .any(|term| expr_satisfiable_from_materialized(term, materialized)),
+            .any(|term| expr_satisfiable_from_signals(term, emittable, forbidden)),
     }
 }
 

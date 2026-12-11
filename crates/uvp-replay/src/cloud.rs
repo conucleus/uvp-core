@@ -95,25 +95,14 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
             &mut steps,
         )?;
         while !terminal {
-            let (mut due_at, slack_ms) = match step.state {
-                EvalState::Wait => {
-                    let Some(due_at) = wait_due_boundary(&step) else {
-                        break;
-                    };
-                    (due_at, MATURITY_DECISION_SLACK_MS)
-                }
-                EvalState::Ready => {
-                    let Some(boundary) =
-                        next_ready_boundary(&decoded, &signals, current_at, &step)?
-                    else {
-                        break;
-                    };
-                    (boundary, 0)
-                }
-                EvalState::Impossible | EvalState::NeedsMore => break,
+            let Some((mut due_at, mut slack_ms)) =
+                next_step_boundary(&decoded, &signals, current_at, &step)?
+            else {
+                break;
             };
             let mut decision_at = decision_time(due_at, slack_ms)?;
             let expected_state = step.state;
+            let mut boundary_cleared = false;
             while index < facts.len() && facts[index].1 < due_at {
                 let (name, arrived_at) = facts[index].clone();
                 signals.entry(name).or_insert(arrived_at);
@@ -131,26 +120,23 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
                 if terminal || step.state != expected_state {
                     break;
                 }
-                let next_due = match expected_state {
-                    EvalState::Wait => wait_due_boundary(&step),
-                    EvalState::Ready => next_ready_boundary(&decoded, &signals, current_at, &step)?,
-                    EvalState::Impossible | EvalState::NeedsMore => None,
-                };
-                if let Some(new_due_at) = next_due {
-                    if new_due_at != due_at {
+                if let Some((new_due_at, new_slack_ms)) =
+                    next_step_boundary(&decoded, &signals, current_at, &step)?
+                {
+                    if new_due_at != due_at || new_slack_ms != slack_ms {
                         due_at = new_due_at;
+                        slack_ms = new_slack_ms;
                         decision_at = decision_time(due_at, slack_ms)?;
                     }
                 } else {
+                    boundary_cleared = true;
                     break;
                 }
             }
             if terminal || step.state != expected_state {
                 continue;
             }
-            if expected_state == EvalState::Ready
-                && next_ready_boundary(&decoded, &signals, current_at, &step)?.is_none()
-            {
+            if boundary_cleared {
                 break;
             }
             if decision_at > now {
@@ -198,6 +184,38 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
 
 fn wait_due_boundary(step: &uvp_hook_dsl::HookEval) -> Option<DateTime<Utc>> {
     step.ready_at
+}
+
+fn next_step_boundary(
+    decoded: &DecodedCompiledHook,
+    signals: &BTreeMap<String, DateTime<Utc>>,
+    at: DateTime<Utc>,
+    step: &uvp_hook_dsl::HookEval,
+) -> Result<Option<(DateTime<Utc>, i64)>> {
+    match step.state {
+        EvalState::Wait => {
+            let Some(wait_due) = wait_due_boundary(step) else {
+                return Ok(None);
+            };
+            let inner_due = decoded
+                .min_active_delay_due(signals, at)
+                .map_err(|err| ReplayError::Message(err.to_string()))?;
+            if let Some(inner_due) = inner_due {
+                if inner_due < wait_due {
+                    return Ok(Some((inner_due, 0)));
+                }
+            }
+            Ok(Some((wait_due, MATURITY_DECISION_SLACK_MS)))
+        }
+        EvalState::Ready => {
+            Ok(next_ready_boundary(decoded, signals, at, step)?.map(|boundary| (boundary, 0)))
+        }
+        EvalState::NeedsMore => Ok(decoded
+            .min_active_delay_due(signals, at)
+            .map_err(|err| ReplayError::Message(err.to_string()))?
+            .map(|due| (due, 0))),
+        EvalState::Impossible => Ok(None),
+    }
 }
 
 fn next_ready_boundary(

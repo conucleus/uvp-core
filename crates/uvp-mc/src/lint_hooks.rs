@@ -7,7 +7,7 @@
 //! 实集合的过近似，故只可能漏报不可能误报；枚举或搜索预算耗尽按证人存
 //! 在处理（不产出建议），绝不因搜不完而建议删除。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -152,27 +152,93 @@ fn dedupe(branches: Vec<Branch>) -> Vec<Branch> {
 
 struct Lander<'a> {
     admissions: &'a BTreeMap<usize, Vec<Branch>>,
-    landed: Vec<bool>,
-    chain: Vec<usize>,
+    fact_count: usize,
     nodes: u32,
     exhausted: bool,
 }
 
 impl<'a> Lander<'a> {
     fn land_all(&mut self, need: &[usize], avoid: &BTreeSet<usize>) -> bool {
-        let snapshot = self.landed.clone();
-        let ok = self.land_all_then(need, avoid, &mut |_| true);
-        if !ok {
-            self.landed = snapshot;
+        if need.is_empty() {
+            return true;
         }
-        ok
+        if need.iter().any(|fact| avoid.contains(fact)) {
+            return false;
+        }
+        let mut relevant_set = BTreeSet::new();
+        let mut queue = VecDeque::new();
+        for &fact in need {
+            if relevant_set.insert(fact) {
+                queue.push_back(fact);
+            }
+        }
+        while let Some(fact) = queue.pop_front() {
+            if let Some(branches) = self.admissions.get(&fact) {
+                for branch in branches {
+                    if branch.positives.iter().any(|p| avoid.contains(p)) {
+                        continue;
+                    }
+                    for &p in &branch.positives {
+                        if relevant_set.insert(p) {
+                            queue.push_back(p);
+                        }
+                    }
+                }
+            }
+        }
+        let relevant: Vec<usize> = relevant_set.into_iter().collect();
+        let mut landed = vec![false; self.fact_count];
+        let mut visited: HashSet<Vec<bool>> = HashSet::new();
+        self.search_interleaved(need, avoid, &relevant, &mut landed, &mut visited)
     }
 
-    fn land_all_then(
+    fn is_admissible(&self, fact: usize, landed: &[bool], avoid: &BTreeSet<usize>) -> bool {
+        let Some(branches) = self.admissions.get(&fact) else {
+            return true;
+        };
+        branches.iter().any(|branch| {
+            branch
+                .positives
+                .iter()
+                .all(|p| !avoid.contains(p) && landed[*p])
+                && branch.negatives.iter().all(|n| !landed[*n])
+        })
+    }
+
+    fn has_viable_branch(&self, fact: usize, landed: &[bool], avoid: &BTreeSet<usize>) -> bool {
+        let Some(branches) = self.admissions.get(&fact) else {
+            return true;
+        };
+        branches.iter().any(|branch| {
+            !branch.positives.iter().any(|p| avoid.contains(p))
+                && !branch.negatives.iter().any(|n| landed[*n])
+        })
+    }
+
+    fn blocks_any_unlanded(&self, candidate: usize, relevant: &[usize], landed: &[bool]) -> bool {
+        for &other in relevant {
+            if other == candidate || landed[other] {
+                continue;
+            }
+            if let Some(branches) = self.admissions.get(&other) {
+                if branches
+                    .iter()
+                    .any(|branch| branch.negatives.contains(&candidate))
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn search_interleaved(
         &mut self,
         need: &[usize],
         avoid: &BTreeSet<usize>,
-        cont: &mut dyn FnMut(&mut Self) -> bool,
+        relevant: &[usize],
+        landed: &mut Vec<bool>,
+        visited: &mut HashSet<Vec<bool>>,
     ) -> bool {
         self.nodes += 1;
         if self.nodes > DFS_NODE_BUDGET {
@@ -182,82 +248,66 @@ impl<'a> Lander<'a> {
         if self.exhausted {
             return true;
         }
-        let unlanded: Vec<usize> = need
-            .iter()
-            .copied()
-            .filter(|fact| !self.landed[*fact])
-            .collect();
-        if unlanded.is_empty() {
-            return cont(self);
-        }
-        let snapshot = self.landed.clone();
-        for &fact in &unlanded {
-            let mut next_cont = |this: &mut Self| this.land_all_then(&unlanded, avoid, cont);
-            if self.land_fact_then(fact, avoid, &mut next_cont) {
-                return true;
-            }
-            self.landed = snapshot.clone();
-            if self.exhausted {
-                return true;
-            }
-        }
-        false
-    }
 
-    fn land_fact_then(
-        &mut self,
-        fact: usize,
-        avoid: &BTreeSet<usize>,
-        cont: &mut dyn FnMut(&mut Self) -> bool,
-    ) -> bool {
-        if self.landed[fact] {
-            return cont(self);
+        let mut forced = Vec::new();
+        loop {
+            if need.iter().all(|&fact| landed[fact]) {
+                return true;
+            }
+            if need
+                .iter()
+                .any(|&fact| !landed[fact] && !self.has_viable_branch(fact, landed, avoid))
+            {
+                for fact in forced {
+                    landed[fact] = false;
+                }
+                return false;
+            }
+            let mut progressed = false;
+            for &fact in relevant {
+                if landed[fact] {
+                    continue;
+                }
+                if self.is_admissible(fact, landed, avoid)
+                    && !self.blocks_any_unlanded(fact, relevant, landed)
+                {
+                    landed[fact] = true;
+                    forced.push(fact);
+                    progressed = true;
+                }
+            }
+            if !progressed {
+                break;
+            }
         }
-        if avoid.contains(&fact) || self.chain.contains(&fact) {
+
+        let key: Vec<bool> = relevant.iter().map(|&fact| landed[fact]).collect();
+        if !visited.insert(key) {
+            for fact in forced {
+                landed[fact] = false;
+            }
             return false;
         }
-        let snapshot = self.landed.clone();
-        let unconditional = [Branch::default()];
-        let admissions: &[Branch] = self
-            .admissions
-            .get(&fact)
-            .map_or(&unconditional, |v| v.as_slice());
-        for admission in admissions {
-            if admission
-                .negatives
-                .iter()
-                .any(|blocked| self.landed[*blocked])
-            {
-                continue;
-            }
-            let mut child_avoid = avoid.clone();
-            child_avoid.extend(admission.negatives.iter().copied());
-            self.chain.push(fact);
-            let mut after_positives = |this: &mut Self| {
-                if admission
-                    .negatives
-                    .iter()
-                    .any(|blocked| this.landed[*blocked])
-                {
-                    return false;
-                }
-                this.landed[fact] = true;
-                let popped = this.chain.pop();
-                let ok = cont(this);
-                if let Some(entry) = popped {
-                    this.chain.push(entry);
-                }
-                ok
-            };
-            let ok = self.land_all_then(&admission.positives, &child_avoid, &mut after_positives);
-            self.chain.pop();
-            if ok {
+
+        let candidates: Vec<usize> = relevant
+            .iter()
+            .copied()
+            .filter(|&fact| !landed[fact] && self.is_admissible(fact, landed, avoid))
+            .collect();
+
+        for fact in candidates {
+            landed[fact] = true;
+            if self.search_interleaved(need, avoid, relevant, landed, visited) {
                 return true;
             }
-            self.landed = snapshot.clone();
+            landed[fact] = false;
             if self.exhausted {
                 return true;
             }
+        }
+
+        for fact in forced {
+            landed[fact] = false;
         }
         false
     }
@@ -416,8 +466,7 @@ fn conjunct_verdict(
     }
     let mut lander = Lander {
         admissions,
-        landed: vec![false; fact_count],
-        chain: Vec::new(),
+        fact_count,
         nodes: 0,
         exhausted: false,
     };

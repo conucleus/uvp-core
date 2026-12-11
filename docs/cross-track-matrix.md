@@ -72,5 +72,5 @@
 
 以下跨仓与对齐事项已登记为后续任务，不在本轮修改：
 
-1. **云轨版本镜像同步**：`uvp-utils` 中的 `SemanticVersion` 与 `CloudArtifactSchema` 镜像须与本矩阵保持同步（`pnpm verify:stack-compatibility` 会校验 sibling checkout 的 `pkg/version/version.go`，缺失即 fail-closed）。
+1. **云轨版本同步**：云轨 `uvp/pkg/version/version.go` 中的 `SemanticVersion` 与 `CloudArtifactSchema` 须与本矩阵保持同步，运行期由 FFI 版本协商校验一致性。
 2. **`fileWriteTargets` 约束登记**：定义级引用校验（闭集、不自指、去重）已由 uvp-core 实现；是否登记进 `protocol/uvp-constraints.v1.json` 由后续协议批次处理，运行期授权不得再引入独立 capability。

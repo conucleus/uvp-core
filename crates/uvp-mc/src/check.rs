@@ -313,26 +313,27 @@ fn outcome(check: &Check, states: usize, violation: Option<Value>) -> CheckOutco
 }
 
 fn violation_json(vocab: &Vocabulary, graph: &Graph, position: usize, reason: String) -> Value {
-    let state = &graph.states[position];
-    let facts: Vec<Value> = state
+    let mut replayed = McState::initial(vocab);
+    let mut trace = Vec::new();
+    for (_index, action, _canonical_state) in graph.trace_from_root(position) {
+        replayed = model::apply_action(&replayed, action);
+        let step = match action {
+            Action::Land { fact } => json!({
+                "land": vocab.facts[fact],
+                "at_epoch": replayed.fact_epochs[fact],
+            }),
+            Action::Advance { to_epoch } => json!({"advance_to_epoch": to_epoch}),
+        };
+        trace.push(step);
+    }
+    let facts: Vec<Value> = replayed
         .landed_facts()
         .into_iter()
         .map(|(fact, epoch)| json!({"fact": vocab.facts[fact], "epoch": epoch}))
         .collect();
-    let trace: Vec<Value> = graph
-        .trace_from_root(position)
-        .into_iter()
-        .map(|(_index, action, state)| match action {
-            Action::Land { fact } => json!({
-                "land": vocab.facts[fact],
-                "at_epoch": state.fact_epochs[fact],
-            }),
-            Action::Advance { to_epoch } => json!({"advance_to_epoch": to_epoch}),
-        })
-        .collect();
     json!({
         "reason": reason,
-        "state": {"facts": facts, "now": state.now},
+        "state": {"facts": facts, "now": replayed.now},
         "trace": trace,
     })
 }

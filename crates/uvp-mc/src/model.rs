@@ -1,8 +1,9 @@
 //! 状态与时间纪元：状态 =（各事实的落地纪元，当前纪元）。意图事实只在
 //! 适格求值为 Ready 时可落；无适格的事实自由落地——世界可观测任何事
-//! 实，定义不编码其因果。时间只推进到下一个待决截止。一切求值经
-//! uvp-hook-dsl 的真求值器以具体时间戳进行，语义层无双源；求值错误响
-//! 亮上抛，绝不折算成「未就绪」。
+//! 实，定义不编码其因果。时间按有限离散切点推进（已锚定截止、未锚定延
+//! 时位点的有界反向切点及 ±tick_ms 偏移，不覆盖任意未落地未来信号的
+//! 连续相对窗）。一切求值经 uvp-hook-dsl 的真求值器以具体时间戳进行，
+//! 语义层无双源；求值错误响亮上抛，绝不折算成「未就绪」。
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,6 +16,7 @@ use crate::{McError, Result};
 pub const EPOCH_BASE_SECS: i64 = 1735689600;
 pub const EPOCH_BASE_MS: i64 = EPOCH_BASE_SECS * 1000;
 pub const MS_PER_SEC: i64 = 1000;
+pub const MAX_CUT_POINTS: usize = 256;
 
 pub fn epoch_to_dt(epoch: i64) -> DateTime<Utc> {
     Utc.timestamp_millis_opt(EPOCH_BASE_MS + epoch)
@@ -99,16 +101,26 @@ pub fn next_deadline_epoch(
     times: &SignalTimes,
     now: i64,
 ) -> Result<Option<i64>> {
-    Ok(delay_deadlines(delay_sites, times, now)?.0.first().copied())
+    Ok(delay_deadlines(delay_sites, times, now)?
+        .future
+        .first()
+        .copied())
+}
+
+struct DelaySummary {
+    future: Vec<i64>,
+    matured_at_now: bool,
+    unanchored_durations_ms: Vec<i64>,
 }
 
 fn delay_deadlines(
     delay_sites: &[DelaySite],
     times: &SignalTimes,
     now: i64,
-) -> Result<(Vec<i64>, bool)> {
+) -> Result<DelaySummary> {
     let mut future = Vec::new();
     let mut matured_at_now = false;
+    let mut unanchored_durations_ms = Vec::new();
     let now_dt = epoch_to_dt(now);
     for site in delay_sites {
         let operand = DecodedCompiledHook {
@@ -120,6 +132,10 @@ fn delay_deadlines(
             .eval(&scoped, now_dt)
             .map_err(|err| McError::Message(format!("evaluate delay operand: {err}")))?;
         if outcome.state != EvalState::Ready {
+            let dur_ms = site.duration_seconds.saturating_mul(MS_PER_SEC);
+            if dur_ms > 0 {
+                unanchored_durations_ms.push(dur_ms);
+            }
             continue;
         }
         let Some(ready_at) = outcome.ready_at else {
@@ -134,7 +150,11 @@ fn delay_deadlines(
     }
     future.sort_unstable();
     future.dedup();
-    Ok((future, matured_at_now))
+    Ok(DelaySummary {
+        future,
+        matured_at_now,
+        unanchored_durations_ms,
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,9 +185,9 @@ pub fn enabled_actions(
             None => out.push(Action::Land { fact }),
         }
     }
-    let (deadlines, matured_at_now) = delay_deadlines(delay_sites, times, state.now)?;
-    if let Some(&to_epoch) = deadlines.first() {
-        let at_boundary = matured_at_now
+    let summary = delay_deadlines(delay_sites, times, state.now)?;
+    if let Some(&to_epoch) = summary.future.first() {
+        let at_boundary = summary.matured_at_now
             || state
                 .fact_epochs
                 .iter()
@@ -180,14 +200,8 @@ pub fn enabled_actions(
             .any(|(i, epoch)| universe[i] && relevant[i] && epoch.is_none());
         if at_boundary && has_unlanded_relevant {
             let mut cuts = vec![state.now, to_epoch];
-            // Each DelaySite can fire at most once along any trace (signals are monotonic),
-            // so backward multi-hop cut points subtract each site's duration at most once.
-            let mut reachable: BTreeSet<i64> = deadlines.iter().copied().collect();
-            for site in delay_sites {
-                let dur_ms = site.duration_seconds.saturating_mul(MS_PER_SEC);
-                if dur_ms <= 0 {
-                    continue;
-                }
+            let mut reachable: BTreeSet<i64> = summary.future.iter().copied().collect();
+            'backward: for dur_ms in summary.unanchored_durations_ms {
                 let next_points: Vec<i64> = reachable
                     .iter()
                     .filter_map(|&point| {
@@ -195,7 +209,12 @@ pub fn enabled_actions(
                         (critical > state.now).then_some(critical)
                     })
                     .collect();
-                reachable.extend(next_points);
+                for critical in next_points {
+                    if reachable.len() >= MAX_CUT_POINTS {
+                        break 'backward;
+                    }
+                    reachable.insert(critical);
+                }
             }
             for critical in reachable {
                 if critical > state.now && critical < to_epoch {

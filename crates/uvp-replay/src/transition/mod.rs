@@ -417,15 +417,40 @@ pub(crate) fn evaluate_hook(
         .copied()
         .unwrap_or(false);
 
-    let result = evaluate_instructions(
-        order,
-        hook.get("instructions")
-            .and_then(Value::as_array)
-            .ok_or_else(|| {
-                ReplayError::Message(format!("chain oracle hook {hook_id} missing instructions"))
-            })?,
-        now,
-    )?;
+    let instructions = hook
+        .get("instructions")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            ReplayError::Message(format!("chain oracle hook {hook_id} missing instructions"))
+        })?;
+    let now_secs = seconds_from_iso(now)?;
+
+    let mut historical_result = None;
+    if previous.status == "wait" {
+        if let Some(prev_due_iso) = previous.due_at.as_deref() {
+            let mut eval_due_at = seconds_from_iso(prev_due_iso)?;
+            while eval_due_at > 0 && eval_due_at <= now_secs {
+                let stepped = evaluate_instructions_at(order, instructions, eval_due_at, true)?;
+                match stepped.state {
+                    EvalState::Ready | EvalState::Impossible => {
+                        historical_result = Some(stepped);
+                        break;
+                    }
+                    EvalState::Wait => match stepped.ready_at {
+                        Some(new_due) if new_due > eval_due_at => {
+                            eval_due_at = new_due;
+                        }
+                        _ => break,
+                    },
+                    EvalState::NeedsMore => break,
+                }
+            }
+        }
+    }
+    let result = match historical_result {
+        Some(resolved) => resolved,
+        None => evaluate_instructions_at(order, instructions, now_secs, false)?,
+    };
     let mut next = HookRuntime {
         status: "init".to_string(),
         due_at: None,
@@ -484,13 +509,29 @@ pub(crate) fn evaluate_instructions(
     instructions: &[Value],
     now: &str,
 ) -> Result<RpnEvalValue<i64>> {
+    evaluate_instructions_at(order, instructions, seconds_from_iso(now)?, false)
+}
+
+fn evaluate_instructions_at(
+    order: &OracleOrderState,
+    instructions: &[Value],
+    eval_at_secs: i64,
+    hide_future_signals: bool,
+) -> Result<RpnEvalValue<i64>> {
     let mut ops = Vec::with_capacity(instructions.len());
     for instruction in instructions {
         match value_str(instruction, "op")? {
             "SIGNAL" => {
                 let signal_key = value_str(instruction, "signalKey")?;
                 let submitted_at = match order.signals.get(signal_key) {
-                    Some(signal) => Some(seconds_from_iso(value_str(signal, "submittedAt")?)?),
+                    Some(signal) => {
+                        let ts = seconds_from_iso(value_str(signal, "submittedAt")?)?;
+                        if hide_future_signals && ts > eval_at_secs {
+                            None
+                        } else {
+                            Some(ts)
+                        }
+                    }
                     None => None,
                 };
                 ops.push(RpnStackOp::Signal { submitted_at });
@@ -522,8 +563,7 @@ pub(crate) fn evaluate_instructions(
             }
         }
     }
-    let now_secs = seconds_from_iso(now)?;
-    evaluate_rpn_ops_for_replay(&ops, now_secs)
+    evaluate_rpn_ops_for_replay(&ops, eval_at_secs)
 }
 
 pub(crate) fn evaluate_rpn_ops_for_replay(
