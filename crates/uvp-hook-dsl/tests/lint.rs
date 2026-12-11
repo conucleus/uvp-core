@@ -117,7 +117,6 @@ fn lint_corpus_positive_and_negative_cases() {
                 );
             }
         }
-        assert_eq!(report.semantic_version, "uvp.semantic.v1");
     }
 }
 

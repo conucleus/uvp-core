@@ -27,11 +27,6 @@ pub fn core_version() -> String {
 }
 
 #[wasm_bindgen]
-pub fn semantic_version() -> String {
-    uvp_hook_dsl::SEMANTIC_VERSION.to_string()
-}
-
-#[wasm_bindgen]
 pub fn build_fingerprint() -> String {
     env!("UVP_BUILD_FINGERPRINT").to_string()
 }
@@ -53,7 +48,6 @@ mod tests {
             .expect_err("empty instructions must return structured error");
         assert!(err.contains("\"code\":\"EMPTY_INSTRUCTIONS\""));
         assert_eq!(core_version(), uvp_hook_dsl::CORE_VERSION);
-        assert_eq!(semantic_version(), uvp_hook_dsl::SEMANTIC_VERSION);
         let fp = build_fingerprint();
         assert!(
             fp.starts_with("git-") || fp.starts_with("no-git-"),

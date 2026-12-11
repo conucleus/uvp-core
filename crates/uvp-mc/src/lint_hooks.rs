@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use serde_json::Value;
-use uvp_hook_dsl::{decode_compiled_hook, DecodedCompiledHook, Expr, Gate};
+use uvp_hook_dsl::{decode_compiled_hook, DecodedCompiledHook, Expr, Gate, Profile};
 
 use crate::vocab::{signal_atoms, Vocabulary};
 use crate::Result;
@@ -268,42 +268,49 @@ struct Guard {
     decoded: DecodedCompiledHook,
 }
 
-pub fn lint_hooks(definition_value: &Value) -> Result<LintHooksReport> {
-    let vocab = Vocabulary::build(definition_value, &[])?;
-    let cloud = uvp_compiler::compile_cloud_artifact(definition_value)?;
+pub fn lint_hooks(definition_value: &Value, profile: Profile) -> Result<LintHooksReport> {
+    let vocab = Vocabulary::build(definition_value, &[], profile)?;
+    let ir = uvp_compiler::compile_zhixu(definition_value, profile)?;
 
     // 守卫不进检查词表；本面自建解析域：声明与适格原子之外，并入守卫
     // 原子，否则守卫里的信号在 resolve 中缺席会静默降级分析。
     let mut guards = Vec::new();
     let mut atoms: BTreeMap<String, ()> =
         vocab.facts.iter().map(|fact| (fact.clone(), ())).collect();
-    for hook in cloud
-        .get("hooks")
+    for stage in ir
+        .get("stages")
         .and_then(|value| value.as_array())
         .into_iter()
         .flatten()
     {
-        let stage = hook
+        let stage_id = stage
             .get("stageIdentifier")
             .and_then(|value| value.as_str())
             .unwrap_or_default();
-        let hook_name = hook
-            .get("hookName")
-            .and_then(|value| value.as_str())
-            .unwrap_or_default();
-        let Some(ast) = hook.get("astJson") else {
-            continue;
-        };
-        let Ok(decoded) = decode_compiled_hook(ast, Gate::Hook) else {
-            continue;
-        };
-        for atom in signal_atoms(&decoded.expr, &decoded.source) {
-            atoms.insert(atom, ());
+        for hook in stage
+            .get("hooks")
+            .and_then(|value| value.as_array())
+            .into_iter()
+            .flatten()
+        {
+            let hook_name = hook
+                .get("hookName")
+                .and_then(|value| value.as_str())
+                .unwrap_or_default();
+            let Some(ast) = hook.get("ast") else {
+                continue;
+            };
+            let Ok(decoded) = decode_compiled_hook(ast, Gate::Hook) else {
+                continue;
+            };
+            for atom in signal_atoms(&decoded.expr, &decoded.source) {
+                atoms.insert(atom, ());
+            }
+            guards.push(Guard {
+                key: format!("{stage_id}#{hook_name}"),
+                decoded,
+            });
         }
-        guards.push(Guard {
-            key: format!("{stage}#{hook_name}"),
-            decoded,
-        });
     }
 
     let facts: Vec<String> = atoms.into_keys().collect();
@@ -531,7 +538,8 @@ mod tests {
                 ]
             }
         });
-        let report = lint_hooks(&definition).expect("lint_hooks must succeed");
+        let report =
+            lint_hooks(&definition, Profile::CloudCompat).expect("lint_hooks must succeed");
         assert!(
             !report.findings.iter().any(|f| f.conjunct.contains('+')),
             "delay gate `s.done + 1h` must not be flagged as REMOVABLE: {:?}",
@@ -567,7 +575,8 @@ mod tests {
                 ]
             }
         });
-        let report = lint_hooks(&definition).expect("lint_hooks must succeed");
+        let report =
+            lint_hooks(&definition, Profile::CloudCompat).expect("lint_hooks must succeed");
         assert!(
             report.findings.is_empty(),
             "all conjuncts are load-bearing via x's second branch (b -> x -> y -> z): {:?}",
@@ -603,7 +612,8 @@ mod tests {
                 ]
             }
         });
-        let report = lint_hooks(&definition).expect("lint_hooks must succeed");
+        let report =
+            lint_hooks(&definition, Profile::CloudCompat).expect("lint_hooks must succeed");
         assert!(
             report.findings.is_empty(),
             "~s.z is load-bearing because x can land via j -> m -> x while avoiding k: {:?}",

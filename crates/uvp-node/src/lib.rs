@@ -71,11 +71,6 @@ pub fn version() -> String {
 }
 
 #[napi]
-pub fn semantic_version() -> String {
-    uvp_hook_dsl::SEMANTIC_VERSION.to_string()
-}
-
-#[napi]
 pub fn build_fingerprint() -> String {
     env!("UVP_BUILD_FINGERPRINT").to_string()
 }

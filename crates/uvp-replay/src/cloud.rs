@@ -295,7 +295,7 @@ mod tests {
     use serde_json::json;
     use uvp_hook_dsl::{parse_hook, ParseHookRequest, Profile};
 
-    fn cloud_ast(hook: &str) -> serde_json::Value {
+    fn compiled_ast(hook: &str) -> serde_json::Value {
         let output = parse_hook(ParseHookRequest {
             profile: Profile::CloudCompat,
             gate: Gate::Hook,
@@ -303,7 +303,7 @@ mod tests {
             hook: hook.to_string(),
         })
         .expect("test hook must compile");
-        output.cloud_ast
+        output.ast
     }
 
     fn iso(seconds_ago: i64) -> String {
@@ -313,7 +313,7 @@ mod tests {
 
     fn walk(hook: &str, facts: &[(&str, String)], now: &str) -> Result<CloudReplayOutcome> {
         replay_compiled_hook(CloudReplayRequest {
-            ast: cloud_ast(hook),
+            ast: compiled_ast(hook),
             gate: None,
             facts: facts
                 .iter()
@@ -513,7 +513,7 @@ mod tests {
     #[test]
     fn malformed_ast_fails_loudly() {
         let err = replay_compiled_hook(CloudReplayRequest {
-            ast: json!({"schemaVersion": "uvp.cloudAst.v1", "mode": "normal"}),
+            ast: json!({"condition": {"kind": "signal", "signalName": "a.b"}}),
             gate: None,
             facts: vec![],
             now: iso(0),
@@ -548,7 +548,7 @@ mod tests {
             hook: "src::~(b.cancel + 5s)".to_string(),
         })
         .expect("filter expression must compile")
-        .cloud_ast;
+        .ast;
 
         let default_hook_err = replay_compiled_hook(CloudReplayRequest {
             ast: ast.clone(),

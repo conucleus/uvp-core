@@ -9,7 +9,7 @@ use thiserror::Error;
 
 use crate::evaluation::EvalState;
 use crate::parser::{MAX_DELAY_SECONDS, MAX_PARSE_DEPTH};
-use crate::{CORE_VERSION, SEMANTIC_VERSION};
+use crate::CORE_VERSION;
 
 pub const MAX_HOOK_DELAY_SECONDS: u64 = MAX_DELAY_SECONDS as u64;
 pub const MAX_INSTRUCTION_DEPTH: usize = MAX_PARSE_DEPTH;
@@ -781,7 +781,6 @@ pub fn evaluate_rpn_ops<T: RpnTimestamp>(
 #[serde(rename_all = "camelCase")]
 pub struct RpnEvalResult {
     pub uvp_core_version: String,
-    pub semantic_version: String,
     pub state: EvalState,
     #[serde(
         default,
@@ -849,7 +848,6 @@ fn build_eval_result(mut ast: EvaluatedAstNode) -> RpnEvalResult {
     trim_root_wait_expires(&mut ast);
     RpnEvalResult {
         uvp_core_version: CORE_VERSION.to_string(),
-        semantic_version: SEMANTIC_VERSION.to_string(),
         state: ast.state(),
         ready_at: ast.ready_at(),
         expires_at: ast.expires_at(),

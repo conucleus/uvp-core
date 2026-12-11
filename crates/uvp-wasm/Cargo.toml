@@ -12,3 +12,6 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 uvp-hook-dsl.workspace = true
 wasm-bindgen = "0.2"
+
+[build-dependencies]
+sha2 = "0.11"

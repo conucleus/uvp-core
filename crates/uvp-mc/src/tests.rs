@@ -84,6 +84,7 @@ fn check_closed(id: &str, when: &str) -> Check {
 
 fn run(definition: serde_json::Value, checks: Vec<Check>) -> crate::McCheckReport {
     mc_check(McCheckRequest {
+        profile: crate::McProfile::Cloud,
         definition,
         checks,
         max_states: None,
@@ -329,6 +330,7 @@ fn typo_atom_is_rejected_loudly() {
 #[test]
 fn state_cap_is_loud() {
     let error = mc_check(McCheckRequest {
+        profile: crate::McProfile::Cloud,
         definition: demo_definition(),
         checks: demo_checks(),
         max_states: Some(1),
@@ -367,7 +369,9 @@ fn irrelevant_epoch_is_invisible_to_evaluation() {
             }]
         }
     });
-    let vocab = crate::vocab::Vocabulary::build(&definition, &[]).expect("vocab builds");
+    let vocab =
+        crate::vocab::Vocabulary::build(&definition, &[], uvp_hook_dsl::Profile::CloudCompat)
+            .expect("vocab builds");
     let held = vocab
         .fact_index
         .get("buyer::lane.held")
@@ -507,9 +511,12 @@ fn check_delay_sites_do_not_bleed_across_sibling_checks() {
         predicate: Some("buyer::(lane.a + 10s) & lane.b".to_string()),
         intents: vec![],
     };
-    let vocab =
-        crate::vocab::Vocabulary::build(&definition, &[check_plain.clone(), check_delayed.clone()])
-            .expect("vocab builds");
+    let vocab = crate::vocab::Vocabulary::build(
+        &definition,
+        &[check_plain.clone(), check_delayed.clone()],
+        uvp_hook_dsl::Profile::CloudCompat,
+    )
+    .expect("vocab builds");
     assert!(
         vocab.delay_sites_for(Some(&check_plain)).is_empty(),
         "plain check must not inherit delay sites from sibling check"
@@ -794,8 +801,10 @@ fn pruned_verdicts_match_exhaustive_exploration() {
     for seed in 1..=200u64 {
         let mut rng = XorShift(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         let (definition, checks) = random_case(&mut rng);
-        let vocab = Vocabulary::build(&definition, &checks).expect("generated case builds");
+        let vocab = Vocabulary::build(&definition, &checks, uvp_hook_dsl::Profile::CloudCompat)
+            .expect("generated case builds");
         let report = mc_check(McCheckRequest {
+            profile: crate::McProfile::Cloud,
             definition: definition.clone(),
             checks: checks.clone(),
             max_states: None,
@@ -884,8 +893,11 @@ fn or_arm_negation_and_same_site_polarity_match_exhaustive() {
             }]
         }
     });
-    let parsed_c = crate::vocab::parse_predicate("buyer::~((lane.a & ~lane.b) + 10s)")
-        .expect("double negation delay parses");
+    let parsed_c = crate::vocab::parse_predicate(
+        "buyer::~((lane.a & ~lane.b) + 10s)",
+        uvp_hook_dsl::Profile::CloudCompat,
+    )
+    .expect("double negation delay parses");
     let pos_c = crate::vocab::positive_signal_atoms(&parsed_c.expr, "buyer");
     assert!(
         pos_c.iter().any(|atom| atom == "buyer::lane.b"),
@@ -940,8 +952,10 @@ fn or_arm_negation_and_same_site_polarity_match_exhaustive() {
         ),
     ];
     for (definition, checks) in cases {
-        let vocab = Vocabulary::build(&definition, &checks).expect("shape builds");
+        let vocab = Vocabulary::build(&definition, &checks, uvp_hook_dsl::Profile::CloudCompat)
+            .expect("shape builds");
         let report = mc_check(McCheckRequest {
+            profile: crate::McProfile::Cloud,
             definition: definition.clone(),
             checks: checks.clone(),
             max_states: None,
@@ -997,6 +1011,7 @@ fn multi_source_admission_header_is_a_typed_error_not_a_panic() {
         }
     });
     let error = mc_check(McCheckRequest {
+        profile: crate::McProfile::Cloud,
         definition,
         checks: Vec::new(),
         max_states: None,
@@ -1036,6 +1051,7 @@ fn deadlock_free_passes_when_every_reachable_when_state_can_reach_target() {
         }
     });
     let report = mc_check(McCheckRequest {
+        profile: crate::McProfile::Cloud,
         definition,
         checks: vec![Check {
             id: "escrow-exit".to_string(),
@@ -1078,6 +1094,7 @@ fn deadlock_free_catches_trapped_state_with_no_path_to_target() {
         }
     });
     let report = mc_check(McCheckRequest {
+        profile: crate::McProfile::Cloud,
         definition,
         checks: vec![Check {
             id: "escrow-exit".to_string(),
@@ -1164,7 +1181,8 @@ fn send_only_cloud_definition_builds_and_checks() {
             }]
         }
     });
-    let vocab = Vocabulary::build(&definition, &[]).expect("send-only cloud definition must build");
+    let vocab = Vocabulary::build(&definition, &[], uvp_hook_dsl::Profile::CloudCompat)
+        .expect("send-only cloud definition must build");
     assert!(vocab.declared.contains("s::s.a"));
     assert!(vocab.declared.contains("s::s.b"));
     let report = run(definition, Vec::new());

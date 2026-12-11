@@ -1,6 +1,14 @@
 use super::*;
 use serde_json::json;
 
+fn compile_chain(definition: &Value) -> Result<Value> {
+    compile_zhixu(definition, Profile::EvmStrict)
+}
+
+fn compile_cloud(definition: &Value) -> Result<Value> {
+    compile_zhixu(definition, Profile::CloudCompat)
+}
+
 fn target_payment_definition() -> Value {
     json!({
         "apiVersion": "uvp/v0",
@@ -37,32 +45,28 @@ fn target_payment_definition() -> Value {
 }
 
 #[test]
-fn legacy_hook_plan_targets_are_retired_and_the_default_is_analyze() {
+fn compile_request_rejects_unknown_profile_and_defaults_to_chain() {
     let definition = target_payment_definition();
-    for target in ["hook_plan", "evm"] {
-        let error = compile_request(&CompileRequest {
-            target: target.to_string(),
-            definition: definition.clone(),
-        })
-        .expect_err("the retired hook_plan lowering must not be reachable");
-        assert!(
-            error.to_string().contains("unsupported compile target"),
-            "{target}: {error}"
+    for bad in ["hook_plan", "evm", "cloud_db", "analyze"] {
+        let output = compile_json(
+            &json!({
+                "profile": bad,
+                "definition": definition,
+            })
+            .to_string(),
         );
         assert!(
-            error.to_string().contains("hook_plan lowering"),
-            "{target}: {error}"
+            output.contains("\"ok\":false"),
+            "unknown profile {bad} must fail: {output}"
         );
     }
 
     let default_request: CompileRequest =
         serde_json::from_value(json!({ "definition": definition })).expect("request decodes");
-    let value = compile_request(&default_request).expect("default target compiles");
-    assert_eq!(
-        value["schemaVersion"],
-        json!("uvp.zhixuAnalysis.v1"),
-        "the compiler request surface defaults to analyze"
-    );
+    assert_eq!(default_request.profile, CompileProfile::Chain);
+    let value = compile_request(&default_request).expect("default profile compiles");
+    assert_eq!(value["zhixuName"], json!("payment_flow"));
+    assert!(value.get("schemaVersion").is_none());
 }
 
 #[test]
@@ -88,21 +92,19 @@ fn send_signals_total_is_uncapped() {
             }
         })
     };
-    let plan = compile_zhixu_analysis(&definition_with(257)).expect("capability count is uncapped");
+    let plan = compile_chain(&definition_with(257)).expect("capability count is uncapped");
     assert_eq!(
         plan["signalCapabilities"].as_array().map(Vec::len),
         Some(257)
     );
-    compile_cloud_artifact(&definition_with(257))
-        .expect("cloud target accepts the same capability table");
+    compile_cloud(&definition_with(257)).expect("cloud target accepts the same capability table");
 }
 
 #[test]
 fn rejects_unknown_spec_and_executor_fields() {
     let mut parent = target_payment_definition();
     parent["spec"]["trigger"] = json!([]);
-    let error =
-        compile_zhixu_analysis(&parent).expect_err("unsupported spec-level trigger key must fail");
+    let error = compile_chain(&parent).expect_err("unsupported spec-level trigger key must fail");
     assert!(
         error.to_string().contains("unknown field `trigger`"),
         "{error}"
@@ -110,8 +112,8 @@ fn rejects_unknown_spec_and_executor_fields() {
 
     let mut parent = target_payment_definition();
     parent["spec"]["externalSignals"] = json!({});
-    let error = compile_zhixu_analysis(&parent)
-        .expect_err("unsupported spec-level externalSignals key must fail");
+    let error =
+        compile_chain(&parent).expect_err("unsupported spec-level externalSignals key must fail");
     assert!(
         error
             .to_string()
@@ -121,7 +123,7 @@ fn rejects_unknown_spec_and_executor_fields() {
 
     let mut parent = target_payment_definition();
     parent["spec"]["stages"][2]["executor"]["handlerType"] = json!("http");
-    let error = compile_zhixu_analysis(&parent).expect_err("unknown executor field must fail");
+    let error = compile_chain(&parent).expect_err("unknown executor field must fail");
     assert!(
         error.to_string().contains("unknown field `handlerType`"),
         "{error}"
@@ -129,8 +131,7 @@ fn rejects_unknown_spec_and_executor_fields() {
 
     let mut parent = target_payment_definition();
     parent["metadata"]["description"] = json!("demo");
-    let error =
-        compile_zhixu_analysis(&parent).expect_err("metadata-level unknown field must fail");
+    let error = compile_chain(&parent).expect_err("metadata-level unknown field must fail");
     assert!(
         error.to_string().contains("unknown field `description`"),
         "{error}"
@@ -138,8 +139,8 @@ fn rejects_unknown_spec_and_executor_fields() {
 
     let mut parent = target_payment_definition();
     parent["metadata"]["uid"] = json!("zx-hand-written");
-    let error = compile_zhixu_analysis(&parent)
-        .expect_err("metadata.uid must be rejected as an unknown field");
+    let error =
+        compile_chain(&parent).expect_err("metadata.uid must be rejected as an unknown field");
     assert!(error.to_string().contains("unknown field `uid`"), "{error}");
 }
 
@@ -147,8 +148,8 @@ fn rejects_unknown_spec_and_executor_fields() {
 fn file_resource_keys_are_validated_and_payloads_are_opaque_json() {
     for target in ["analyze", "cloud"] {
         let compile = |definition: &Value| match target {
-            "analyze" => compile_zhixu_analysis(definition),
-            _ => compile_cloud_artifact(definition),
+            "analyze" => compile_chain(definition),
+            _ => compile_cloud(definition),
         };
         for (label, key, expected) in [
             ("empty", "", "key must not be empty"),
@@ -215,15 +216,13 @@ fn file_resource_payload_is_opaque_and_forwarded_unchanged() {
     let mut definition = target_payment_definition();
     definition["spec"]["stages"][0]["fileResources"] = json!({ "ticket": payload.clone() });
 
-    let analysis =
-        compile_zhixu_analysis(&definition).expect("opaque file payload must be accepted");
+    let analysis = compile_chain(&definition).expect("opaque file payload must be accepted");
     assert_eq!(
         analysis["stages"][0]["fileResources"]["ticket"], payload,
         "analyze must forward the payload byte-for-value without interpreting it"
     );
 
-    let artifact =
-        compile_cloud_artifact(&definition).expect("opaque file payload must compile for cloud");
+    let artifact = compile_cloud(&definition).expect("opaque file payload must compile for cloud");
     assert_eq!(
         artifact["stages"][0]["fileResources"]["ticket"], payload,
         "cloud artifact must forward the payload unchanged"
@@ -235,13 +234,13 @@ fn file_write_targets_are_stage_references_with_no_shared_capability_material() 
     let mut definition = target_payment_definition();
     definition["spec"]["stages"][0]["fileWriteTargets"] = json!(["control", "settle"]);
 
-    let analysis = compile_zhixu_analysis(&definition).expect("stage target refs must compile");
+    let analysis = compile_chain(&definition).expect("stage target refs must compile");
     assert_eq!(
         analysis["stages"][0]["fileWriteTargets"],
         json!(["control", "settle"])
     );
 
-    let artifact = compile_cloud_artifact(&definition).expect("stage target refs must compile");
+    let artifact = compile_cloud(&definition).expect("stage target refs must compile");
     assert_eq!(
         artifact["stages"][0]["fileWriteTargets"],
         json!(["control", "settle"])
@@ -250,8 +249,7 @@ fn file_write_targets_are_stage_references_with_no_shared_capability_material() 
     let mut key_scoped = target_payment_definition();
     key_scoped["spec"]["stages"][0]["fileWriteTargets"] =
         json!(["control.invoice", "control.packing.pdf", "settle"]);
-    let key_analysis =
-        compile_zhixu_analysis(&key_scoped).expect("key-scoped target refs must compile");
+    let key_analysis = compile_chain(&key_scoped).expect("key-scoped target refs must compile");
     assert_eq!(
         key_analysis["stages"][0]["fileWriteTargets"],
         json!(["control.invoice", "control.packing.pdf", "settle"])
@@ -301,7 +299,7 @@ fn file_write_targets_are_stage_references_with_no_shared_capability_material() 
     ] {
         let mut invalid = target_payment_definition();
         invalid["spec"]["stages"][0]["fileWriteTargets"] = targets;
-        let error = compile_zhixu_analysis(&invalid)
+        let error = compile_chain(&invalid)
             .err()
             .unwrap_or_else(|| panic!("{label} fileWriteTargets must be rejected"));
         assert!(error.to_string().contains(expected), "{label}: {error}");
@@ -309,7 +307,7 @@ fn file_write_targets_are_stage_references_with_no_shared_capability_material() 
 
     let mut non_string = target_payment_definition();
     non_string["spec"]["stages"][0]["fileWriteTargets"] = json!(["control", 7]);
-    let error = compile_zhixu_analysis(&non_string)
+    let error = compile_chain(&non_string)
         .expect_err("fileWriteTargets entries must be stage-name strings");
     assert!(
         error.to_string().contains("must be a stage-name string"),
@@ -327,15 +325,15 @@ fn rejects_spec_with_empty_or_missing_stages() {
                 definition["spec"].as_object_mut().unwrap().remove("stages");
             }
         }
-        let error = compile_zhixu_analysis(&definition).expect_err("stages-less spec must fail");
+        let error = compile_chain(&definition).expect_err("stages-less spec must fail");
         assert!(
             error
                 .to_string()
                 .contains("must contain at least one stage"),
             "{mutate}: {error}"
         );
-        let error = compile_cloud_artifact(&definition)
-            .expect_err("cloud target must reject the same shape");
+        let error =
+            compile_cloud(&definition).expect_err("cloud target must reject the same shape");
         assert!(
             error
                 .to_string()
@@ -354,9 +352,9 @@ fn cloud_target_rejects_send_signal_violations_like_analyze() {
         .push(json!({ "name": "" }));
     for target in ["analyze", "cloud"] {
         let error = (if target == "analyze" {
-            compile_zhixu_analysis(&empty)
+            compile_chain(&empty)
         } else {
-            compile_cloud_artifact(&empty)
+            compile_cloud(&empty)
         })
         .expect_err("empty sendSignal must fail");
         assert!(error.to_string().contains("D026"), "{target}: {error}");
@@ -369,9 +367,9 @@ fn cloud_target_rejects_send_signal_violations_like_analyze() {
         .push(json!({ "name": "str" }));
     for target in ["analyze", "cloud"] {
         let error = (if target == "analyze" {
-            compile_zhixu_analysis(&duplicate)
+            compile_chain(&duplicate)
         } else {
-            compile_cloud_artifact(&duplicate)
+            compile_cloud(&duplicate)
         })
         .expect_err("duplicate sendSignal must fail");
         assert!(
@@ -401,7 +399,7 @@ fn send_signal_declarations_use_a_single_exact_surface() {
             .as_array_mut()
             .unwrap()
             .push(json!({ "name": signal }));
-        let error = compile_zhixu_analysis(&definition)
+        let error = compile_chain(&definition)
             .expect_err(&format!("{label} ({signal:?}) must be rejected"));
         assert!(
             error.to_string().contains(".sendSignals"),
@@ -414,7 +412,7 @@ fn send_signal_declarations_use_a_single_exact_surface() {
         .as_array_mut()
         .unwrap()
         .push(json!({ "name": " str" }));
-    let error = compile_zhixu_analysis(&definition)
+    let error = compile_chain(&definition)
         .expect_err("whitespace-padded signal must be rejected by the shape gate");
     assert!(
         !error.to_string().contains("duplicate capability"),
@@ -426,8 +424,7 @@ fn send_signal_declarations_use_a_single_exact_surface() {
 fn canonical_send_signals_are_explicit_self_references() {
     let mut definition = target_payment_definition();
     definition["spec"]["stages"][0]["sendSignals"] = json!([{ "name": "init.str" }]);
-    let plan =
-        compile_zhixu_analysis(&definition).expect("canonical self-reference declaration compiles");
+    let plan = compile_chain(&definition).expect("canonical self-reference declaration compiles");
     let capability = plan["signalCapabilities"]
         .as_array()
         .unwrap()
@@ -446,15 +443,15 @@ fn canonical_send_signals_are_explicit_self_references() {
         "sendSignals": [{ "name": "init.str" }],
         "executor": { "supplierType": "organization", "supplierID": "payment-gateway" }
     }));
-    let error = compile_zhixu_analysis(&dual)
-        .expect_err("canonical declaration addressing another stage must fail");
+    let error =
+        compile_chain(&dual).expect_err("canonical declaration addressing another stage must fail");
     assert!(
         error
             .to_string()
             .contains("does not address the declaring stage"),
         "unexpected error: {error}"
     );
-    let error = compile_cloud_artifact(&dual).expect_err("cloud target must reject the same shape");
+    let error = compile_cloud(&dual).expect_err("cloud target must reject the same shape");
     assert!(
         error
             .to_string()
@@ -464,8 +461,7 @@ fn canonical_send_signals_are_explicit_self_references() {
 
     let mut both = target_payment_definition();
     both["spec"]["stages"][0]["sendSignals"] = json!([{ "name": "str" }, { "name": "init.str" }]);
-    let error =
-        compile_zhixu_analysis(&both).expect_err("bare + canonical self-reference must collide");
+    let error = compile_chain(&both).expect_err("bare + canonical self-reference must collide");
     assert!(
         error.to_string().contains("duplicate capability"),
         "unexpected error: {error}"
@@ -473,8 +469,7 @@ fn canonical_send_signals_are_explicit_self_references() {
 
     let mut target = target_payment_definition();
     target["spec"]["stages"][0]["sendSignals"] = json!([{ "name": "init.str" }]);
-    compile_zhixu_analysis(&target)
-        .expect("D014 resolves canonical declarations by expanded full name");
+    compile_chain(&target).expect("D014 resolves canonical declarations by expanded full name");
 }
 
 #[test]
@@ -484,8 +479,8 @@ fn nucleation_is_optional() {
         .as_object_mut()
         .unwrap()
         .remove("nucleation");
-    compile_zhixu_analysis(&missing).expect("omitting spec.nucleation must compile for analyze");
-    compile_cloud_artifact(&missing).expect("omitting spec.nucleation must compile for cloud");
+    compile_chain(&missing).expect("omitting spec.nucleation must compile for analyze");
+    compile_cloud(&missing).expect("omitting spec.nucleation must compile for cloud");
 }
 
 #[test]
@@ -514,14 +509,13 @@ fn rejects_executor_without_supplier_id_even_when_selected_stages_anchored() {
                         }]
             }
         });
-    let error =
-        compile_zhixu_analysis(&definition).expect_err("executor without supplierID must fail");
+    let error = compile_chain(&definition).expect_err("executor without supplierID must fail");
     assert!(
         error.to_string().contains("supplierID is required"),
         "unexpected error: {error}"
     );
-    let error = compile_cloud_artifact(&definition)
-        .expect_err("cloud target must enforce the same requirement");
+    let error =
+        compile_cloud(&definition).expect_err("cloud target must enforce the same requirement");
     assert!(
         error.to_string().contains("supplierID is required"),
         "unexpected cloud error: {error}"
@@ -556,7 +550,7 @@ fn accepts_dynamic_stage_with_selected_stages_anchor() {
         }
     });
 
-    let analysis = compile_zhixu_analysis(&definition)
+    let analysis = compile_chain(&definition)
         .expect("dynamic stage anchored through selectedStages must compile");
     let dynamic_stage = analysis["stages"]
         .as_array()
@@ -578,13 +572,19 @@ fn accepts_dynamic_stage_with_selected_stages_anchor() {
         "dynamic stage keeps its receive hook for chain-track lowering: {dynamic_stage}"
     );
 
-    let cloud = compile_cloud_artifact(&definition)
-        .expect("cloud target accepts the same definition (no on-chain materialization gate)");
-    assert!(cloud["hooks"]
+    let cloud = compile_cloud(&definition)
+        .expect("cloud profile accepts the same definition (no on-chain materialization gate)");
+    let cloud_dynamic = cloud["stages"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|hook| hook["stageIdentifier"] == json!("main") && hook["hookName"] == json!("GO")));
+        .find(|stage| stage["stageIdentifier"] == json!("main"))
+        .expect("cloud IR carries the dynamic stage");
+    assert!(cloud_dynamic["hooks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|hook| hook["hookName"] == json!("GO")));
 }
 
 #[test]
@@ -605,7 +605,7 @@ fn rejects_dynamic_stage_without_selected_stages_anchor() {
         }
     });
 
-    let error = compile_zhixu_analysis(&definition)
+    let error = compile_chain(&definition)
         .expect_err("executor-less stage without a selectedStages anchor must stay rejected");
     assert!(
         error.to_string().contains(
@@ -633,13 +633,13 @@ fn rejects_zero_hook_stage_on_chain_targets_but_not_cloud() {
         }
     });
 
-    let error = compile_zhixu_analysis(&definition)
+    let error = compile_chain(&definition)
         .expect_err("zero-hook stage must stay rejected on the chain targets");
     assert!(
         error.to_string().contains("compiles to zero hooks"),
         "{error}"
     );
-    compile_cloud_artifact(&definition).expect("cloud target has no on-chain materialization gate");
+    compile_cloud(&definition).expect("cloud target has no on-chain materialization gate");
 }
 
 #[test]
@@ -669,7 +669,7 @@ fn rejects_order_trigger_on_executor_less_stage() {
         }
     });
 
-    let error = compile_zhixu_analysis(&definition)
+    let error = compile_chain(&definition)
         .expect_err("order-trigger on an executor-less stage must stay rejected");
     assert!(
         error.to_string().contains(
@@ -683,8 +683,8 @@ fn rejects_order_trigger_on_executor_less_stage() {
 fn rejects_receive_signal_keys_with_separators() {
     let mut definition = target_payment_definition();
     definition["spec"]["stages"][0]["receiveSignals"]["BAD.KEY"] = json!("payment::init.execute");
-    let error = compile_zhixu_analysis(&definition)
-        .expect_err("receiveSignals key containing '.' must fail");
+    let error =
+        compile_chain(&definition).expect_err("receiveSignals key containing '.' must fail");
     let message = error.to_string();
     assert!(
         message.contains("receiveSignals.BAD.KEY")
@@ -694,8 +694,8 @@ fn rejects_receive_signal_keys_with_separators() {
 
     let mut definition = target_payment_definition();
     definition["spec"]["stages"][0]["receiveSignals"]["BAD#KEY"] = json!("payment::init.execute");
-    let error = compile_zhixu_analysis(&definition)
-        .expect_err("receiveSignals key containing '#' must fail");
+    let error =
+        compile_chain(&definition).expect_err("receiveSignals key containing '#' must fail");
     assert!(
         error
             .to_string()
@@ -705,8 +705,8 @@ fn rejects_receive_signal_keys_with_separators() {
 
     let mut definition = target_payment_definition();
     definition["spec"]["stages"][0]["receiveSignals"]["BAD KEY"] = json!("payment::init.execute");
-    let error = compile_zhixu_analysis(&definition)
-        .expect_err("receiveSignals key containing whitespace must fail");
+    let error =
+        compile_chain(&definition).expect_err("receiveSignals key containing whitespace must fail");
     assert!(
         error
             .to_string()
@@ -742,8 +742,7 @@ fn error_string_is_truncated_at_the_boundary() {
         })
         .collect::<Vec<_>>();
     let definition = counted_definition(stages);
-    let error =
-        compile_zhixu_analysis(&definition).expect_err("256 invalid-source stages must fail");
+    let error = compile_chain(&definition).expect_err("256 invalid-source stages must fail");
     let message = error.to_string();
     assert!(
         message.contains("issues truncated: error string capped at 16384 bytes"),
@@ -762,7 +761,7 @@ const SETTLE_ADMISSION: &str = "payment::init.str & ~(control.cxl +14d)";
 fn admissions_compile_into_both_targets() {
     let mut definition = target_payment_definition();
     definition["spec"]["stages"][2]["sendSignals"][0]["validWhen"] = json!([SETTLE_ADMISSION]);
-    let plan = compile_zhixu_analysis(&definition).expect("gated sendSignal compiles for analyze");
+    let plan = compile_chain(&definition).expect("gated sendSignal compiles for analyze");
     let admissions = plan["admissions"].as_array().unwrap();
     assert_eq!(
         admissions.len(),
@@ -790,23 +789,19 @@ fn admissions_compile_into_both_targets() {
         "analyze carries the full dependency form: {admission:?}"
     );
 
-    let cloud =
-        compile_cloud_artifact(&definition).expect("cloud target compiles the same admission");
+    let cloud = compile_cloud(&definition).expect("cloud profile compiles the same admission");
     let cloud_admissions = cloud["admissions"].as_array().unwrap();
     assert_eq!(cloud_admissions.len(), 1);
     let cloud_admission = &cloud_admissions[0];
     assert_eq!(cloud_admission["signalName"], json!("settle.cmp"));
-    assert_eq!(
-        cloud_admission["cloudAst"]["schemaVersion"],
-        json!("uvp.cloudAst.v1")
-    );
+    assert_eq!(cloud_admission["ast"]["source"], json!("payment"));
     assert_eq!(
         cloud_admission["dependencies"],
         json!([
-            { "signalName": "control.cxl", "dependencyKind": "negative" },
-            { "signalName": "init.str", "dependencyKind": "positive" },
+            { "kind": "negative", "source": "payment", "signalName": "control.cxl" },
+            { "kind": "positive", "source": "payment", "signalName": "init.str" },
         ]),
-        "cloud dependencies drop the timer dimension: {cloud_admission:?}"
+        "unified IR carries the same dependency form across profiles: {cloud_admission:?}"
     );
 }
 
@@ -818,9 +813,9 @@ fn admission_self_reference_is_rejected_in_both_targets() {
             definition["spec"]["stages"][2]["sendSignals"][0]["validWhen"] =
                 json!([format!("{header}::settle.cmp & init.str")]);
             let result = if target == "analyze" {
-                compile_zhixu_analysis(&definition)
+                compile_chain(&definition)
             } else {
-                compile_cloud_artifact(&definition)
+                compile_cloud(&definition)
             };
             let error = result.expect_err("self-referencing validWhen must fail");
             assert!(
@@ -835,7 +830,7 @@ fn admission_self_reference_is_rejected_in_both_targets() {
     let mut definition = target_payment_definition();
     definition["spec"]["stages"][2]["sendSignals"][0]["validWhen"] =
         json!(["seller::settle.cmp & init.str"]);
-    let error = compile_zhixu_analysis(&definition)
+    let error = compile_chain(&definition)
         .expect_err("a same-named fact under another source class still addresses the declaring signal's fact key");
     assert!(
         error
@@ -868,9 +863,9 @@ fn admission_dangling_references_are_rejected() {
             let mut definition = target_payment_definition();
             definition["spec"]["stages"][2]["sendSignals"][0]["validWhen"] = json!([expression]);
             let result = if target == "analyze" {
-                compile_zhixu_analysis(&definition)
+                compile_chain(&definition)
             } else {
-                compile_cloud_artifact(&definition)
+                compile_cloud(&definition)
             };
             let error = result.expect_err(&format!("{label} ({target}) must be rejected"));
             assert!(
@@ -892,7 +887,7 @@ fn admission_name_blank_expression_duplicate_and_unknown_key_faces() {
         .as_array_mut()
         .unwrap()
         .push(json!({ "name": "" }));
-    let error = compile_zhixu_analysis(&empty_name).expect_err("an entry without a name must fail");
+    let error = compile_chain(&empty_name).expect_err("an entry without a name must fail");
     assert!(
         error
             .to_string()
@@ -902,8 +897,7 @@ fn admission_name_blank_expression_duplicate_and_unknown_key_faces() {
 
     let mut blank = target_payment_definition();
     blank["spec"]["stages"][0]["sendSignals"][0]["validWhen"] = json!(["   "]);
-    let error =
-        compile_cloud_artifact(&blank).expect_err("a blank validWhen item must fail loudly");
+    let error = compile_cloud(&blank).expect_err("a blank validWhen item must fail loudly");
     assert!(
         error
             .to_string()
@@ -913,7 +907,7 @@ fn admission_name_blank_expression_duplicate_and_unknown_key_faces() {
 
     let mut empty_array = target_payment_definition();
     empty_array["spec"]["stages"][0]["sendSignals"][0]["validWhen"] = json!([]);
-    let error = compile_cloud_artifact(&empty_array)
+    let error = compile_cloud(&empty_array)
         .expect_err("an empty validWhen array must fail loudly (drop the key instead)");
     assert!(
         error.to_string().contains(
@@ -927,7 +921,7 @@ fn admission_name_blank_expression_duplicate_and_unknown_key_faces() {
         .as_array_mut()
         .unwrap()
         .push(json!({ "name": "init.str" }));
-    let error = compile_zhixu_analysis(&duplicate)
+    let error = compile_chain(&duplicate)
         .expect_err("bare + canonical self-reference must collide on the expanded capability");
     assert!(
         error.to_string().contains("D031") && error.to_string().contains("duplicate capability"),
@@ -939,7 +933,7 @@ fn admission_name_blank_expression_duplicate_and_unknown_key_faces() {
         .as_array_mut()
         .unwrap()
         .push(json!({ "name": "str", "validwhen": SETTLE_ADMISSION }));
-    let error = compile_zhixu_analysis(&unknown_key)
+    let error = compile_chain(&unknown_key)
         .expect_err("a misspelled key must fail at decode, not fold to the zero value");
     assert!(
         error.to_string().contains("unknown field") && error.to_string().contains("validwhen"),
@@ -952,7 +946,7 @@ fn admission_invalid_expression_reports_the_declaring_signal() {
     let mut definition = target_payment_definition();
     definition["spec"]["stages"][2]["sendSignals"][0]["validWhen"] =
         json!(["payment::a.settle.cmp"]);
-    let error = compile_zhixu_analysis(&definition)
+    let error = compile_chain(&definition)
         .expect_err("a three-part signal name inside validWhen must fail");
     assert!(
         error
@@ -968,8 +962,8 @@ fn multi_item_admission_composes_one_and_root_and_unions_dependencies() {
     let mut definition = target_payment_definition();
     definition["spec"]["stages"][2]["sendSignals"][0]["validWhen"] =
         json!(["payment::init.str", "payment::~(control.cxl +14d)",]);
-    let cloud = compile_cloud_artifact(&definition)
-        .expect("a two-item validWhen compiles into one admission");
+    let cloud =
+        compile_cloud(&definition).expect("a two-item validWhen compiles into one admission");
     let admissions = cloud["admissions"].as_array().unwrap();
     assert_eq!(
         admissions.len(),
@@ -982,32 +976,34 @@ fn multi_item_admission_composes_one_and_root_and_unions_dependencies() {
         json!(["payment::init.str", "payment::~(control.cxl +14d)"])
     );
     assert_eq!(
-        admission["cloudAst"]["root"],
+        admission["ast"]["condition"],
         json!({
-            "type": "and",
-            "left": { "type": "signal", "signal": "init.str" },
-            "right": {
-                "type": "neg",
-                "expr": {
-                    "type": "delay",
-                    "expr": { "type": "signal", "signal": "control.cxl" },
-                    "rawDuration": "14d",
-                    "durationSeconds": 14 * 24 * 60 * 60
+            "kind": "and",
+            "terms": [
+                { "kind": "signal", "signalName": "init.str" },
+                {
+                    "kind": "not",
+                    "expr": {
+                        "kind": "delay",
+                        "expr": { "kind": "signal", "signalName": "control.cxl" },
+                        "rawDuration": "14d",
+                        "durationSeconds": 14 * 24 * 60 * 60
+                    }
                 }
-            }
+            ]
         }),
-        "the item roots fold under one and-root: {admission}"
+        "the item conditions fold under one and-root: {admission}"
     );
     assert_eq!(
         admission["dependencies"],
         json!([
-            { "signalName": "init.str", "dependencyKind": "positive" },
-            { "signalName": "control.cxl", "dependencyKind": "negative" },
+            { "kind": "positive", "source": "payment", "signalName": "init.str" },
+            { "kind": "negative", "source": "payment", "signalName": "control.cxl" },
         ]),
         "dependencies are the union across items in first-seen order: {admission}"
     );
 
-    let plan = compile_zhixu_analysis(&definition).expect("analyze composes the same items");
+    let plan = compile_chain(&definition).expect("chain profile composes the same items");
     let plan_admission = &plan["admissions"][0];
     assert_eq!(
         plan_admission["normalizedExpression"],
@@ -1016,7 +1012,7 @@ fn multi_item_admission_composes_one_and_root_and_unions_dependencies() {
     assert_eq!(
         plan_admission["ast"]["condition"]["kind"],
         json!("and"),
-        "the analyze AST carries an and-condition over the item conditions"
+        "the chain AST carries an and-condition over the item conditions"
     );
 }
 
@@ -1025,8 +1021,8 @@ fn multi_item_admission_requires_every_item_ready() {
     let mut definition = target_payment_definition();
     definition["spec"]["stages"][2]["sendSignals"][0]["validWhen"] =
         json!(["payment::init.str", "payment::control.cxl",]);
-    let cloud = compile_cloud_artifact(&definition).unwrap();
-    let ast = cloud["admissions"][0]["cloudAst"].clone();
+    let cloud = compile_cloud(&definition).unwrap();
+    let ast = cloud["admissions"][0]["ast"].clone();
 
     let evaluate = |facts: &[&str]| {
         let request = json!({
@@ -1084,8 +1080,8 @@ fn admission_cross_source_valid_when_is_forbidden() {
     definition["spec"]["stages"][2]["sendSignals"][0]["validWhen"] =
         json!(["seller::receipts.mark"]);
     for (target, result) in [
-        ("analyze", compile_zhixu_analysis(&definition)),
-        ("cloud", compile_cloud_artifact(&definition)),
+        ("analyze", compile_chain(&definition)),
+        ("cloud", compile_cloud(&definition)),
     ] {
         let error = result.expect_err(&format!(
             "single-item cross-source validWhen must fail ({target})"
@@ -1100,8 +1096,8 @@ fn admission_cross_source_valid_when_is_forbidden() {
 
     definition["spec"]["stages"][2]["sendSignals"][0]["validWhen"] =
         json!(["payment::init.str", "seller::receipts.mark"]);
-    let error = compile_cloud_artifact(&definition)
-        .expect_err("multi-item cross-source validWhen must fail");
+    let error =
+        compile_cloud(&definition).expect_err("multi-item cross-source validWhen must fail");
     assert!(
         error.to_string().contains(
             "D032 settle.sendSignals[cmp].validWhen[1]: cross-source validWhen is forbidden (expected owning stage source payment, got seller)"
@@ -1122,8 +1118,8 @@ fn rejects_metadata_name_violating_slug_pattern() {
             "stages": [{ "name": "main", "source": "buyer", "executor": { "supplierType": "organization", "supplierID": "org-1" } }]
         }
     });
-    let error = compile_zhixu_analysis(&definition)
-        .expect_err("metadata.name outside the slug pattern must fail");
+    let error =
+        compile_chain(&definition).expect_err("metadata.name outside the slug pattern must fail");
     assert!(
         error
             .to_string()
@@ -1144,14 +1140,13 @@ fn rejects_stage_source_exceeding_36_bytes() {
             "stages": [{ "name": "main", "source": "a".repeat(37), "executor": { "supplierType": "organization", "supplierID": "org-1" } }]
         }
     });
-    let error =
-        compile_zhixu_analysis(&definition).expect_err("stage source over 36 bytes must fail");
+    let error = compile_chain(&definition).expect_err("stage source over 36 bytes must fail");
     assert!(
         error.to_string().contains("exceeds 36 bytes"),
         "unexpected error: {error}"
     );
-    let error = compile_cloud_artifact(&definition)
-        .expect_err("cloud target must enforce the same requirement");
+    let error =
+        compile_cloud(&definition).expect_err("cloud target must enforce the same requirement");
     assert!(
         error.to_string().contains("exceeds 36 bytes"),
         "unexpected cloud error: {error}"
@@ -1176,8 +1171,8 @@ fn rejects_send_signal_exceeding_combined_limit() {
                 }]
         }
     });
-    let error = compile_cloud_artifact(&definition)
-        .expect_err("combined sendSignal name over 100 bytes must fail");
+    let error =
+        compile_cloud(&definition).expect_err("combined sendSignal name over 100 bytes must fail");
     assert!(
         error
             .to_string()
@@ -1204,8 +1199,7 @@ fn rejects_receive_signal_key_exceeding_36_bytes() {
                 }]
         }
     });
-    let error = compile_zhixu_analysis(&definition)
-        .expect_err("receiveSignals key over 36 bytes must fail");
+    let error = compile_chain(&definition).expect_err("receiveSignals key over 36 bytes must fail");
     assert!(
         error.to_string().contains("key must be 1-36 bytes"),
         "unexpected error: {error}"
@@ -1236,8 +1230,7 @@ fn rejects_selected_stages_duplicate_target() {
                         }]
             }
         });
-    let error =
-        compile_zhixu_analysis(&definition).expect_err("duplicate selectedStages target must fail");
+    let error = compile_chain(&definition).expect_err("duplicate selectedStages target must fail");
     assert!(
         error.to_string().contains("contains duplicate target main"),
         "unexpected error: {error}"
@@ -1256,14 +1249,14 @@ fn rejects_executor_supplier_id_over_uuid_length() {
             "stages": [{ "name": "main", "source": "buyer", "executor": { "supplierType": "organization", "supplierID": "a".repeat(37) } }]
         }
     });
-    let error = compile_zhixu_analysis(&definition)
-        .expect_err("executor supplierID over 36 bytes must fail");
+    let error =
+        compile_chain(&definition).expect_err("executor supplierID over 36 bytes must fail");
     assert!(
         error.to_string().contains("exceeds 36 bytes"),
         "unexpected error: {error}"
     );
-    let error = compile_cloud_artifact(&definition)
-        .expect_err("cloud target must enforce the same requirement");
+    let error =
+        compile_cloud(&definition).expect_err("cloud target must enforce the same requirement");
     assert!(
         error.to_string().contains("exceeds 36 bytes"),
         "unexpected cloud error: {error}"
@@ -1287,7 +1280,7 @@ fn explicit_trigger_stages_analyze_without_implicit_entry() {
             }]
         }
     });
-    let analysis = compile_zhixu_analysis(&definition).expect("explicit trigger entry analyzes");
+    let analysis = compile_chain(&definition).expect("explicit trigger entry analyzes");
     assert!(analysis.get("implicitEntry").is_none());
     assert!(analysis.get("entryHook").is_none());
     assert_eq!(analysis["stages"][0]["triggers"], json!(["entry.born"]));
@@ -1313,7 +1306,7 @@ fn stage_without_receive_signals_or_trigger_is_rejected_even_if_first_with_str()
             }]
         }
     });
-    let error = compile_zhixu_analysis(&definition)
+    let error = compile_chain(&definition)
         .expect_err("a stage with no receiveSignals and no trigger must fail materialization");
     assert!(
         error

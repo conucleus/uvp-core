@@ -145,7 +145,7 @@ fn rpn_evaluator_matches_full_semantic_corpus_eval_cases() {
         let evm_ref = eval_compiled_hook(EvalCompiledHookRequest {
             profile: Profile::EvmStrict,
             gate,
-            ast: parsed.cloud_ast,
+            ast: parsed.ast,
             signals: case
                 .signals
                 .iter()

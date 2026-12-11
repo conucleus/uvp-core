@@ -772,6 +772,7 @@ name = "uvp-ffi"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "sha2",
  "uvp-compiler",
  "uvp-hook-dsl",
  "uvp-ir",
@@ -828,6 +829,7 @@ version = "0.1.0"
 dependencies = [
  "napi",
  "napi-derive",
+ "sha2",
  "uvp-compiler",
  "uvp-hook-dsl",
  "uvp-replay",
@@ -850,6 +852,7 @@ dependencies = [
 name = "uvp-wasm"
 version = "0.1.0"
 dependencies = [
+ "sha2",
  "uvp-hook-dsl",
  "wasm-bindgen",
 ]

@@ -574,7 +574,6 @@ fn compile_output(
         "targetOrderRelation": 0,
         "rawExpression": expression,
         "ast": parsed.ast,
-        "cloudAst": parsed.cloud_ast,
         "dependencies": serde_json::to_value(&parsed.dependencies)
             .map_err(|err| vec![DockIssue::new("DK001", &base_path, err.to_string())])?,
         "atoms": atoms,
@@ -946,8 +945,8 @@ mod tests {
                 ]
             }
         });
-        crate::compile_zhixu_analysis(&to_def)
-            .expect("chain dynamic target with receiveSignals must pass compile_zhixu_analysis");
+        crate::compile_zhixu(&to_def, Profile::EvmStrict)
+            .expect("chain dynamic target with receiveSignals must pass compile_zhixu");
         let from_uid = uvp_ir::derive_definition_uid(&from_def).expect("from uid");
         let to_uid = uvp_ir::derive_definition_uid(&to_def).expect("to uid");
         let published = json!([

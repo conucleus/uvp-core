@@ -210,14 +210,7 @@ fn print_lint_text(report: &serde_json::Value) {
             println!("         {explanation}");
         }
     }
-    println!(
-        "lint: {} diagnostic(s) (semantic version {})",
-        diagnostics.len(),
-        report
-            .get("semanticVersion")
-            .and_then(|v| v.as_str())
-            .unwrap_or("-")
-    );
+    println!("lint: {} diagnostic(s)", diagnostics.len());
 }
 
 fn parse_deny_policy(deny: &[String]) -> Result<Vec<DenyRule>, String> {

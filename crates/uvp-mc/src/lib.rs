@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
+use uvp_hook_dsl::Profile;
 
 pub mod check;
 pub mod checks;
@@ -41,9 +42,28 @@ impl From<uvp_compiler::CompilerError> for McError {
 
 pub type Result<T> = std::result::Result<T, McError>;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum McProfile {
+    #[default]
+    Cloud,
+    Chain,
+}
+
+impl McProfile {
+    pub fn hook_profile(self) -> Profile {
+        match self {
+            McProfile::Cloud => Profile::CloudCompat,
+            McProfile::Chain => Profile::EvmStrict,
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct McCheckRequest {
+    #[serde(default)]
+    pub profile: McProfile,
     pub definition: Value,
     #[serde(default)]
     pub checks: Vec<Check>,
@@ -70,7 +90,11 @@ pub struct McCheckReport {
 }
 
 pub fn mc_check(request: McCheckRequest) -> Result<McCheckReport> {
-    let vocab = Vocabulary::build(&request.definition, &request.checks)?;
+    let vocab = Vocabulary::build(
+        &request.definition,
+        &request.checks,
+        request.profile.hook_profile(),
+    )?;
     let lint_report = lint::lint(&vocab, &request.checks)?;
     if !lint_report.ok() {
         return Ok(McCheckReport {
@@ -154,6 +178,8 @@ pub fn mc_check_json(input: &str) -> String {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct McLintRequest {
+    #[serde(default)]
+    pub profile: McProfile,
     pub definition: Value,
     #[serde(default)]
     pub checks: Vec<Check>,
@@ -163,7 +189,11 @@ pub fn mc_lint_json(input: &str) -> String {
     let result = serde_json::from_str::<McLintRequest>(input)
         .map_err(|err| McError::Message(format!("invalid mc lint request: {err}")))
         .and_then(|request| {
-            let vocab = Vocabulary::build(&request.definition, &request.checks)?;
+            let vocab = Vocabulary::build(
+                &request.definition,
+                &request.checks,
+                request.profile.hook_profile(),
+            )?;
             Ok(lint::lint(&vocab, &request.checks)?.to_value())
         });
     uvp_model::envelope_json(result)

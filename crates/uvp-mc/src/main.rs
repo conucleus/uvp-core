@@ -4,9 +4,24 @@
 use std::fs;
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use uvp_mc::checks::CheckKind;
-use uvp_mc::{mc_check, mc_lint_json, Check, McCheckRequest};
+use uvp_mc::{mc_check, mc_lint_json, Check, McCheckRequest, McProfile};
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum ProfileArg {
+    Cloud,
+    Chain,
+}
+
+impl From<ProfileArg> for McProfile {
+    fn from(value: ProfileArg) -> Self {
+        match value {
+            ProfileArg::Cloud => McProfile::Cloud,
+            ProfileArg::Chain => McProfile::Chain,
+        }
+    }
+}
 
 #[derive(Parser)]
 #[command(name = "uvp-mc")]
@@ -25,6 +40,8 @@ enum Command {
         definition: Option<String>,
         #[arg(long)]
         request: Option<String>,
+        #[arg(long, value_enum, default_value_t = ProfileArg::Cloud)]
+        profile: ProfileArg,
         #[arg(long, value_name = "PATH", requires = "definition")]
         checks: Option<String>,
         #[arg(long = "bad-state", value_name = "EXPR")]
@@ -41,10 +58,14 @@ enum Command {
     Lint {
         #[arg(long)]
         definition: String,
+        #[arg(long, value_enum, default_value_t = ProfileArg::Cloud)]
+        profile: ProfileArg,
     },
     LintHooks {
         #[arg(long)]
         definition: String,
+        #[arg(long, value_enum, default_value_t = ProfileArg::Cloud)]
+        profile: ProfileArg,
         #[arg(long)]
         json: bool,
     },
@@ -56,6 +77,7 @@ fn main() -> ExitCode {
         Command::Check {
             definition,
             request,
+            profile,
             checks,
             bad_states,
             closed_when,
@@ -65,6 +87,7 @@ fn main() -> ExitCode {
         } => run_check(
             definition,
             request,
+            profile.into(),
             checks,
             bad_states,
             closed_when,
@@ -72,8 +95,15 @@ fn main() -> ExitCode {
             max_states,
             json,
         ),
-        Command::Lint { definition } => run_lint(&definition),
-        Command::LintHooks { definition, json } => run_lint_hooks(&definition, json),
+        Command::Lint {
+            definition,
+            profile,
+        } => run_lint(&definition, profile.into()),
+        Command::LintHooks {
+            definition,
+            profile,
+            json,
+        } => run_lint_hooks(&definition, profile.into(), json),
     }
 }
 
@@ -81,6 +111,7 @@ fn main() -> ExitCode {
 fn run_check(
     definition_path: Option<String>,
     request_path: Option<String>,
+    profile: McProfile,
     checks_path: Option<String>,
     bad_states: Vec<String>,
     closed_when: Option<String>,
@@ -142,6 +173,7 @@ fn run_check(
         }
         let definition = read_definition(&definition_path)?;
         mc_check(McCheckRequest {
+            profile,
             definition,
             checks,
             max_states,
@@ -212,10 +244,11 @@ fn read_definition(path: &str) -> Result<serde_json::Value, String> {
     serde_json::from_str(&raw).map_err(|err| format!("parse definition {path} as JSON: {err}"))
 }
 
-fn run_lint(definition_path: &str) -> ExitCode {
+fn run_lint(definition_path: &str, profile: McProfile) -> ExitCode {
     let result = (|| {
         let definition = read_definition(definition_path)?;
-        let payload = serde_json::json!({"definition": definition, "checks": []});
+        let payload =
+            serde_json::json!({"profile": profile, "definition": definition, "checks": []});
         let output = mc_lint_json(&payload.to_string());
         let value: serde_json::Value =
             serde_json::from_str(&output).expect("lint envelope should parse");
@@ -236,10 +269,10 @@ fn run_lint(definition_path: &str) -> ExitCode {
     }
 }
 
-fn run_lint_hooks(definition_path: &str, json: bool) -> ExitCode {
+fn run_lint_hooks(definition_path: &str, profile: McProfile, json: bool) -> ExitCode {
     let result = (|| {
         let definition = read_definition(definition_path)?;
-        uvp_mc::lint_hooks(&definition).map_err(|err| err.to_string())
+        uvp_mc::lint_hooks(&definition, profile.hook_profile()).map_err(|err| err.to_string())
     })();
     match result {
         Ok(report) => {

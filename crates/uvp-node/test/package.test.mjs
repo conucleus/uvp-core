@@ -36,7 +36,6 @@ test("lintHook reports diagnostics without rejecting the legal hook", () => {
   });
 
   assert.deepEqual(commonjsResult, esmResult);
-  assert.equal(esmResult.semanticVersion, "uvp.semantic.v1");
   assert.equal(esmResult.diagnostics.length, 1);
   assert.equal(esmResult.diagnostics[0].code, "UVP-L001");
   assert.equal(esmResult.diagnostics[0].severity, "warning");

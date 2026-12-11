@@ -102,36 +102,24 @@ pub(crate) fn build_selected_stage_bindings(
     Ok(bindings)
 }
 
-pub(crate) fn parse_hook_for_compiler(
+pub(crate) fn parse_hook_for_profile(
     hook_name: &str,
     raw_expression: &str,
+    profile: Profile,
 ) -> Result<ParseHookOutput> {
     let parsed = parse_hook(ParseHookRequest {
-        profile: Profile::EvmStrict,
+        profile,
         gate: Gate::Hook,
         hook_name: hook_name.to_string(),
         hook: raw_expression.to_string(),
     })
     .map_err(|err| CompilerError::Message(err.to_string()))?;
-    if parsed.compatibility != Compatibility::Portable {
+    if profile == Profile::EvmStrict && parsed.compatibility != Compatibility::Portable {
         return Err(CompilerError::Message(
             "hook expression is not portable".to_string(),
         ));
     }
     Ok(parsed)
-}
-
-pub(crate) fn parse_hook_for_cloud(
-    hook_name: &str,
-    raw_expression: &str,
-) -> Result<ParseHookOutput> {
-    parse_hook(ParseHookRequest {
-        profile: Profile::CloudCompat,
-        gate: Gate::Hook,
-        hook_name: hook_name.to_string(),
-        hook: raw_expression.to_string(),
-    })
-    .map_err(|err| CompilerError::Message(err.to_string()))
 }
 
 pub(crate) fn value_str<'a>(value: &'a Value, key: &str) -> &'a str {

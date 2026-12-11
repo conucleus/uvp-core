@@ -3,6 +3,7 @@
 
 use serde_json::{json, Value};
 use uvp_compiler::lint::{lint_zhixu, lint_zhixu_json};
+use uvp_hook_dsl::Profile;
 use uvp_model::ZhixuDefinition;
 
 fn definition_with_hooks(hooks: Value) -> ZhixuDefinition {
@@ -28,7 +29,8 @@ fn definition_with_hooks(hooks: Value) -> ZhixuDefinition {
 }
 
 fn lint_codes(hooks: Value) -> Vec<String> {
-    let report = lint_zhixu(&definition_with_hooks(hooks)).expect("definition should lint");
+    let report = lint_zhixu(&definition_with_hooks(hooks), Profile::CloudCompat)
+        .expect("definition should lint");
     let mut codes: Vec<String> = report
         .diagnostics
         .iter()
@@ -40,7 +42,8 @@ fn lint_codes(hooks: Value) -> Vec<String> {
 }
 
 fn find_diagnostic(hooks: Value, code: &str) -> uvp_hook_dsl::LintDiagnostic {
-    let report = lint_zhixu(&definition_with_hooks(hooks)).expect("definition should lint");
+    let report = lint_zhixu(&definition_with_hooks(hooks), Profile::CloudCompat)
+        .expect("definition should lint");
     report
         .diagnostics
         .into_iter()
@@ -155,9 +158,12 @@ fn layer_one_diagnostics_carry_hook_ids() {
 
 #[test]
 fn semantic_validation_failure_is_an_error_not_a_diagnostic() {
-    let err = lint_zhixu(&definition_with_hooks(json!({
-        "TAUT": "buyer::a.cmp | ~a.cmp"
-    })))
+    let err = lint_zhixu(
+        &definition_with_hooks(json!({
+            "TAUT": "buyer::a.cmp | ~a.cmp"
+        })),
+        Profile::CloudCompat,
+    )
     .unwrap_err();
     assert!(err.to_string().contains("positive signal anchor"));
 }
@@ -230,8 +236,10 @@ fn lint_zhixu_does_not_change_compile_artifacts() {
             }
         }))
     .expect("test definition should deserialize");
-    let artifact =
-        uvp_compiler::compile_zhixu_analysis(&serde_json::to_value(&definition).unwrap());
+    let artifact = uvp_compiler::compile_zhixu(
+        &serde_json::to_value(&definition).unwrap(),
+        Profile::EvmStrict,
+    );
     assert!(
         artifact.is_ok(),
         "lint-dirty definition must still compile: {artifact:?}"

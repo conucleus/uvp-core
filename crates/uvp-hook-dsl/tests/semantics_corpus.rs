@@ -176,7 +176,7 @@ fn evaluates_semantic_corpus() {
         let output = eval_compiled_hook(EvalCompiledHookRequest {
             profile,
             gate,
-            ast: parsed.cloud_ast,
+            ast: parsed.ast,
             signals: case.signals,
             now: case.now,
         })
@@ -228,7 +228,7 @@ fn rejects_invalid_semantic_corpus() {
 fn find_delay_seconds(node: &Value) -> Option<i64> {
     match node {
         Value::Object(map) => {
-            if map.get("type").and_then(Value::as_str) == Some("delay") {
+            if map.get("kind").and_then(Value::as_str) == Some("delay") {
                 return map.get("durationSeconds").and_then(Value::as_i64);
             }
             map.values().find_map(find_delay_seconds)
@@ -251,7 +251,7 @@ fn parses_delay_literal_corpus() {
             Some(expected) => {
                 let output =
                     result.unwrap_or_else(|err| panic!("{} failed to parse: {err}", case.name));
-                let seconds = find_delay_seconds(&output.cloud_ast)
+                let seconds = find_delay_seconds(&output.ast)
                     .unwrap_or_else(|| panic!("{} produced no delay node", case.name));
                 assert_eq!(seconds, expected, "{}", case.name);
             }

@@ -4,11 +4,11 @@
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use uvp_hook_dsl::ParseHookOutput;
+use uvp_hook_dsl::{ParseHookOutput, Profile};
 use uvp_model::{ZhixuDefinition, ZhixuExecutor, ZhixuStage};
 
 use crate::lower::{
-    build_selected_stage_bindings, flatten_stages, parse_hook_for_compiler, value_str, StageEntry,
+    build_selected_stage_bindings, flatten_stages, parse_hook_for_profile, value_str, StageEntry,
 };
 use crate::{join_issues_bounded, CompilerError, Result};
 
@@ -28,7 +28,10 @@ pub(crate) struct ValidatedDefinition {
     pub(crate) selected_stage_bindings: Vec<Value>,
 }
 
-pub(crate) fn validate_shared_definition(definition_value: &Value) -> Result<ValidatedDefinition> {
+pub(crate) fn validate_shared_definition(
+    definition_value: &Value,
+    profile: Profile,
+) -> Result<ValidatedDefinition> {
     let definition: ZhixuDefinition = serde_json::from_value(definition_value.clone())
         .map_err(|err| CompilerError::Message(format!("invalid Zhixu definition: {err}")))?;
     let issues = validate_zhixu_shape(&definition);
@@ -50,7 +53,7 @@ pub(crate) fn validate_shared_definition(definition_value: &Value) -> Result<Val
     ));
     validation_issues.extend(validate_stage_triggers(&stage_entries));
     validation_issues.extend(validate_receive_signal_keys(&stage_entries));
-    validation_issues.extend(validate_receive_signal_references(&stage_entries));
+    validation_issues.extend(validate_receive_signal_references(&stage_entries, profile));
     if !validation_issues.is_empty() {
         return Err(CompilerError::Issues(join_issues_bounded(
             &validation_issues,
@@ -420,12 +423,15 @@ pub(crate) fn validate_stage_triggers(entries: &[StageEntry]) -> Vec<String> {
     issues
 }
 
-pub(crate) fn validate_receive_signal_references(entries: &[StageEntry]) -> Vec<String> {
+pub(crate) fn validate_receive_signal_references(
+    entries: &[StageEntry],
+    profile: Profile,
+) -> Vec<String> {
     let mut issues = Vec::new();
     let catalog = SignalReferenceCatalog::new(entries);
     for entry in entries {
         for (hook_name, raw_expression) in &entry.stage.receive_signals {
-            match parse_hook_for_compiler("HOOK", raw_expression) {
+            match parse_hook_for_profile("HOOK", raw_expression, profile) {
                 Ok(parsed) => issues.extend(validate_hook_dependency_references(
                     &parsed,
                     &format!("{}.receiveSignals.{hook_name}", entry.stage_identifier),

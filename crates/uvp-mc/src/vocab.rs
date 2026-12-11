@@ -37,17 +37,18 @@ pub struct Vocabulary {
     pub predicates: BTreeMap<String, DecodedCompiledHook>,
 }
 
-pub const MC_PROFILE: Profile = Profile::CloudCompat;
-
-pub fn parse_predicate(raw: &str) -> std::result::Result<DecodedCompiledHook, String> {
+pub fn parse_predicate(
+    raw: &str,
+    profile: Profile,
+) -> std::result::Result<DecodedCompiledHook, String> {
     let parsed = parse_hook(ParseHookRequest {
-        profile: MC_PROFILE,
+        profile,
         gate: Gate::Filter,
         hook_name: "MC_PREDICATE".to_string(),
         hook: raw.to_string(),
     })
     .map_err(|err| format!("predicate {raw:?} does not parse: {err}"))?;
-    decode_compiled_hook(&parsed.cloud_ast, Gate::Filter)
+    decode_compiled_hook(&parsed.ast, Gate::Filter)
         .map_err(|err| format!("predicate {raw:?} failed to decode: {err}"))
 }
 
@@ -150,10 +151,14 @@ pub fn negative_signal_atoms(expr: &Expr, source: &str) -> Vec<String> {
 }
 
 impl Vocabulary {
-    pub fn build(definition_value: &serde_json::Value, checks: &[Check]) -> Result<Self> {
+    pub fn build(
+        definition_value: &serde_json::Value,
+        checks: &[Check],
+        profile: Profile,
+    ) -> Result<Self> {
         let definition: ZhixuDefinition = serde_json::from_value(definition_value.clone())
             .map_err(|err| McError::Message(format!("invalid Zhixu definition: {err}")))?;
-        let cloud = uvp_compiler::compile_cloud_artifact(definition_value)?;
+        let ir = uvp_compiler::compile_zhixu(definition_value, profile)?;
 
         let mut declared: BTreeSet<String> = BTreeSet::new();
         for stage in &definition.spec.stages {
@@ -172,7 +177,7 @@ impl Vocabulary {
 
         let mut intents = Vec::new();
         let mut delay_sites = Vec::new();
-        for admission in cloud
+        for admission in ir
             .get("admissions")
             .and_then(|value| value.as_array())
             .into_iter()
@@ -182,14 +187,13 @@ impl Vocabulary {
                 .get("signalName")
                 .and_then(|value| value.as_str())
                 .unwrap_or_default();
-            let source = admission
-                .get("cloudAst")
-                .and_then(|value| value.get("source"))
+            let ast = admission
+                .get("ast")
+                .ok_or_else(|| McError::Message(format!("admission {signal} is missing ast")))?;
+            let source = ast
+                .get("source")
                 .and_then(|value| value.as_str())
                 .unwrap_or_default();
-            let ast = admission.get("cloudAst").ok_or_else(|| {
-                McError::Message(format!("admission {signal} is missing cloudAst"))
-            })?;
             let decoded = decode_compiled_hook(ast, Gate::Filter)
                 .map_err(|err| McError::Message(format!("admission {signal}: {err}")))?;
             for atom in signal_atoms(&decoded.expr, &decoded.source) {
@@ -209,7 +213,7 @@ impl Vocabulary {
                 if predicates.contains_key(raw) {
                     continue;
                 }
-                let decoded = parse_predicate(raw).map_err(McError::Message)?;
+                let decoded = parse_predicate(raw, profile).map_err(McError::Message)?;
                 for atom in signal_atoms(&decoded.expr, &decoded.source) {
                     fact_set.insert(atom, ());
                 }

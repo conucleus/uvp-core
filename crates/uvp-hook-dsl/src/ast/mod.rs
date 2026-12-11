@@ -4,7 +4,7 @@
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::{HookError, Profile, Result, CLOUD_AST_SCHEMA_VERSION};
+use crate::{HookError, Profile, Result};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Expr {
@@ -331,19 +331,19 @@ pub(crate) fn hook_to_value(hook: &HookExpr) -> Value {
     json!({
         "raw": hook.raw,
         "source": hook.source,
-        "condition": expr_to_ts_value(&hook.condition),
+        "condition": expr_to_value(&hook.condition),
     })
 }
 
-fn expr_to_ts_value(expr: &Expr) -> Value {
+fn expr_to_value(expr: &Expr) -> Value {
     match expr {
         Expr::Signal(signal) => json!({ "kind": "signal", "signalName": signal }),
-        Expr::Not(inner) => json!({ "kind": "not", "expr": expr_to_ts_value(inner) }),
+        Expr::Not(inner) => json!({ "kind": "not", "expr": expr_to_value(inner) }),
         Expr::And(terms) => {
-            json!({ "kind": "and", "terms": terms.iter().map(expr_to_ts_value).collect::<Vec<_>>() })
+            json!({ "kind": "and", "terms": terms.iter().map(expr_to_value).collect::<Vec<_>>() })
         }
         Expr::Or(terms) => {
-            json!({ "kind": "or", "terms": terms.iter().map(expr_to_ts_value).collect::<Vec<_>>() })
+            json!({ "kind": "or", "terms": terms.iter().map(expr_to_value).collect::<Vec<_>>() })
         }
         Expr::Delay {
             expr,
@@ -351,58 +351,11 @@ fn expr_to_ts_value(expr: &Expr) -> Value {
             duration_seconds,
         } => json!({
             "kind": "delay",
-            "expr": expr_to_ts_value(expr),
+            "expr": expr_to_value(expr),
             "durationSeconds": duration_seconds,
             "rawDuration": raw_duration,
         }),
     }
-}
-
-pub(crate) fn cloud_ast_for(hook: &HookExpr, _hook_name: &str, _profile: Profile) -> Result<Value> {
-    Ok(json!({
-        "schemaVersion": CLOUD_AST_SCHEMA_VERSION,
-        "source": hook.source.clone(),
-        "mode": "normal",
-        "root": expr_to_cloud_value(&hook.condition)
-    }))
-}
-
-fn expr_to_cloud_value(expr: &Expr) -> Value {
-    match expr {
-        Expr::Signal(signal) => json!({ "type": "signal", "signal": signal }),
-        Expr::Not(inner) => json!({ "type": "neg", "expr": expr_to_cloud_value(inner) }),
-        Expr::And(terms) => fold_cloud_terms("and", terms),
-        Expr::Or(terms) => fold_cloud_terms("or", terms),
-        Expr::Delay {
-            expr,
-            raw_duration,
-            duration_seconds,
-        } => json!({
-            "type": "delay",
-            "expr": expr_to_cloud_value(expr),
-            "rawDuration": raw_duration,
-            "durationSeconds": duration_seconds,
-        }),
-    }
-}
-
-fn fold_cloud_terms(kind: &str, terms: &[Expr]) -> Value {
-    fn fold_balanced(kind: &str, terms: &[Expr]) -> Value {
-        match terms.len() {
-            0 => Value::Null,
-            1 => expr_to_cloud_value(&terms[0]),
-            _ => {
-                let mid = terms.len() / 2;
-                let (left, right) = terms.split_at(mid);
-                json!({
-                    "type": kind,
-                    "left": fold_balanced(kind, left),
-                    "right": fold_balanced(kind, right),
-                })
-            }
-        }
-    }
-    fold_balanced(kind, terms)
 }
 
 pub(crate) fn is_strict_signal_ref(value: &str) -> bool {

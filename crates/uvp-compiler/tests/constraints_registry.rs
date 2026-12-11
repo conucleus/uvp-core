@@ -91,12 +91,12 @@ fn envelope_message(output: &str) -> (bool, String) {
 }
 
 fn probe_compile(definition: Value) -> (bool, String) {
-    let request = json!({ "target": "analyze", "definition": definition });
+    let request = json!({ "profile": "chain", "definition": definition });
     envelope_message(&uvp_compiler::compile_json(&request.to_string()))
 }
 
 fn probe_cloud_compile(definition: Value) -> (bool, String) {
-    let request = json!({ "target": "cloud", "definition": definition });
+    let request = json!({ "profile": "cloud", "definition": definition });
     envelope_message(&uvp_compiler::compile_json(&request.to_string()))
 }
 

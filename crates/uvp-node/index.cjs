@@ -73,10 +73,6 @@ exports.version = function version() {
   return native.version();
 };
 
-exports.semanticVersion = function semanticVersion() {
-  return native.semanticVersion();
-};
-
 exports.buildFingerprint = function buildFingerprint() {
   return native.buildFingerprint();
 };

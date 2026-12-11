@@ -1,16 +1,12 @@
-//! uvp-compiler：定义到中性分析（`analyze`）与云侧产物（`cloud artifact`）的
-//! 编译器。链轨 hook_plan lowering 归链轨 TS 编译器，本 crate 不产出该产物。
-//! crate 根只保留编译入口（compile_json/compile_request/analyze_dock_json）、
-//! supplier 尺寸校验入口、请求信封与公共导出；生产逻辑见 `validate/`、
-//! `lower/`、`artifact/`、`dock.rs`（Dock 文档校验与 `uvp.dock.v1` 产物）
-//! 与 `lint.rs`。
+//! uvp-compiler：轨中立 IR 编译器（按 `Profile::{CloudCompat, EvmStrict}` 参数化）、
+//! Dock 文档校验与 `uvp.dock.v1` 产物，以及同 Stage Hook 关系 lint。
 
 use serde::Deserialize;
 use serde_json::Value;
 use thiserror::Error;
+use uvp_hook_dsl::Profile;
 
-pub use analysis::compile_zhixu_analysis;
-pub use artifact::compile_cloud_artifact;
+pub use analysis::compile_zhixu;
 pub use dock::{
     compile_dock_artifact, compile_dock_artifact_for_target, DockTarget,
     DOCK_ARTIFACT_SCHEMA_VERSION,
@@ -20,11 +16,8 @@ pub mod dock;
 pub mod lint;
 
 mod analysis;
-mod artifact;
 mod lower;
 mod validate;
-
-pub use artifact::CLOUD_ARTIFACT_SCHEMA_VERSION;
 
 #[cfg(test)]
 mod tests;
@@ -63,11 +56,28 @@ pub(crate) fn join_issues_bounded(issues: &[String]) -> String {
 
 type Result<T> = std::result::Result<T, CompilerError>;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CompileProfile {
+    Cloud,
+    #[default]
+    Chain,
+}
+
+impl CompileProfile {
+    pub fn hook_profile(self) -> Profile {
+        match self {
+            CompileProfile::Cloud => Profile::CloudCompat,
+            CompileProfile::Chain => Profile::EvmStrict,
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct CompileRequest {
-    #[serde(default = "default_target")]
-    pub target: String,
+    #[serde(default)]
+    pub profile: CompileProfile,
     pub definition: Value,
 }
 
@@ -78,10 +88,6 @@ pub struct AnalyzeDockRequest {
     pub target: String,
     pub dock: Value,
     pub published: Value,
-}
-
-fn default_target() -> String {
-    "analyze".to_string()
 }
 
 fn default_dock_target() -> String {
@@ -115,12 +121,5 @@ pub fn analyze_dock_json(input: &str) -> String {
 }
 
 pub fn compile_request(req: &CompileRequest) -> Result<Value> {
-    match req.target.as_str() {
-        "cloud" | "cloud_db" => compile_cloud_artifact(&req.definition),
-        "analyze" => compile_zhixu_analysis(&req.definition),
-        other => Err(CompilerError::Message(format!(
-            "unsupported compile target {other:?} (expected \"analyze\", \"cloud\" or \"cloud_db\"; \
-             the chain-track hook_plan lowering lives in the TS compiler)"
-        ))),
-    }
+    compile_zhixu(&req.definition, req.profile.hook_profile())
 }

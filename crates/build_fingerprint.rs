@@ -60,16 +60,27 @@ fn git_head_content_tree(workspace_root: &Path) -> Option<String> {
     let output = Command::new("git")
         .arg("-C")
         .arg(workspace_root)
-        .args(["rev-parse", "HEAD^{tree}"])
+        .args([
+            "ls-tree",
+            "-r",
+            "HEAD",
+            "--",
+            "Cargo.toml",
+            "Cargo.lock",
+            "crates",
+            "protocol",
+        ])
         .output()
         .ok()?;
-    if !output.status.success() {
+    if !output.status.success() || output.stdout.is_empty() {
         return None;
     }
-    let rev = String::from_utf8(output.stdout).ok()?.trim().to_string();
-    if rev.is_empty() {
-        None
-    } else {
-        Some(rev)
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(&output.stdout);
+    let mut hex = String::with_capacity(40);
+    for byte in &digest[..20] {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{byte:02x}");
     }
+    Some(hex)
 }

@@ -138,17 +138,6 @@ pub extern "C" fn uvp_core_version() -> *const c_char {
 }
 
 #[no_mangle]
-pub extern "C" fn uvp_core_semantic_version() -> *const c_char {
-    static BUFFER: std::sync::OnceLock<Box<[u8]>> = std::sync::OnceLock::new();
-    let buffer = BUFFER.get_or_init(|| {
-        let mut bytes = uvp_hook_dsl::SEMANTIC_VERSION.as_bytes().to_vec();
-        bytes.push(0);
-        bytes.into_boxed_slice()
-    });
-    buffer.as_ptr() as *const c_char
-}
-
-#[no_mangle]
 pub extern "C" fn uvp_core_build_fingerprint() -> *const c_char {
     static FINGERPRINT: &str = concat!(env!("UVP_BUILD_FINGERPRINT"), "\0");
     FINGERPRINT.as_ptr() as *const c_char

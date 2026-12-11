@@ -5,19 +5,18 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::ast::{
-    cloud_ast_for, compatibility_for, hook_to_value, is_plain_identifier, is_strict_signal_ref,
+    compatibility_for, hook_to_value, is_plain_identifier, is_strict_signal_ref,
     normalize_condition, runtime_condition, validate_filter_hook, validate_hook, Compatibility,
     Expr, HookExpr, NormalizeStyle,
 };
 use crate::dependency::{extract_dependencies, Dependency};
 use crate::lint::Span;
-use crate::{Gate, HookError, Profile, Result, CORE_VERSION, SEMANTIC_VERSION};
+use crate::{Gate, HookError, Profile, Result, CORE_VERSION};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ParseHookOutput {
     pub uvp_core_version: &'static str,
-    pub semantic_version: &'static str,
     pub profile: Profile,
     pub compatibility: Compatibility,
     pub hook_name: String,
@@ -28,7 +27,6 @@ pub struct ParseHookOutput {
     pub normalized_expression: String,
     pub dependencies: Vec<Dependency>,
     pub ast: Value,
-    pub cloud_ast: Value,
 }
 
 #[derive(Debug, Deserialize)]
@@ -66,11 +64,9 @@ pub fn parse_hook(req: ParseHookRequest) -> Result<ParseHookOutput> {
         normalize_condition(&hook.condition, NormalizeStyle::Tight)
     );
     let dependencies = extract_dependencies(&hook, profile);
-    let cloud_ast = cloud_ast_for(&hook, &hook_name, profile)?;
 
     Ok(ParseHookOutput {
         uvp_core_version: CORE_VERSION,
-        semantic_version: SEMANTIC_VERSION,
         profile,
         compatibility,
         hook_name,
@@ -81,7 +77,6 @@ pub fn parse_hook(req: ParseHookRequest) -> Result<ParseHookOutput> {
         normalized_expression,
         dependencies,
         ast: hook_to_value(&hook),
-        cloud_ast,
     })
 }
 

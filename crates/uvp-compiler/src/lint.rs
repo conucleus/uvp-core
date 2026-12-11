@@ -11,17 +11,21 @@ use uvp_model::ZhixuDefinition;
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ZhixuLintReport {
-    pub semantic_version: String,
     pub diagnostics: Vec<LintDiagnostic>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct LintZhixuRequest {
+    #[serde(default)]
+    pub profile: Profile,
     pub definition: Value,
 }
 
-pub fn lint_zhixu(definition: &ZhixuDefinition) -> Result<ZhixuLintReport, LintError> {
+pub fn lint_zhixu(
+    definition: &ZhixuDefinition,
+    profile: Profile,
+) -> Result<ZhixuLintReport, LintError> {
     let issues = crate::validate::validate_zhixu_shape(definition);
     if !issues.is_empty() {
         return Err(LintError::Message(issues.join("; ")));
@@ -35,7 +39,7 @@ pub fn lint_zhixu(definition: &ZhixuDefinition) -> Result<ZhixuLintReport, LintE
         for (hook_name, raw_expression) in &entry.stage.receive_signals {
             let hook_id = format!("{}#{hook_name}", entry.stage_identifier);
             let linted = lint_hook_in_stage(
-                Profile::CloudCompat,
+                profile,
                 Gate::Hook,
                 hook_name,
                 raw_expression,
@@ -61,10 +65,7 @@ pub fn lint_zhixu(definition: &ZhixuDefinition) -> Result<ZhixuLintReport, LintE
             .then(left.hook_name.cmp(&right.hook_name))
             .then(left.message.cmp(&right.message))
     });
-    Ok(ZhixuLintReport {
-        semantic_version: uvp_hook_dsl::SEMANTIC_VERSION.to_string(),
-        diagnostics,
-    })
+    Ok(ZhixuLintReport { diagnostics })
 }
 
 pub fn lint_zhixu_json(input: &str) -> String {
@@ -75,7 +76,7 @@ pub fn lint_zhixu_json(input: &str) -> String {
                 serde_json::from_value(req.definition).map_err(|err| {
                     crate::CompilerError::Message(format!("invalid Zhixu definition: {err}"))
                 })?;
-            lint_zhixu(&definition)
+            lint_zhixu(&definition, req.profile)
                 .map(|report| serde_json::to_value(&report).unwrap_or(Value::Null))
                 .map_err(|err| crate::CompilerError::Message(err.to_string()))
         });

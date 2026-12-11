@@ -1,6 +1,6 @@
 //! UVP Core Lint v1。
 
-use crate::{ast::normalize_tight, Expr, HookError, Profile, SEMANTIC_VERSION};
+use crate::{ast::normalize_tight, Expr, HookError, Profile};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
@@ -86,7 +86,6 @@ pub struct LintDiagnostic {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LintReport {
-    pub semantic_version: String,
     pub diagnostics: Vec<LintDiagnostic>,
 }
 
@@ -420,10 +419,7 @@ pub fn lint_hook_with_condition(
     let tree = SpannedExpr::build(&hook_expr.condition, &spans);
     let diagnostics = lint_spanned_tree(&tree, hook_name);
     Ok(HookLintResult {
-        report: LintReport {
-            semantic_version: SEMANTIC_VERSION.to_string(),
-            diagnostics,
-        },
+        report: LintReport { diagnostics },
         condition: hook_expr.condition,
         source: hook_expr.source,
         normalized_expression,

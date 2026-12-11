@@ -1,4 +1,4 @@
-//! 求值：cloud AST 解码（毒产物确定性拒绝）与事实集上的表达式求值。
+//! 求值：统一编译 AST 解码（毒产物确定性拒绝）与事实集上的表达式求值。
 
 use chrono::{DateTime, SecondsFormat, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
@@ -10,15 +10,12 @@ use crate::ast::{
     validate_hook, Expr,
 };
 use crate::parser::{duration_to_seconds, MAX_PARSE_DEPTH};
-use crate::{
-    Gate, HookError, Profile, Result, CLOUD_AST_SCHEMA_VERSION, CORE_VERSION, SEMANTIC_VERSION,
-};
+use crate::{Gate, HookError, Profile, Result, CORE_VERSION};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EvalCompiledHookOutput {
     pub uvp_core_version: &'static str,
-    pub semantic_version: &'static str,
     pub profile: Profile,
     pub state: EvalState,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -150,28 +147,15 @@ pub fn decode_compiled_hook(ast: &Value, gate: Gate) -> Result<DecodedCompiledHo
         .ok_or_else(|| HookError::Message("compiled hook AST must be an object".to_string()))?;
     reject_unknown_keys(
         ast_object,
-        &["schemaVersion", "source", "mode", "root"],
+        &["raw", "source", "condition"],
         "compiled hook AST",
     )?;
-    let schema_version = ast
-        .get("schemaVersion")
-        .and_then(Value::as_str)
-        .ok_or_else(|| {
-            HookError::Message("compiled hook AST is missing schemaVersion".to_string())
-        })?;
-    if schema_version != CLOUD_AST_SCHEMA_VERSION {
-        return Err(HookError::Message(format!(
-            "unsupported compiled hook AST schemaVersion: {schema_version}"
-        )));
-    }
-    let mode = ast
-        .get("mode")
-        .and_then(Value::as_str)
-        .ok_or_else(|| HookError::Message("compiled hook AST is missing mode".to_string()))?;
-    if mode != "normal" {
-        return Err(HookError::Message(format!(
-            "unsupported compiled hook AST mode: {mode}"
-        )));
+    if let Some(raw) = ast_object.get("raw") {
+        if !raw.is_string() {
+            return Err(HookError::Message(
+                "compiled hook AST raw must be a string".to_string(),
+            ));
+        }
     }
     let raw_source = optional_ast_str(ast_object, "source")?;
     if raw_source.trim().is_empty() {
@@ -185,10 +169,10 @@ pub fn decode_compiled_hook(ast: &Value, gate: Gate) -> Result<DecodedCompiledHo
             "compiled hook AST source must be a plain identifier of at most 36 characters: {source:?}"
         )));
     }
-    let root = ast
-        .get("root")
-        .ok_or_else(|| HookError::Message("compiled hook AST root is missing".to_string()))?;
-    let expr = expr_from_cloud_value(root)?;
+    let condition = ast
+        .get("condition")
+        .ok_or_else(|| HookError::Message("compiled hook AST condition is missing".to_string()))?;
+    let expr = expr_from_value(condition)?;
     match gate {
         Gate::Hook => validate_hook(&expr)?,
         Gate::Filter => validate_filter_hook(&expr)?,
@@ -205,7 +189,6 @@ pub fn eval_compiled_hook(req: EvalCompiledHookRequest) -> Result<EvalCompiledHo
     let expires_at = surface_expires_at(result.state, result.ready_at, result.expires_at);
     Ok(EvalCompiledHookOutput {
         uvp_core_version: CORE_VERSION,
-        semantic_version: SEMANTIC_VERSION,
         profile: req.profile,
         state: result.state,
         ready_at: result.ready_at.map(format_eval_timestamp),
@@ -272,36 +255,33 @@ fn signal_map(
     Ok(result)
 }
 
-fn expr_from_cloud_value(value: &Value) -> Result<Expr> {
-    expr_from_cloud_value_at_depth(value, 0)
+fn expr_from_value(value: &Value) -> Result<Expr> {
+    expr_from_value_at_depth(value, 0)
 }
 
-fn expr_from_cloud_value_at_depth(value: &Value, depth: usize) -> Result<Expr> {
+fn expr_from_value_at_depth(value: &Value, depth: usize) -> Result<Expr> {
     if depth > MAX_PARSE_DEPTH {
         return Err(HookError::Message(format!(
             "compiled hook AST nesting exceeds the maximum depth of {MAX_PARSE_DEPTH}"
         )));
     }
-    let kind = value
-        .get("type")
+    let object = value.as_object().ok_or_else(|| {
+        HookError::Message("compiled hook AST node must be an object".to_string())
+    })?;
+    let kind = object
+        .get("kind")
         .and_then(Value::as_str)
-        .ok_or_else(|| HookError::Message("compiled hook AST node is missing type".to_string()))?;
+        .ok_or_else(|| HookError::Message("compiled hook AST node is missing kind".to_string()))?;
 
     match kind {
         "signal" => {
-            reject_unknown_keys(
-                value.as_object().ok_or_else(|| {
-                    HookError::Message("compiled signal AST node must be an object".to_string())
-                })?,
-                &["type", "signal"],
-                "compiled signal AST node",
-            )?;
-            let signal = value
-                .get("signal")
+            reject_unknown_keys(object, &["kind", "signalName"], "compiled signal AST node")?;
+            let signal = object
+                .get("signalName")
                 .and_then(Value::as_str)
                 .filter(|signal| !signal.trim().is_empty())
                 .ok_or_else(|| {
-                    HookError::Message("compiled signal AST node is missing signal".to_string())
+                    HookError::Message("compiled signal AST node is missing signalName".to_string())
                 })?;
             if !valid_signal_identity(signal) {
                 return Err(HookError::Message(format!(
@@ -310,62 +290,51 @@ fn expr_from_cloud_value_at_depth(value: &Value, depth: usize) -> Result<Expr> {
             }
             Ok(Expr::Signal(signal.to_string()))
         }
-        "neg" => {
-            reject_unknown_keys(
-                value.as_object().ok_or_else(|| {
-                    HookError::Message("compiled neg AST node must be an object".to_string())
-                })?,
-                &["type", "expr"],
-                "compiled neg AST node",
-            )?;
-            Ok(Expr::Not(Box::new(expr_from_cloud_value_at_depth(
-                value.get("expr").ok_or_else(|| {
-                    HookError::Message("compiled neg AST node is missing expr".to_string())
+        "not" => {
+            reject_unknown_keys(object, &["kind", "expr"], "compiled not AST node")?;
+            Ok(Expr::Not(Box::new(expr_from_value_at_depth(
+                object.get("expr").ok_or_else(|| {
+                    HookError::Message("compiled not AST node is missing expr".to_string())
                 })?,
                 depth + 1,
             )?)))
         }
         "and" | "or" => {
-            reject_unknown_keys(
-                value.as_object().ok_or_else(|| {
-                    HookError::Message("compiled boolean AST node must be an object".to_string())
-                })?,
-                &["type", "left", "right"],
-                "compiled boolean AST node",
-            )?;
-            let left = expr_from_cloud_value_at_depth(
-                value.get("left").ok_or_else(|| {
-                    HookError::Message("compiled boolean AST node is missing left".to_string())
-                })?,
-                depth + 1,
-            )?;
-            let right = expr_from_cloud_value_at_depth(
-                value.get("right").ok_or_else(|| {
-                    HookError::Message("compiled boolean AST node is missing right".to_string())
-                })?,
-                depth + 1,
-            )?;
+            reject_unknown_keys(object, &["kind", "terms"], "compiled boolean AST node")?;
+            let raw_terms = object
+                .get("terms")
+                .and_then(Value::as_array)
+                .ok_or_else(|| {
+                    HookError::Message("compiled boolean AST node is missing terms".to_string())
+                })?;
+            if raw_terms.len() < 2 {
+                return Err(HookError::Message(
+                    "compiled boolean AST node must contain at least two terms".to_string(),
+                ));
+            }
+            let mut terms = Vec::with_capacity(raw_terms.len());
+            for term in raw_terms {
+                terms.push(expr_from_value_at_depth(term, depth + 1)?);
+            }
             Ok(if kind == "and" {
-                Expr::And(vec![left, right])
+                Expr::And(terms)
             } else {
-                Expr::Or(vec![left, right])
+                Expr::Or(terms)
             })
         }
         "delay" => {
             reject_unknown_keys(
-                value.as_object().ok_or_else(|| {
-                    HookError::Message("compiled delay AST node must be an object".to_string())
-                })?,
-                &["type", "expr", "rawDuration", "durationSeconds"],
+                object,
+                &["kind", "expr", "rawDuration", "durationSeconds"],
                 "compiled delay AST node",
             )?;
-            let expr = expr_from_cloud_value_at_depth(
-                value.get("expr").ok_or_else(|| {
+            let expr = expr_from_value_at_depth(
+                object.get("expr").ok_or_else(|| {
                     HookError::Message("compiled delay AST node is missing expr".to_string())
                 })?,
                 depth + 1,
             )?;
-            let raw_duration = value
+            let raw_duration = object
                 .get("rawDuration")
                 .and_then(Value::as_str)
                 .filter(|duration| !duration.trim().is_empty())
@@ -373,7 +342,7 @@ fn expr_from_cloud_value_at_depth(value: &Value, depth: usize) -> Result<Expr> {
                     HookError::Message("compiled delay AST is missing rawDuration".to_string())
                 })?
                 .to_string();
-            let duration_seconds = value
+            let duration_seconds = object
                 .get("durationSeconds")
                 .and_then(Value::as_i64)
                 .ok_or_else(|| {
@@ -399,7 +368,7 @@ fn expr_from_cloud_value_at_depth(value: &Value, depth: usize) -> Result<Expr> {
             })
         }
         other => Err(HookError::Message(format!(
-            "unsupported compiled hook AST node type: {other}"
+            "unsupported compiled hook AST node kind: {other}"
         ))),
     }
 }

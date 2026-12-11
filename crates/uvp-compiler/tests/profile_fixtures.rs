@@ -1,14 +1,12 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
-use uvp_compiler::{compile_request, CompileRequest};
-use uvp_hook_dsl::SEMANTIC_VERSION;
+use uvp_compiler::{compile_request, CompileProfile, CompileRequest};
 use uvp_ir::canonical_stringify;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ProfileFixture {
     name: String,
-    semantic_version: String,
     target: String,
     #[allow(dead_code)]
     portable: bool,
@@ -27,11 +25,17 @@ struct FixtureExpect {
     hook_ids: Option<Vec<String>>,
     #[serde(default)]
     hook_dependency_counts: Option<BTreeMap<String, usize>>,
-    #[serde(default)]
-    cloud_hook_modes: Option<BTreeMap<String, String>>,
 }
 
 use std::collections::BTreeMap;
+
+fn fixture_profile(target: &str) -> CompileProfile {
+    match target {
+        "analyze" | "chain" => CompileProfile::Chain,
+        "cloud" => CompileProfile::Cloud,
+        other => panic!("unsupported fixture target {other:?}"),
+    }
+}
 
 fn fixture_paths(profile_dir: &str) -> Vec<std::path::PathBuf> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -71,7 +75,7 @@ fn compiles_profile_fixtures() {
 
 fn run_fixture(fixture: &ProfileFixture) {
     let result = compile_request(&CompileRequest {
-        target: fixture.target.clone(),
+        profile: fixture_profile(&fixture.target),
         definition: fixture.input.clone(),
     });
     match (&fixture.expect.error_contains, result) {
@@ -93,11 +97,6 @@ fn run_fixture(fixture: &ProfileFixture) {
 }
 
 fn assert_success_fields(fixture: &ProfileFixture, value: &Value) {
-    assert_eq!(
-        fixture.semantic_version, SEMANTIC_VERSION,
-        "{} fixture semanticVersion is not supported by this core",
-        fixture.name
-    );
     assert_artifact_invariants(fixture, value);
 
     if let Some(platform) = &fixture.expect.platform {
@@ -161,39 +160,13 @@ fn assert_success_fields(fixture: &ProfileFixture, value: &Value) {
             );
         }
     }
-    if let Some(expected_modes) = &fixture.expect.cloud_hook_modes {
-        let hooks = value["hooks"]
-            .as_array()
-            .expect("cloud artifact hooks should be an array");
-        for (hook_name, expected_mode) in expected_modes {
-            let actual_mode = hooks
-                .iter()
-                .find(|hook| {
-                    hook["hookName"]
-                        .as_str()
-                        .is_some_and(|name| name == hook_name)
-                })
-                .map(|hook| {
-                    hook["astJson"]["mode"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_string()
-                })
-                .unwrap_or_else(|| panic!("{} missing cloud hook {hook_name}", fixture.name));
-            assert_eq!(
-                &actual_mode, expected_mode,
-                "{} cloud hook mode mismatch for {hook_name}",
-                fixture.name
-            );
-        }
-    }
 }
 
 fn assert_artifact_invariants(fixture: &ProfileFixture, value: &Value) {
     let canonical = canonical_stringify(value)
         .unwrap_or_else(|err| panic!("{} artifact is not canonical JSON: {err}", fixture.name));
     let rerun = compile_request(&CompileRequest {
-        target: fixture.target.clone(),
+        profile: fixture_profile(&fixture.target),
         definition: fixture.input.clone(),
     })
     .unwrap_or_else(|err| {
@@ -209,25 +182,7 @@ fn assert_artifact_invariants(fixture: &ProfileFixture, value: &Value) {
         fixture.name
     );
 
-    match fixture.target.as_str() {
-        "analyze" => {
-            assert_eq!(
-                value["schemaVersion"], "uvp.zhixuAnalysis.v1",
-                "{}",
-                fixture.name
-            );
-            assert_non_empty_string(value, "zhixuName", fixture);
-        }
-        "cloud" | "cloud_db" => {
-            assert_eq!(
-                value["schemaVersion"], "uvp.cloudArtifact.v1",
-                "{}",
-                fixture.name
-            );
-            assert_non_empty_string(value, "zhixuName", fixture);
-        }
-        other => panic!("{} has unsupported success target {other:?}", fixture.name),
-    }
+    assert_non_empty_string(value, "zhixuName", fixture);
 }
 
 fn assert_non_empty_string(value: &Value, field: &str, fixture: &ProfileFixture) {

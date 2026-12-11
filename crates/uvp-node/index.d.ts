@@ -7,5 +7,4 @@ export function replayCompiledHook(request: unknown): unknown;
 export function lintHook(request: unknown): unknown;
 export function lintZhixu(request: unknown): unknown;
 export function version(): string;
-export function semanticVersion(): string;
 export function buildFingerprint(): string;
