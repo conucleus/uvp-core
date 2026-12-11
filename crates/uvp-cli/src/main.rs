@@ -97,6 +97,17 @@ fn run(command: Command) -> Result<String, String> {
 }
 
 fn run_lint(path: &str, format: &str, deny: &[String]) -> ExitCode {
+    if !matches!(format, "text" | "json") {
+        eprintln!("error: unsupported --format value {format:?} (expected \"text\" or \"json\")");
+        return ExitCode::FAILURE;
+    }
+    let deny_policy = match parse_deny_policy(deny) {
+        Ok(policy) => policy,
+        Err(err) => {
+            eprintln!("{err}");
+            return ExitCode::FAILURE;
+        }
+    };
     let (definition, raw, is_yaml) = match read_definition_with_source(path) {
         Ok(result) => result,
         Err(err) => {
@@ -113,7 +124,7 @@ fn run_lint(path: &str, format: &str, deny: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if envelope_failed(&envelope) {
+    if value.get("ok").and_then(|ok| ok.as_bool()) != Some(true) {
         if format == "json" {
             println!("{envelope}");
         } else {
@@ -148,20 +159,12 @@ fn run_lint(path: &str, format: &str, deny: &[String]) -> ExitCode {
     match format {
         "json" => println!("{}", serde_json::to_string(&value).unwrap_or(envelope)),
         "text" => print_lint_text(report),
-        _ => {
-            eprintln!(
-                "error: unsupported --format value {format:?} (expected \"text\" or \"json\")"
-            );
-            return ExitCode::FAILURE;
-        }
+        _ => unreachable!("validated at entry"),
     }
-    match denied(&value, deny) {
-        Ok(true) => ExitCode::FAILURE,
-        Ok(false) => ExitCode::SUCCESS,
-        Err(err) => {
-            eprintln!("{err}");
-            ExitCode::FAILURE
-        }
+    if denied_by_policy(report, &deny_policy) {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
     }
 }
 
@@ -179,13 +182,13 @@ fn print_lint_text(report: &serde_json::Value) {
     let diagnostics = report
         .get("diagnostics")
         .and_then(|item| item.as_array())
-        .cloned()
-        .unwrap_or_default();
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
     if diagnostics.is_empty() {
         println!("lint: no diagnostics");
         return;
     }
-    for diagnostic in &diagnostics {
+    for diagnostic in diagnostics {
         let severity = diagnostic
             .get("severity")
             .and_then(|s| s.as_str())
@@ -217,17 +220,19 @@ fn print_lint_text(report: &serde_json::Value) {
     );
 }
 
-fn denied(envelope: &serde_json::Value, deny: &[String]) -> Result<bool, String> {
-    if deny.is_empty() {
-        return Ok(false);
-    }
-    let mut policy = Vec::new();
+fn parse_deny_policy(deny: &[String]) -> Result<Vec<DenyRule>, String> {
+    let mut policy = Vec::with_capacity(deny.len());
     for token in deny {
         match token.as_str() {
             "error" => policy.push(DenyRule::Severity("error")),
             "warning" => policy.push(DenyRule::Severity("warning")),
             "info" => policy.push(DenyRule::Severity("info")),
-            code if code.starts_with("UVP-L") => policy.push(DenyRule::Code(code.to_string())),
+            code if code
+                .strip_prefix("UVP-L")
+                .is_some_and(|digits| digits.len() == 3 && digits.bytes().all(|b| b.is_ascii_digit())) =>
+            {
+                policy.push(DenyRule::Code(code.to_string()))
+            }
             other => {
                 return Err(format!(
                     "unknown --deny value {other:?}: expected error|warning|info or a UVP-L### lint code"
@@ -235,13 +240,19 @@ fn denied(envelope: &serde_json::Value, deny: &[String]) -> Result<bool, String>
             }
         }
     }
-    let diagnostics = envelope
-        .get("value")
-        .and_then(|value| value.get("diagnostics"))
+    Ok(policy)
+}
+
+fn denied_by_policy(report: &serde_json::Value, policy: &[DenyRule]) -> bool {
+    if policy.is_empty() {
+        return false;
+    }
+    let diagnostics = report
+        .get("diagnostics")
         .and_then(|item| item.as_array())
-        .cloned()
-        .unwrap_or_default();
-    Ok(diagnostics.iter().any(|diagnostic| {
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    diagnostics.iter().any(|diagnostic| {
         let severity = diagnostic
             .get("severity")
             .and_then(|s| s.as_str())
@@ -254,7 +265,7 @@ fn denied(envelope: &serde_json::Value, deny: &[String]) -> Result<bool, String>
             DenyRule::Severity(want) => severity == *want,
             DenyRule::Code(want) => code == want,
         })
-    }))
+    })
 }
 
 enum DenyRule {

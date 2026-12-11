@@ -507,3 +507,39 @@ stages:
         .iter()
         .any(|m| m.contains("`010`") && m.contains("line 10")));
 }
+
+#[test]
+fn yaml_ambiguous_scalars_checks_keys_multiline_flow_octal_and_sequence_block_scalars() {
+    let yaml = "\
+receiveSignals:
+  on: buyer::order.created
+  mode: 0o755
+items: [
+  yes,
+  {a: 012},
+]
+notes:
+  - |
+    yes
+    on
+";
+    let diagnostics = lint_yaml_ambiguous_scalars(yaml);
+    let messages: Vec<&str> = diagnostics.iter().map(|d| d.message.as_str()).collect();
+    assert_eq!(
+        diagnostics.len(),
+        4,
+        "expected 4 findings (key on, octal 0o755, multiline yes, nested 012) and zero from `- |` block body, got: {messages:?}"
+    );
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("`on`") && m.contains("line 2")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("`0o755`") && m.contains("line 3")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("`yes`") && m.contains("line 5")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("`012`") && m.contains("line 6")));
+}

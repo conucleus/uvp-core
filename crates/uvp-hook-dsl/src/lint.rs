@@ -311,11 +311,12 @@ fn provably_impossible(expr: &Expr) -> bool {
         Expr::Delay { expr: inner, .. } => provably_impossible(inner),
         Expr::And(terms) => {
             terms.iter().any(provably_impossible)
-                || terms.iter().any(|left| {
-                    terms.iter().any(|right| {
-                        !std::ptr::eq(left, right) && contradicts(left, right).is_some()
-                    })
-                })
+                || (terms.len() <= MAX_PAIRWISE_GROUP_OPERANDS
+                    && terms.iter().enumerate().any(|(i, left)| {
+                        terms[i + 1..]
+                            .iter()
+                            .any(|right| contradicts(left, right).is_some())
+                    }))
         }
         Expr::Or(terms) => terms.iter().all(provably_impossible),
     }
@@ -503,6 +504,8 @@ pub fn lint_spanned_tree(tree: &SpannedExpr, hook_name: &str) -> Vec<LintDiagnos
     diagnostics
 }
 
+const MAX_PAIRWISE_GROUP_OPERANDS: usize = 64;
+
 fn collect_group_diagnostics(
     node: &SpannedExpr,
     hook_name: &str,
@@ -515,12 +518,14 @@ fn collect_group_diagnostics(
         }
         if expensive {
             lint_duplicate_terms(node, hook_name, out);
-            lint_absorbed_terms(node, hook_name, out);
-            lint_dominated_delays(node, hook_name, out);
-            if matches!(node.expr, Expr::And(_)) {
-                lint_impossible_conjunction(node, hook_name, out);
-            } else {
-                lint_dead_or_branches(node, hook_name, out);
+            if node.children.len() <= MAX_PAIRWISE_GROUP_OPERANDS {
+                lint_absorbed_terms(node, hook_name, out);
+                lint_dominated_delays(node, hook_name, out);
+                if matches!(node.expr, Expr::And(_)) {
+                    lint_impossible_conjunction(node, hook_name, out);
+                } else {
+                    lint_dead_or_branches(node, hook_name, out);
+                }
             }
         }
     }
@@ -891,6 +896,7 @@ fn lint_excessive_operand_count(group: &SpannedExpr, hook_name: &str) -> LintDia
 pub fn lint_yaml_ambiguous_scalars(raw: &str) -> Vec<LintDiagnostic> {
     let mut out = Vec::new();
     let mut block_parent_indent: Option<usize> = None;
+    let mut flow_depth = 0usize;
     for (line_number, line) in raw.lines().enumerate() {
         let indent = line.bytes().take_while(|&b| b == b' ').count();
         let trimmed = line.trim();
@@ -904,14 +910,87 @@ pub fn lint_yaml_ambiguous_scalars(raw: &str) -> Vec<LintDiagnostic> {
         if stripped.is_empty() {
             continue;
         }
-        if starts_block_scalar(stripped) {
-            let content_offset = stripped.len() - strip_sequence_prefixes(stripped).len();
-            block_parent_indent = Some(indent + content_offset);
+        if flow_depth == 0 && starts_block_scalar(stripped) {
+            let candidate = strip_sequence_prefixes(stripped).trim();
+            if let Some((key, _)) = split_yaml_entry(candidate) {
+                scan_yaml_key(key, line_number + 1, &mut out);
+                let content_offset = stripped.len() - strip_sequence_prefixes(stripped).len();
+                block_parent_indent = Some(indent + content_offset);
+            } else {
+                block_parent_indent = Some(indent);
+            }
             continue;
         }
-        scan_yaml_fragment(stripped, line_number + 1, &mut out);
+        if flow_depth > 0 {
+            scan_multiline_flow_line(stripped, line_number + 1, &mut out);
+        } else {
+            scan_yaml_fragment(stripped, line_number + 1, &mut out);
+        }
+        flow_depth = advance_flow_depth(flow_depth, stripped);
     }
     out
+}
+
+fn advance_flow_depth(mut depth: usize, line: &str) -> usize {
+    let mut quotes = QuoteState::default();
+    for &byte in line.as_bytes() {
+        if quotes.step(byte) {
+            continue;
+        }
+        match byte {
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    depth
+}
+
+fn scan_multiline_flow_line(fragment: &str, line_number: usize, out: &mut Vec<LintDiagnostic>) {
+    let mut current = fragment.trim();
+    while !current.is_empty() {
+        if let Some(inner) = strip_flow_delimiters(current) {
+            for item in split_flow_items(inner) {
+                if !item.is_empty() {
+                    scan_yaml_fragment(item, line_number, out);
+                }
+            }
+            return;
+        }
+        if current.starts_with(['[', '{']) && flow_balance(current) > 0 {
+            current = current[1..].trim();
+            continue;
+        }
+        if current.ends_with([']', '}']) && flow_balance(current) < 0 {
+            current = current[..current.len() - 1].trim();
+            continue;
+        }
+        break;
+    }
+    if current.is_empty() {
+        return;
+    }
+    for item in split_flow_items(current) {
+        if !item.is_empty() {
+            scan_yaml_fragment(item, line_number, out);
+        }
+    }
+}
+
+fn flow_balance(text: &str) -> isize {
+    let mut quotes = QuoteState::default();
+    let mut depth = 0isize;
+    for &byte in text.as_bytes() {
+        if quotes.step(byte) {
+            continue;
+        }
+        match byte {
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => depth -= 1,
+            _ => {}
+        }
+    }
+    depth
 }
 
 fn starts_block_scalar(stripped: &str) -> bool {
@@ -1020,15 +1099,31 @@ fn scan_yaml_fragment(fragment: &str, line_number: usize, out: &mut Vec<LintDiag
         }
         return;
     }
+    if fragment.starts_with(['[', '{']) {
+        scan_multiline_flow_line(fragment, line_number, out);
+        return;
+    }
     if let Some((key, value)) = split_yaml_entry(fragment) {
-        if key == "<<" {
-            out.push(yaml_scalar_diagnostic("merge key", "<<", line_number));
+        if scan_yaml_key(key, line_number, out) {
             return;
         }
         scan_yaml_value(value, line_number, out);
         return;
     }
-    if let Some(token) = single_bare_scalar(fragment) {
+    scan_bare_scalar(fragment, line_number, out);
+}
+
+fn scan_yaml_key(key: &str, line_number: usize, out: &mut Vec<LintDiagnostic>) -> bool {
+    if key == "<<" {
+        out.push(yaml_scalar_diagnostic("merge key", "<<", line_number));
+        return true;
+    }
+    scan_bare_scalar(key, line_number, out);
+    false
+}
+
+fn scan_bare_scalar(text: &str, line_number: usize, out: &mut Vec<LintDiagnostic>) {
+    if let Some(token) = single_bare_scalar(text) {
         if let Some(kind) = ambiguous_scalar_kind(token) {
             out.push(yaml_scalar_diagnostic(kind, token, line_number));
         }
@@ -1043,17 +1138,17 @@ fn scan_yaml_value(value: &str, line_number: usize, out: &mut Vec<LintDiagnostic
         }
         return;
     }
-    if let Some(token) = single_bare_scalar(value) {
-        if let Some(kind) = ambiguous_scalar_kind(token) {
-            out.push(yaml_scalar_diagnostic(kind, token, line_number));
-        }
+    if value.starts_with(['[', '{']) {
+        scan_multiline_flow_line(value, line_number, out);
+        return;
     }
+    scan_bare_scalar(value, line_number, out);
 }
 
 fn strip_flow_delimiters(fragment: &str) -> Option<&str> {
     let wrapped = (fragment.starts_with('{') && fragment.ends_with('}'))
         || (fragment.starts_with('[') && fragment.ends_with(']'));
-    if wrapped && fragment.len() >= 2 {
+    if wrapped {
         Some(&fragment[1..fragment.len() - 1])
     } else {
         None
@@ -1139,6 +1234,12 @@ fn ambiguous_scalar_kind(token: &str) -> Option<&'static str> {
         && body[2..].chars().all(|ch| ch == '0' || ch == '1')
     {
         return Some("binary-prefixed integer");
+    }
+    if body.len() > 2
+        && (body.starts_with("0o") || body.starts_with("0O"))
+        && body[2..].chars().all(|ch| matches!(ch, '0'..='7'))
+    {
+        return Some("octal-prefixed integer");
     }
     if body.len() > 1 && body.starts_with('0') && body[1..].chars().all(|ch| ch.is_ascii_digit()) {
         return Some("leading-zero integer");

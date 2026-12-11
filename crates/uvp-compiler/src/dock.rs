@@ -13,6 +13,12 @@ use crate::{join_issues_bounded, CompilerError};
 
 pub const DOCK_ARTIFACT_SCHEMA_VERSION: &str = "uvp.dock.v1";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DockTarget {
+    Cloud,
+    Chain,
+}
+
 const MAX_PUBLISHED_DEFINITIONS: usize = 256;
 const MAX_SIGNAL_MAP_ENTRIES: usize = 64;
 const MAX_EXPRESSION_ATOMS: usize = 64;
@@ -52,6 +58,14 @@ pub(crate) fn dock_error(issues: &[DockIssue]) -> CompilerError {
 }
 
 pub fn compile_dock_artifact(dock_value: &Value, published_value: &Value) -> DockResult<Value> {
+    compile_dock_artifact_for_target(dock_value, published_value, DockTarget::Cloud)
+}
+
+pub fn compile_dock_artifact_for_target(
+    dock_value: &Value,
+    published_value: &Value,
+    target: DockTarget,
+) -> DockResult<Value> {
     let dock = parse_dock_document(dock_value)?;
     let published = parse_published(published_value)?;
     let from_source = dock.spec.from.source.as_str();
@@ -125,7 +139,7 @@ pub fn compile_dock_artifact(dock_value: &Value, published_value: &Value) -> Doc
             .any(|selected| selected.trim() == to_stage_name)
     });
     let to_stage_is_dynamic = to_stage_has_no_static_executor || to_stage_is_selected;
-    if to_stage_is_dynamic && !to_stage.receive_signals.is_empty() {
+    if target == DockTarget::Cloud && to_stage_is_dynamic && !to_stage.receive_signals.is_empty() {
         issues.push(DockIssue::new(
             "DK013",
             "spec.to.stage",
@@ -904,5 +918,64 @@ mod tests {
                 assert_eq!(actual["atoms"], exp["atoms"], "{name}: atoms");
             }
         }
+    }
+
+    #[test]
+    fn dynamic_target_with_receive_signals_rejects_dk013_on_cloud_and_compiles_on_chain() {
+        let from_def = source_zhixu();
+        let to_def = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Zhixu",
+            "metadata": { "name": "chain_dynamic_target" },
+            "spec": {
+                "platform": { "type": "blockchain" },
+                "stages": [
+                    {
+                        "name": "entry_stage",
+                        "source": "entry",
+                        "executor": { "supplierType": "organization", "supplierID": "sup-entry" },
+                        "selectedStages": ["work_stage"],
+                        "sendSignals": [{ "name": "start", "trigger": true }]
+                    },
+                    {
+                        "name": "work_stage",
+                        "source": "performer",
+                        "receiveSignals": { "WATCH": "entry::entry_stage.start" },
+                        "sendSignals": [{ "name": "submit" }]
+                    }
+                ]
+            }
+        });
+        crate::compile_zhixu_analysis(&to_def)
+            .expect("chain dynamic target with receiveSignals must pass compile_zhixu_analysis");
+        let from_uid = uvp_ir::derive_definition_uid(&from_def).expect("from uid");
+        let to_uid = uvp_ir::derive_definition_uid(&to_def).expect("to uid");
+        let published = json!([
+            { "uid": from_uid, "definition": from_def },
+            { "uid": to_uid, "definition": to_def }
+        ]);
+        let dock = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Dock",
+            "metadata": { "name": "cross-track-dynamic-dock" },
+            "spec": {
+                "from": { "zhixu": from_uid, "source": "ops" },
+                "to": { "zhixu": to_uid, "stage": "work_stage" },
+                "signalMap": {
+                    "submit": "release.cleared"
+                }
+            }
+        });
+
+        let cloud_issues =
+            compile_dock_artifact_for_target(&dock, &published, DockTarget::Cloud).unwrap_err();
+        assert!(
+            cloud_issues.iter().any(|issue| issue.code == "DK013"),
+            "cloud target must reject dynamic stage with receiveSignals via DK013, got {cloud_issues:?}"
+        );
+
+        let chain_artifact = compile_dock_artifact_for_target(&dock, &published, DockTarget::Chain)
+            .expect("chain target must compile dynamic stage with receiveSignals");
+        assert_eq!(chain_artifact["to"]["stage"], "work_stage");
     }
 }

@@ -11,7 +11,10 @@ use thiserror::Error;
 
 pub use analysis::compile_zhixu_analysis;
 pub use artifact::compile_cloud_artifact;
-pub use dock::{compile_dock_artifact, DOCK_ARTIFACT_SCHEMA_VERSION};
+pub use dock::{
+    compile_dock_artifact, compile_dock_artifact_for_target, DockTarget,
+    DOCK_ARTIFACT_SCHEMA_VERSION,
+};
 
 pub mod dock;
 pub mod lint;
@@ -71,12 +74,18 @@ pub struct CompileRequest {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct AnalyzeDockRequest {
+    #[serde(default = "default_dock_target")]
+    pub target: String,
     pub dock: Value,
     pub published: Value,
 }
 
 fn default_target() -> String {
     "analyze".to_string()
+}
+
+fn default_dock_target() -> String {
+    "cloud".to_string()
 }
 
 pub fn compile_json(input: &str) -> String {
@@ -90,7 +99,16 @@ pub fn analyze_dock_json(input: &str) -> String {
     let result = serde_json::from_str::<AnalyzeDockRequest>(input)
         .map_err(|err| CompilerError::Message(format!("invalid analyze dock request: {err}")))
         .and_then(|req| {
-            dock::compile_dock_artifact(&req.dock, &req.published)
+            let target = match req.target.as_str() {
+                "cloud" => dock::DockTarget::Cloud,
+                "chain" => dock::DockTarget::Chain,
+                other => {
+                    return Err(CompilerError::Message(format!(
+                        "unsupported dock target {other:?} (expected \"cloud\" or \"chain\")"
+                    )));
+                }
+            };
+            dock::compile_dock_artifact_for_target(&req.dock, &req.published, target)
                 .map_err(|issues| dock::dock_error(&issues))
         });
     uvp_model::envelope_json(result)
