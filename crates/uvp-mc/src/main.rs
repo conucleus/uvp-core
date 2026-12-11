@@ -31,6 +31,9 @@ struct Cli {
     command: Command,
 }
 
+const PROFILE_HELP: &str = "Compilation profile: cloud (CloudCompat) or chain (EvmStrict). Note: --profile chain runs EvmStrict compilation and validWhen/timing invariant checks; it does not model on-chain stage materialization or order-birth gates.";
+const CHAIN_PROFILE_SCOPE_NOTE: &str = "note: uvp-mc --profile chain runs EvmStrict compilation and validWhen/timing invariant checks; it does not model on-chain stage materialization or order-birth gates.";
+
 #[derive(Subcommand)]
 enum Command {
     /// Bare run (self-consistency + intent coexistence) plus optional flag checks
@@ -40,7 +43,7 @@ enum Command {
         definition: Option<String>,
         #[arg(long)]
         request: Option<String>,
-        #[arg(long, value_enum, default_value_t = ProfileArg::Cloud)]
+        #[arg(long, value_enum, default_value_t = ProfileArg::Cloud, help = PROFILE_HELP)]
         profile: ProfileArg,
         #[arg(long, value_name = "PATH", requires = "definition")]
         checks: Option<String>,
@@ -58,13 +61,13 @@ enum Command {
     Lint {
         #[arg(long)]
         definition: String,
-        #[arg(long, value_enum, default_value_t = ProfileArg::Cloud)]
+        #[arg(long, value_enum, default_value_t = ProfileArg::Cloud, help = PROFILE_HELP)]
         profile: ProfileArg,
     },
     LintHooks {
         #[arg(long)]
         definition: String,
-        #[arg(long, value_enum, default_value_t = ProfileArg::Cloud)]
+        #[arg(long, value_enum, default_value_t = ProfileArg::Cloud, help = PROFILE_HELP)]
         profile: ProfileArg,
         #[arg(long)]
         json: bool,
@@ -123,9 +126,12 @@ fn run_check(
         if let Some(request_path) = request_path {
             let raw = fs::read_to_string(&request_path)
                 .map_err(|err| format!("read request {request_path}: {err}"))?;
-            return serde_json::from_str::<McCheckRequest>(&raw)
-                .map_err(|err| format!("parse request {request_path} as JSON: {err}"))
-                .and_then(|request| mc_check(request).map_err(|err| err.to_string()));
+            let request = serde_json::from_str::<McCheckRequest>(&raw)
+                .map_err(|err| format!("parse request {request_path} as JSON: {err}"))?;
+            let effective_profile = request.profile;
+            return mc_check(request)
+                .map(|report| (effective_profile, report))
+                .map_err(|err| err.to_string());
         }
         let definition_path = definition_path.expect("clap enforces definition or request");
         let mut checks = Vec::new();
@@ -178,11 +184,15 @@ fn run_check(
             checks,
             max_states,
         })
+        .map(|report| (profile, report))
         .map_err(|err| err.to_string())
     })();
     match result {
-        Ok(report) => {
+        Ok((effective_profile, report)) => {
             if json {
+                if effective_profile == McProfile::Chain {
+                    eprintln!("{CHAIN_PROFILE_SCOPE_NOTE}");
+                }
                 let envelope = serde_json::json!({
                     "ok": report.passed,
                     "value": report,
@@ -193,6 +203,9 @@ fn run_check(
                 );
             } else {
                 println!("zhixu: {}", report.zhixu_name);
+                if effective_profile == McProfile::Chain {
+                    println!("{CHAIN_PROFILE_SCOPE_NOTE}");
+                }
                 let lint = serde_json::to_string(&report.lint).unwrap_or_default();
                 println!("lint: {lint}");
                 for outcome in &report.checks {
@@ -252,6 +265,9 @@ fn run_lint(definition_path: &str, profile: McProfile) -> ExitCode {
         let output = mc_lint_json(&payload.to_string());
         let value: serde_json::Value =
             serde_json::from_str(&output).expect("lint envelope should parse");
+        if profile == McProfile::Chain {
+            eprintln!("{CHAIN_PROFILE_SCOPE_NOTE}");
+        }
         println!("{output}");
         if value["ok"] == serde_json::json!(true) && value["value"]["ok"] == serde_json::json!(true)
         {
@@ -277,12 +293,18 @@ fn run_lint_hooks(definition_path: &str, profile: McProfile, json: bool) -> Exit
     match result {
         Ok(report) => {
             if json {
+                if profile == McProfile::Chain {
+                    eprintln!("{CHAIN_PROFILE_SCOPE_NOTE}");
+                }
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&report).expect("report should serialize")
                 );
             } else {
                 println!("zhixu: {}", report.zhixu_name);
+                if profile == McProfile::Chain {
+                    println!("{CHAIN_PROFILE_SCOPE_NOTE}");
+                }
                 println!(
                     "guards examined: {}, conjuncts: {}{}",
                     report.guards_examined,
