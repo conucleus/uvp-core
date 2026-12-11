@@ -43,7 +43,7 @@
 
 无论提交形态，一条事实必须具备：
 
-1. **去重身份**（first-win，重复吸收）：订单内事实按 `(定义, order_id, signal_name)` 去重；出生提交按显式幂等键去重（链轨 `(submitter, idempotencyKey)`，云轨 `(zhixu_id, sender_id, fact_key)`）。
+1. **去重身份**（first-win，重复吸收）：订单内事实按 `(定义, order_id, signal_name)` 去重；出生提交按显式幂等键去重（链轨 `(planId, submitter, idempotencyKey)`，云轨 `(zhixu_id, sender_id, fact_key)`）。
 2. **事实标签**（全序 + tie-break）：云侧 `ready_at + seq`，链侧 `(txHash, logIndex)`。一切投影按事实标签排序，不按到达时间。
 3. **溯源**：发送方域/单/阶段/信号；出生提交携带的幂等键进入去重映射，供重试与审计使用。
 

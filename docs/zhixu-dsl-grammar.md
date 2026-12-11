@@ -385,7 +385,7 @@ sendSignals:
 
 幂等键是**调用方可控的事实身份**（两轨在出生时均要求显式填写：`fact_key` / `idempotencyKey`）：同一业务事实被报以两个不同幂等键会生成两张不同订单，事实身份纪律归调用方——引擎不解析事实正文，无从代为判重。
 
-各轨订单号生成与去重键作用域属实现层语义，两轨对照见 `cross-track-matrix.md`：云轨由 `gen_random_uuid()` 生成 `order_id`，按 `(zhixu_id, sender_id, fact_key)` 去重归并；链轨由合约 `_newOrderId`（`keccak256(abi.encode(block.prevrandao, address(this), orderNonce))`，nonce 递增）生成 `orderId`，按 `(submitter, idempotencyKey)` 去重（外部签名入口重复 revert `DuplicateTriggerKey` 并带回既有 `existingOrderId`，详见 `uvp-chain.md`）。
+各轨订单号生成与去重键作用域属实现层语义，两轨对照见 `cross-track-matrix.md`：云轨由 `gen_random_uuid()` 生成 `order_id`，按 `(zhixu_id, sender_id, fact_key)` 去重归并；链轨由合约 `_newOrderId`（`keccak256(abi.encode(block.prevrandao, address(this), orderNonce))`，nonce 递增）生成 `orderId`，按 `(planId, submitter, idempotencyKey)` 去重（外部签名入口重复 revert `DuplicateTriggerKey` 并带回既有 `existingOrderId`，详见 `uvp-chain.md`）。
 
 ### 6.5 保证清单
 

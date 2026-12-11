@@ -398,20 +398,18 @@ pub(crate) fn validate_onchain_stage_materialization(entries: &[StageEntry]) -> 
         }
     }
 
-    let mut materialized: BTreeSet<&str> = entries
+    let trigger_stages: Vec<&str> = entries
         .iter()
         .filter(|entry| entry.stage.has_trigger())
         .map(|entry| entry.stage_identifier.as_str())
         .collect();
-    if materialized.is_empty() {
+    if trigger_stages.is_empty() {
         return issues;
     }
 
     let mut parsed_hooks: Vec<(&str, Vec<Expr>)> = Vec::with_capacity(entries.len());
     for entry in entries {
-        if materialized.contains(entry.stage_identifier.as_str())
-            || zero_hook_stages.contains(entry.stage_identifier.as_str())
-        {
+        if zero_hook_stages.contains(entry.stage_identifier.as_str()) {
             continue;
         }
         let mut exprs = Vec::with_capacity(entry.stage.receive_signals.len());
@@ -425,23 +423,28 @@ pub(crate) fn validate_onchain_stage_materialization(entries: &[StageEntry]) -> 
         parsed_hooks.push((entry.stage_identifier.as_str(), exprs));
     }
 
-    loop {
-        let mut changed = false;
-        for (stage_id, exprs) in &parsed_hooks {
-            if materialized.contains(stage_id) {
-                continue;
+    let mut materialized: BTreeSet<&str> = BTreeSet::new();
+    for &birth_stage in &trigger_stages {
+        let mut reachable: BTreeSet<&str> = BTreeSet::from([birth_stage]);
+        loop {
+            let mut changed = false;
+            for (stage_id, exprs) in &parsed_hooks {
+                if reachable.contains(stage_id) {
+                    continue;
+                }
+                if exprs
+                    .iter()
+                    .any(|expr| expr_satisfiable_from_materialized(expr, &reachable))
+                {
+                    reachable.insert(stage_id);
+                    changed = true;
+                }
             }
-            if exprs
-                .iter()
-                .any(|expr| expr_satisfiable_from_materialized(expr, &materialized))
-            {
-                materialized.insert(stage_id);
-                changed = true;
+            if !changed {
+                break;
             }
         }
-        if !changed {
-            break;
-        }
+        materialized.extend(reachable);
     }
 
     for entry in entries {

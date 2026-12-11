@@ -156,15 +156,18 @@ fn validate_admission_registration_shape(admission: &Value) -> Result<()> {
             )
         });
     for field in ["sourceId", "signalId"] {
-        let value = admission
-            .get(field)
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        if value.is_none() {
-            return Err(ReplayError::Message(format!(
-                "chain oracle admission {label} missing non-empty {field}"
-            )));
+        match admission.get(field).and_then(Value::as_str) {
+            Some(raw) if !raw.is_empty() && raw == raw.trim() => {}
+            Some(raw) if !raw.trim().is_empty() => {
+                return Err(ReplayError::Message(format!(
+                    "chain oracle admission {label} has leading or trailing whitespace in {field}"
+                )));
+            }
+            _ => {
+                return Err(ReplayError::Message(format!(
+                    "chain oracle admission {label} missing non-empty {field}"
+                )));
+            }
         }
     }
     let instructions = admission
