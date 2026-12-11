@@ -1,5 +1,7 @@
 import core from "./index.cjs";
 
+export const UvpCoreValidationError = core.UvpCoreValidationError;
+export const UvpCoreEngineError = core.UvpCoreEngineError;
 export const compile = core.compile;
 export const parseHook = core.parseHook;
 export const analyzeDock = core.analyzeDock;

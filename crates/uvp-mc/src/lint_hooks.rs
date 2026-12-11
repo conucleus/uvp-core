@@ -14,7 +14,7 @@ use serde_json::Value;
 use uvp_hook_dsl::{decode_compiled_hook, DecodedCompiledHook, Expr, Gate, Profile};
 
 use crate::vocab::{signal_atoms, Vocabulary};
-use crate::Result;
+use crate::{McError, Result};
 
 const BRANCH_CAP: usize = 512;
 const DFS_NODE_BUDGET: u32 = 200_000;
@@ -298,11 +298,15 @@ pub fn lint_hooks(definition_value: &Value, profile: Profile) -> Result<LintHook
                 .and_then(|value| value.as_str())
                 .unwrap_or_default();
             let Some(ast) = hook.get("ast") else {
-                continue;
+                return Err(McError::Message(format!(
+                    "hook {stage_id}#{hook_name} missing compiled AST"
+                )));
             };
-            let Ok(decoded) = decode_compiled_hook(ast, Gate::Hook) else {
-                continue;
-            };
+            let decoded = decode_compiled_hook(ast, Gate::Hook).map_err(|err| {
+                McError::Message(format!(
+                    "decode compiled AST for hook {stage_id}#{hook_name}: {err}"
+                ))
+            })?;
             for atom in signal_atoms(&decoded.expr, &decoded.source) {
                 atoms.insert(atom, ());
             }

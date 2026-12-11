@@ -14,7 +14,7 @@
 - `uvp-core/crates/uvp-hook-dsl`（§5 表达式语法/语义/求值的唯一解析器与求值器）
 - `uvp-core/crates/uvp-ir`（§2.1 定义 uid 派生单源）
 
-出生与跨秩序协作的权威规格是 uvp-core `docs/specs/subscription-mint-spec.md`（Trigger 出生与 Dock 协作模型规格），本册给语言层结论；两轨运行期结论分别见 `uvp-cloud.md`（云轨）与 `uvp-chain.md`（链轨——附录 B 是两轨逐语法点接受对照的唯一出处）。
+出生与跨秩序协作的语言层权威结论直接以本册 §6（出生信号与提交管线）与 §7（外围 Dock 协作）为准，两轨逐语法点接受对照见 `docs/cross-track-matrix.md`（及链轨 `uvp-chain.md` 附录 B），两轨运行期结论分别见 `uvp-cloud.md`（云轨）与 `uvp-chain.md`（链轨）；历史规格 `docs/specs/subscription-mint-spec.md` 已归档留存，不再作为现行权威出处。
 
 ---
 
@@ -348,7 +348,7 @@ sendSignals:
 
 ## 6. 同域：出生信号与提交管线
 
-本章是出生与提交语义的语言层正本（权威规格 uvp-core `docs/specs/subscription-mint-spec.md`；各轨运行期结论见实现层文档）。出生与订单创建统一为**事实 / 提交管线 / 出生判定**三个正交面；跨秩序事实级联不在本章，见 §7 dock。
+本章是出生与提交语义的语言层正本（历史背景见已归档的 `docs/specs/subscription-mint-spec.md`；各轨运行期结论见实现层文档）。出生与订单创建统一为**事实 / 提交管线 / 出生判定**三个正交面；跨秩序事实级联不在本章，见 §7 dock。
 
 ### 6.1 提交管线与出生判定
 

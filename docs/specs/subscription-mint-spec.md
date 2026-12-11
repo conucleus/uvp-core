@@ -1,7 +1,7 @@
 # Trigger 出生与 Dock 协作模型规格（Trigger & Dock Model）
 
 > [!WARNING]
-> **历史归档提示**：本文关于「内核态 `executor.supplierType: dock` / `dock_link`」的章节已过时并被取代。现行协议内核不包含 `supplierType: dock` 或内核态 `dock_link`，跨秩序协作已统一收敛为双轨共享的外围 `kind: Dock` 控制器模型（`uvp-core analyzeDock` → `uvp.dock.v1`，由链轨 `UVPDockSupplier` 与云轨内置 Dock 模块以普通执行者身份执行）。请以 [zhixu-dsl-grammar.md](../zhixu-dsl-grammar.md) §7 与 [cross-track-matrix.md](../cross-track-matrix.md) 为现行权威出处。
+> **历史归档提示**：本文关于「内核态 `executor.supplierType: dock` / `dock_link`」的章节已过时并被取代。现行协议内核不包含 `supplierType: dock` 或内核态 `dock_link`，跨秩序协作已统一收敛为双轨共享的外围 `kind: Dock` 控制器模型（`uvp-core analyzeDock` → `uvp.dock.v1`，由链轨 `UVPDockSupplier` 与云轨内置 Dock 模块以普通执行者身份执行）。请以 [zhixu-dsl-grammar.md](../zhixu-dsl-grammar.md) §6/§7 与 [cross-track-matrix.md](../cross-track-matrix.md) 为现行权威出处。
 
 > 状态：历史归档（v3，Dock 章节已由外围 Dock 模型取代）
 > 语义版本：`uvp.semantic.v1`（单一语义版本线）

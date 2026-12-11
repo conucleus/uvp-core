@@ -43,17 +43,27 @@ enum Command {
         definition: Option<String>,
         #[arg(long)]
         request: Option<String>,
-        #[arg(long, value_enum, default_value_t = ProfileArg::Cloud, help = PROFILE_HELP)]
-        profile: ProfileArg,
-        #[arg(long, value_name = "PATH", requires = "definition")]
+        #[arg(long, value_enum, conflicts_with = "request", help = PROFILE_HELP)]
+        profile: Option<ProfileArg>,
+        #[arg(long, value_name = "PATH", conflicts_with = "request")]
         checks: Option<String>,
-        #[arg(long = "bad-state", value_name = "EXPR")]
+        #[arg(long = "bad-state", value_name = "EXPR", conflicts_with = "request")]
         bad_states: Vec<String>,
-        #[arg(long = "closed-when", value_name = "WHEN", requires = "close_intents")]
+        #[arg(
+            long = "closed-when",
+            value_name = "WHEN",
+            requires = "close_intents",
+            conflicts_with = "request"
+        )]
         closed_when: Option<String>,
-        #[arg(long = "close-intents", value_name = "A,B", requires = "closed_when")]
+        #[arg(
+            long = "close-intents",
+            value_name = "A,B",
+            requires = "closed_when",
+            conflicts_with = "request"
+        )]
         close_intents: Option<String>,
-        #[arg(long = "max-states", value_name = "N")]
+        #[arg(long = "max-states", value_name = "N", conflicts_with = "request")]
         max_states: Option<u64>,
         #[arg(long)]
         json: bool,
@@ -90,7 +100,7 @@ fn main() -> ExitCode {
         } => run_check(
             definition,
             request,
-            profile.into(),
+            profile.unwrap_or(ProfileArg::Cloud).into(),
             checks,
             bad_states,
             closed_when,

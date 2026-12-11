@@ -104,10 +104,21 @@ where
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ZhixuSendSignal {
     pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_non_null_valid_when"
+    )]
     pub valid_when: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub trigger: bool,
+}
+
+fn deserialize_non_null_valid_when<'de, D>(deserializer: D) -> Result<Option<Vec<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Vec::<String>::deserialize(deserializer).map(Some)
 }
 
 impl ZhixuStage {
