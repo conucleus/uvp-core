@@ -67,6 +67,13 @@ pub(crate) fn build_selected_stage_bindings(
     let mut seen = BTreeSet::new();
     for entry in entries {
         for target in &entry.stage.selected_stages {
+            if target == &entry.stage_identifier {
+                issues.push(format!(
+                    "{}.selectedStages must not reference the declaring stage itself",
+                    entry.stage_identifier
+                ));
+                continue;
+            }
             if !stage_ids.contains(target) {
                 issues.push(format!(
                     "{}.selectedStages references unknown stage {}",

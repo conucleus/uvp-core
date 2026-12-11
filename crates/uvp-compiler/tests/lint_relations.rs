@@ -110,19 +110,15 @@ fn implied_hook_is_reported() {
 }
 
 #[test]
-fn mutually_exclusive_hooks_are_reported_at_info_level() {
-    let diagnostic = find_diagnostic(
-        json!({
-            "WANT_A": "buyer::a.cmp",
-            "FORBID_A": "buyer::b.cmp & ~a.cmp"
-        }),
-        "UVP-L022",
+fn pointwise_opposite_polarity_hooks_do_not_emit_false_positive_l022() {
+    let codes = lint_codes(json!({
+        "WANT_A": "buyer::a.cmp",
+        "FORBID_A": "buyer::b.cmp & ~a.cmp"
+    }));
+    assert!(
+        !codes.iter().any(|code| code == "UVP-L022"),
+        "Ready is terminal so b.cmp arriving before a.cmp makes both hooks Ready; must not emit UVP-L022: {codes:?}"
     );
-    assert_eq!(diagnostic.severity, uvp_hook_dsl::Severity::Info);
-    assert!(diagnostic
-        .message
-        .contains("never be ready at the same time"));
-    assert!(diagnostic.message.contains("a.cmp"));
 }
 
 #[test]

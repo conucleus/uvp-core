@@ -574,9 +574,6 @@ pub fn eval_and_values<T: Copy + Ord>(terms: &[RpnEvalValue<T>], now: T) -> RpnE
                 if let Some(anchor) = term.anchor_at {
                     max_anchor = Some(max_anchor.map_or(anchor, |cur| cur.max(anchor)));
                 }
-                if let Some(exp) = term.expires_at {
-                    min_expires = Some(min_expires.map_or(exp, |cur| cur.min(exp)));
-                }
             }
             EvalState::Ready => {
                 if term.expires_at.is_some_and(|exp| exp <= now) {
@@ -600,7 +597,7 @@ pub fn eval_and_values<T: Copy + Ord>(terms: &[RpnEvalValue<T>], now: T) -> RpnE
         RpnEvalValue {
             state: EvalState::Wait,
             ready_at: Some(wait_due),
-            expires_at: min_expires,
+            expires_at: None,
             anchor_at: max_anchor,
         }
     } else {
@@ -620,9 +617,6 @@ pub fn eval_or_values<T: Copy + Ord>(terms: &[RpnEvalValue<T>]) -> RpnEvalValue<
     let mut max_ready_expires: Option<T> = None;
     let mut min_wait_due: Option<T> = None;
     let mut min_wait_anchor: Option<T> = None;
-    let mut has_needs_more = false;
-    let mut has_unbounded_wait = false;
-    let mut max_wait_expires: Option<T> = None;
     let mut all_impossible = !terms.is_empty();
 
     for term in terms {
@@ -658,16 +652,9 @@ pub fn eval_or_values<T: Copy + Ord>(terms: &[RpnEvalValue<T>]) -> RpnEvalValue<
                 if let Some(anchor) = term.anchor_at {
                     min_wait_anchor = Some(min_wait_anchor.map_or(anchor, |cur| cur.min(anchor)));
                 }
-                match term.expires_at {
-                    None => has_unbounded_wait = true,
-                    Some(exp) => {
-                        max_wait_expires = Some(max_wait_expires.map_or(exp, |cur| cur.max(exp)));
-                    }
-                }
             }
             EvalState::NeedsMore => {
                 all_impossible = false;
-                has_needs_more = true;
             }
             EvalState::Impossible => {}
         }
@@ -689,11 +676,7 @@ pub fn eval_or_values<T: Copy + Ord>(terms: &[RpnEvalValue<T>]) -> RpnEvalValue<
         RpnEvalValue {
             state: EvalState::Wait,
             ready_at: Some(wait_due),
-            expires_at: if has_needs_more || has_unbounded_wait {
-                None
-            } else {
-                max_wait_expires
-            },
+            expires_at: None,
             anchor_at: min_wait_anchor,
         }
     } else if all_impossible {
@@ -770,9 +753,7 @@ pub fn evaluate_rpn_ops<T: RpnTimestamp>(
     }
     let mut top = stack[0];
     if top.state == EvalState::Wait {
-        top.expires_at = top
-            .expires_at
-            .filter(|exp| top.ready_at.is_some_and(|ready| *exp <= ready));
+        top.expires_at = None;
     }
     Ok(top)
 }
@@ -829,11 +810,7 @@ struct StackFrame {
     depth: usize,
 }
 
-fn trim_root_wait_expires(ast: &mut EvaluatedAstNode) {
-    if ast.state() != EvalState::Wait {
-        return;
-    }
-    let ready_at = ast.ready_at();
+fn clear_root_expires(ast: &mut EvaluatedAstNode) {
     let expires_slot = match ast {
         EvaluatedAstNode::Signal { expires_at, .. }
         | EvaluatedAstNode::Not { expires_at, .. }
@@ -841,7 +818,13 @@ fn trim_root_wait_expires(ast: &mut EvaluatedAstNode) {
         | EvaluatedAstNode::Or { expires_at, .. }
         | EvaluatedAstNode::Delay { expires_at, .. } => expires_at,
     };
-    *expires_slot = expires_slot.filter(|exp| ready_at.is_some_and(|ready| *exp <= ready));
+    *expires_slot = None;
+}
+
+fn trim_root_wait_expires(ast: &mut EvaluatedAstNode) {
+    if ast.state() == EvalState::Wait {
+        clear_root_expires(ast);
+    }
 }
 
 fn build_eval_result(mut ast: EvaluatedAstNode) -> RpnEvalResult {
@@ -1005,10 +988,14 @@ pub fn evaluate_dock_window(
         }
     }
 
-    let final_ast = match ast {
+    let mut final_ast = match ast {
         Some(evaluated) if is_dock_window_terminal(&evaluated) || current_time >= now => evaluated,
         _ => eval_node(&root, &fact_map, now)?,
     };
+
+    if final_ast.state() == EvalState::Ready && is_dock_window_terminal(&final_ast) {
+        clear_root_expires(&mut final_ast);
+    }
 
     Ok(build_eval_result(final_ast))
 }

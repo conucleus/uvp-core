@@ -1,6 +1,6 @@
 # 两轨接受与机制对照矩阵
 
-本文件是云轨（`uvp`）与链轨（`uvp-eth`）对同一份 Zhixu 定义在**编译接受域、身份模型与运行机制**上的唯一对照出处，由两轨共享的 `uvp-core` 单源维护。（注：协议内核不包含 `supplierType: dock` 与内核态 `dock_link`；`kind: Dock` 作为双轨共享的外围控制器规格，由 `uvp-core analyzeDock` 解析为 `uvp.dock.v1`，由链轨 `UVPDockController` 与云轨 `uvp` 内置 Dock 模块执行。）
+本文件是云轨（`uvp`）与链轨（`uvp-eth`）对同一份 Zhixu 定义在**编译接受域、身份模型与运行机制**上的唯一对照出处，由两轨共享的 `uvp-core` 单源维护。（注：协议内核不包含 `supplierType: dock` 与内核态 `dock_link`；`kind: Dock` 作为双轨共享的外围控制器规格，由 `uvp-core analyzeDock` 解析为 `uvp.dock.v1`，由链轨 `UVPDockSupplier` 与云轨 `uvp` 内置 Dock 模块执行。）
 
 > **分类前缀说明**（凡存在两轨差异的行必须标出，无前缀 = 两轨同口径、无取舍差异）：
 > - `〔范围裁决〕`：产品或架构范围上的取舍，非技术不可能，解除条件为协议演进。
@@ -26,7 +26,8 @@
 | `〔实现不对称〕` 出生订单号与幂等键 | 运行期由 `gen_random_uuid()` 随机生成 `order_id`；出生请求**必填** `fact_key`，按 `(zhixu_id, sender_id, fact_key)` 去重归并到既有订单 | 运行期由合约 `_newOrderId`（prevrandao/address/nonce 派生）生成 `orderId`；出生请求**必填** `idempotencyKey`，`usedTriggerKeys` 按 `(planId, submitter, idempotencyKey)` 三维去重 | 两轨都已改为「运行期生成订单号 + 出生必填显式幂等键」并按三维键去重（云轨 `(zhixu_id, sender_id, fact_key)` vs 链轨 `(planId, submitter, idempotencyKey)`），不再由载荷哈希派生订单号；跨轨差异在于去重键构成与重放响应（见下一行） |
 | `〔范围裁决〕` at-least-once 重试对「出生重放」的响应 | 静默幂等吸收：同一 `(zhixu_id, sender_id, fact_key)` 重试返回原 `order_id`（`duplicate=true`） | 统一 `submitSignal`：出生路径重复命中 `(planId, submitter, idempotencyKey)` 时 revert `DuplicateTriggerKey`（携带 `existingOrderId`）；普通重复事实 first-win 幂等吸收 | 重试方在两轨拿到的响应面不同（云轨返回原单号成功，链轨出生重放 revert 但携带 `existingOrderId`），调用方不能假设错误面同构 |
 | `〔范围裁决〕` 请求级鉴权门与发信权 | HTTP 入口（`/v0/signals` 等）挂**全局/部署级 HMAC 验签**（`httpAuth.senders` 密钥表），校验请求的 `sender_id` 与时间戳/nonce，**不按阶段执行者（per-stage executor）鉴权** | 只认 source 阶段的 `assigned supplier account`（active patch → 计划 default → dynamic 未指派为 0），经 `UVPIdentityRegistry.accountOf` 实时解析且 SID 必须已注册（2 态永久生效）；`submitSignal` 支持 EIP-712 签名代付（EOA ECDSA / 合约 EIP-1271，`msg.sender` 仅作 relayer；空 signature 时 `msg.sender` 必须等于 submitter） | 云轨入口是全局服务级 HMAC 鉴权，链轨入口是阶段级强绑定钱包签名；跨轨叙事与客户端不得假设存在同一张阶段授权表 |
-| 跨秩序协调（Dock 外围控制器） | 协议内核无 `supplierType: dock` / 无内核态 `dock_link`；`kind: Dock` 外围规格由 `uvp-core analyzeDock` 解析，云轨 `uvp` 内置 Dock 模块以普通执行者身份观测 A 订单并向 B 订单提交签名信号 | 同左：合约内核无 Dock 原语，链轨 `UVPDockController` 消费同一 `uvp.dock.v1` 规格，以普通 assigned supplier account 提交 B 侧信号并照常过 B 侧 `validWhen` 与鉴权门 | 两轨同口径：协议内核保持单一订单语义，`kind: Dock` 统一作为双轨共享的外围控制器规格执行 |
+| 跨秩序协调（Dock 外围控制器） | 协议内核无 `supplierType: dock` / 无内核态 `dock_link`；`kind: Dock` 外围规格由 `uvp-core analyzeDock` 解析，云轨 `uvp` 内置 Dock 模块以普通执行者身份观测 A 订单并向 B 订单提交签名信号 | 同左：合约内核无 Dock 原语，链轨 `UVPDockSupplier` 消费同一 `uvp.dock.v1` 规格，以普通 assigned supplier account 提交 B 侧信号并照常过 B 侧 `validWhen` 与鉴权门 | 两轨同口径：协议内核保持单一订单语义，`kind: Dock` 统一作为双轨共享的外围控制器规格执行 |
+| `〔实现不对称〕` Dock 动态目标阶段声明 `receiveSignals`（`DK013`） | 编译期拒绝（`DockTarget::Cloud` 触发 `DK013`：云轨内置 Dock 模块是信号桥接器、不承载可执行投递端点，无静态 `executor.supplierID` 的动态目标阶段不得声明 `receiveSignals`） | 编译期接受（`DockTarget::Chain` 不触发 `DK013`：链轨 `UVPDockSupplier` 作为普通 assigned supplier account 参与目标阶段，目标动态阶段仍需通过 `receiveSignals` 满足链上阶段物化门） | 同一份面向动态目标阶段的 Dock 定义在两轨的 `DK013` 校验结果不同；链轨允许目标动态阶段带 `receiveSignals` |
 | `〔范围裁决〕` 零 `receiveSignals` 且零出生信号的阶段（仅 `sendSignals`） | 接受（云产物无链上物化面，该阶段无 hook） | 拒绝（阶段物化门：零 hook 永不可物化，由 `uvp-core analyze` 校验） | 云轨接受、链轨拒绝；该形态在链上没有物化与恢复路径 |
 | `〔范围裁决〕` 既有订单非出生阶段的「阶段物化发信门」 | 不设运行期阶段物化门：既有订单上任意阶段在成员校验与 `validWhen` 通过后即可直接提交信号 | 强制运行期阶段物化门：既有订单上向非出生阶段提交信号前，目标阶段必须已物化，否则合约 revert `StageNotMaterialized` | 同一定义在既有订单上提前向未物化非出生阶段发信时，云轨接受、链轨回滚 `StageNotMaterialized`；跨轨调用方不得绕过上游物化路径提前发信 |
 | 出生集非空阶段的成员与执行者校验 | 拒绝非法形状（共享 `uvp-core analyze` 校验） | 拒绝非法形状（同一共享 `uvp-core analyze` 校验） | 两轨同拒（单源共享校验，非轨差异） |
@@ -54,7 +55,7 @@
 
 ### 2.1 跨秩序协作（外围控制器）
 
-- 协议内核不包含 `supplierType: dock` 或内核态 `dock_link`（目标 Zhixu 零感知 Dock）。`kind: Dock` 作为双轨共享的外围控制器规格，由 `uvp-core analyzeDock` 解析并产出 `uvp.dock.v1`，分别由链轨 `UVPDockController` 与云轨 `uvp` 内置 Dock 模块执行：控制器以普通执行者身份观测源秩序订单事实，并在目标秩序中按目标阶段的常规执行者鉴权与 `validWhen` 适格门提交签名信号。
+- 协议内核不包含 `supplierType: dock` 或内核态 `dock_link`（目标 Zhixu 零感知 Dock）。`kind: Dock` 作为双轨共享的外围控制器规格，由 `uvp-core analyzeDock` 解析并产出 `uvp.dock.v1`，分别由链轨 `UVPDockSupplier` 与云轨 `uvp` 内置 Dock 模块执行：控制器以普通执行者身份观测源秩序订单事实，并在目标秩序中按目标阶段的常规执行者鉴权与 `validWhen` 适格门提交签名信号。
 
 ### 2.2 文件资源与四模式（运行期）
 

@@ -82,11 +82,7 @@ impl DecodedCompiledHook {
         Ok(HookEval {
             state: evaluated.state,
             ready_at: evaluated.ready_at,
-            expires_at: surface_expires_at(
-                evaluated.state,
-                evaluated.ready_at,
-                evaluated.expires_at,
-            ),
+            expires_at: surface_expires_at(evaluated.state, evaluated.expires_at),
         })
     }
 
@@ -186,7 +182,7 @@ pub fn eval_compiled_hook(req: EvalCompiledHookRequest) -> Result<EvalCompiledHo
     let signals = signal_map(req.signals, req.profile, now)?;
     let result = eval_expr(&decoded.expr, &decoded.source, &signals, now)?;
 
-    let expires_at = surface_expires_at(result.state, result.ready_at, result.expires_at);
+    let expires_at = surface_expires_at(result.state, result.expires_at);
     Ok(EvalCompiledHookOutput {
         uvp_core_version: CORE_VERSION,
         profile: req.profile,
@@ -199,11 +195,10 @@ pub fn eval_compiled_hook(req: EvalCompiledHookRequest) -> Result<EvalCompiledHo
 
 fn surface_expires_at(
     state: EvalState,
-    ready_at: Option<DateTime<Utc>>,
     expires_at: Option<DateTime<Utc>>,
 ) -> Option<DateTime<Utc>> {
     if state == EvalState::Wait {
-        expires_at.filter(|exp| ready_at.is_some_and(|ready| *exp <= ready))
+        None
     } else {
         expires_at
     }

@@ -405,8 +405,8 @@ sendSignals:
 
 协议内核不包含 `supplierType: dock` 或内核态 `dock_link`（目标 Zhixu 零感知 Dock，协议内核只承载单秩序内的同单 hook、出生通道与常规执行者授权）。跨秩序事实桥接以 `kind: Dock` 作为**双轨共享的外围控制器规格**落地：
 
-- **统一规格解析**：独立文档 `apiVersion: uvp/v0` + `kind: Dock`（`spec.from`/`spec.to`/`spec.signalMap`）由 `uvp-core analyzeDock` 校验并编译为 `uvp.dock.v1` 产物，跨秩序引用一律按 `definitionUid`（§2.1）精确指向，且不接受目标秩序的出生阶段作为 `to.stage`，也不接受声明了 `receiveSignals` 的动态阶段（无静态 `supplierID`）作为 `to.stage`（Dock 目标动态阶段由桥接器接管发射，不承载可执行投递端点，`DK013`）；
-- **双轨外围执行**：链轨由 `UVPDockController`、云轨由 `uvp` 内置 Dock 模块消费同一 `uvp.dock.v1` 规格，以普通执行者（或被指派的 dynamic 阶段 supplier）身份观测源秩序（A）的已落定订单事实；
+- **统一规格解析**：独立文档 `apiVersion: uvp/v0` + `kind: Dock`（`spec.from`/`spec.to`/`spec.signalMap`）由 `uvp-core analyzeDock` 校验并编译为 `uvp.dock.v1` 产物，跨秩序引用一律按 `definitionUid`（§2.1）精确指向，且不接受目标秩序的出生阶段作为 `to.stage`；云轨目标（`DockTarget::Cloud`）同时拒绝声明了 `receiveSignals` 的动态目标阶段（无静态 `supplierID`，因云轨 Dock 桥接器不承载可执行投递端点，`DK013`），链轨目标（`DockTarget::Chain`）接受动态目标阶段声明 `receiveSignals` 以满足链上阶段物化门（两轨差异见 `cross-track-matrix.md`）；
+- **双轨外围执行**：链轨由 `UVPDockSupplier`、云轨由 `uvp` 内置 Dock 模块消费同一 `uvp.dock.v1` 规格，以普通执行者（或被指派的 dynamic 阶段 supplier）身份观测源秩序（A）的已落定订单事实；
 - **常规门禁与无旁路**：满足发射条件时，控制器向目标秩序（B）的既有订单提交常规签名信号（不创建新订单），照常经过目标轨道的请求级鉴权门、first-win 幂等吸收与 `validWhen` 发射适格校验；协议内核不提供 `supplierType: dock`、内核态 `dock_link` 或内部 Dock 旁路。
 
 ---

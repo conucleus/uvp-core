@@ -2589,6 +2589,8 @@ fn admission_entry(label: &str, instructions: Value) -> Value {
         "admissionId": label,
         "stageIdentifier": "pay",
         "signalName": label,
+        "sourceId": "0x01",
+        "signalId": format!("0x{label}"),
         "instructions": instructions,
     })
 }

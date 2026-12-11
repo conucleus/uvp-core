@@ -155,6 +155,18 @@ fn validate_admission_registration_shape(admission: &Value) -> Result<()> {
                     .unwrap_or("<unknown-signal>")
             )
         });
+    for field in ["sourceId", "signalId"] {
+        let value = admission
+            .get(field)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if value.is_none() {
+            return Err(ReplayError::Message(format!(
+                "chain oracle admission {label} missing non-empty {field}"
+            )));
+        }
+    }
     let instructions = admission
         .get("instructions")
         .and_then(Value::as_array)

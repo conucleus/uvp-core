@@ -160,12 +160,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
                 }
                 break;
             }
-            while index < facts.len() && facts[index].1 < decision_at {
-                let (name, arrived_at) = facts[index].clone();
-                signals.entry(name).or_insert(arrived_at);
-                index += 1;
-            }
-            if index < facts.len() && facts[index].1 == decision_at {
+            while index < facts.len() && facts[index].1 <= decision_at {
                 let (name, arrived_at) = facts[index].clone();
                 signals.entry(name).or_insert(arrived_at);
                 index += 1;
@@ -202,7 +197,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
 }
 
 fn wait_due_boundary(step: &uvp_hook_dsl::HookEval) -> Option<DateTime<Utc>> {
-    [step.ready_at, step.expires_at].into_iter().flatten().min()
+    step.ready_at
 }
 
 fn next_ready_boundary(
@@ -586,7 +581,7 @@ mod tests {
     }
 
     #[test]
-    fn nested_and_wait_preserves_earlier_decaying_veto_expiry() {
+    fn nested_and_wait_does_not_wake_early_for_decaying_veto_expiry() {
         let hook = "src::(a.s + 10s) & ~(v.s + 15s) & (c.s + 20s)";
         let t0 = "2026-04-27T00:00:00.000Z".to_string();
         let facts = [("a.s", t0.clone()), ("v.s", t0.clone()), ("c.s", t0)];
@@ -594,10 +589,10 @@ mod tests {
         let waiting =
             walk(hook, &facts, "2026-04-27T00:00:05.000Z").expect("wait before veto expiry");
         assert_eq!(waiting.status, STATUS_WAIT);
-        assert_eq!(waiting.due_at.as_deref(), Some("2026-04-27T00:00:15.000Z"));
+        assert_eq!(waiting.due_at.as_deref(), Some("2026-04-27T00:00:20.000Z"));
 
-        let expired = walk(hook, &facts, "2026-04-27T00:00:15.001Z")
-            .expect("cxl after decaying veto decision boundary");
+        let expired = walk(hook, &facts, "2026-04-27T00:00:20.001Z")
+            .expect("cxl when evaluated at delay maturity boundary");
         assert_eq!(expired.status, STATUS_CXL);
         assert_eq!(expired.due_at, None);
     }

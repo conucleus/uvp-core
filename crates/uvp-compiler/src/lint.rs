@@ -3,8 +3,8 @@
 use serde::Deserialize;
 use serde_json::Value;
 use uvp_hook_dsl::{
-    contradicts, lint_hook_in_stage, ready_implies, Category, Expr, Gate, LintDiagnostic,
-    LintError, LintProof, Profile, ProofResult, Severity, MAX_PAIRWISE_HOOKS,
+    lint_hook_in_stage, ready_implies, Category, Expr, Gate, LintDiagnostic, LintError, LintProof,
+    Profile, ProofResult, Severity, MAX_PAIRWISE_HOOKS,
 };
 use uvp_model::ZhixuDefinition;
 
@@ -116,9 +116,6 @@ fn lint_stage_relations(hooks: &[StageHook], out: &mut Vec<LintDiagnostic>) {
                 out.push(implied_hook(right, left, reason.as_rule()));
                 continue;
             }
-            if let Some(signal) = contradicts(&left.condition, &right.condition) {
-                out.push(mutually_exclusive_hooks(left, right, &signal));
-            }
         }
     }
 }
@@ -171,31 +168,6 @@ fn implied_hook(premise: &StageHook, conclusion: &StageHook, rule: &'static str)
             rule: Some(rule),
             premise: Some(premise.normalized_expression.clone()),
             conclusion: Some(conclusion.normalized_expression.clone()),
-        }),
-    }
-}
-
-fn mutually_exclusive_hooks(left: &StageHook, right: &StageHook, signal: &str) -> LintDiagnostic {
-    LintDiagnostic {
-        code: "UVP-L022",
-        severity: Severity::Info,
-        category: Category::Relation,
-        hook_name: Some(left.hook_id.clone()),
-        message: format!(
-            "{} and {} can never be ready at the same time (conflict on `{signal}`)",
-            left.hook_id, right.hook_id
-        ),
-        explanation: Some(format!(
-            "one condition requires `{signal}` while the other requires it absent; the two \
-             hooks are provably mutually exclusive",
-        )),
-        primary_span: None,
-        related_spans: Vec::new(),
-        proof: Some(LintProof {
-            kind: "mutual_exclusion",
-            rule: Some("signal_polarity"),
-            premise: Some(left.normalized_expression.clone()),
-            conclusion: Some(right.normalized_expression.clone()),
         }),
     }
 }

@@ -4,7 +4,7 @@
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use uvp_hook_dsl::{ParseHookOutput, Profile};
+use uvp_hook_dsl::{decode_compiled_hook, Expr, Gate, ParseHookOutput, Profile};
 use uvp_model::{ZhixuDefinition, ZhixuExecutor, ZhixuStage};
 
 use crate::lower::{
@@ -384,18 +384,91 @@ pub(crate) fn validate_stage_executors(entries: &[StageEntry], bindings: &[Value
 
 pub(crate) fn validate_onchain_stage_materialization(entries: &[StageEntry]) -> Vec<String> {
     let mut issues = Vec::new();
+    let mut zero_hook_stages = BTreeSet::new();
     for entry in entries {
         if entry.stage.receive_signals.is_empty() {
             if entry.stage.has_trigger() {
                 continue;
             }
+            zero_hook_stages.insert(entry.stage_identifier.as_str());
             issues.push(format!(
                 "{} declares no receiveSignals and no trigger and compiles to zero hooks: the stage can never materialize on-chain (materialization only happens via this stage's own order-trigger/EMIT_READY hooks) and its sendSignals have no hook to hang on — submitSignal requires the source stage to be materialized and reverts UnknownHook forever (deadlock, no recovery path); declare a trigger set or declare receiveSignals",
                 entry.stage_identifier
             ));
         }
     }
+
+    let mut materialized: BTreeSet<&str> = entries
+        .iter()
+        .filter(|entry| entry.stage.has_trigger())
+        .map(|entry| entry.stage_identifier.as_str())
+        .collect();
+    if materialized.is_empty() {
+        return issues;
+    }
+
+    let mut parsed_hooks: Vec<(&str, Vec<Expr>)> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        if materialized.contains(entry.stage_identifier.as_str())
+            || zero_hook_stages.contains(entry.stage_identifier.as_str())
+        {
+            continue;
+        }
+        let mut exprs = Vec::with_capacity(entry.stage.receive_signals.len());
+        for raw_expression in entry.stage.receive_signals.values() {
+            if let Ok(parsed) = parse_hook_for_profile("HOOK", raw_expression, Profile::EvmStrict) {
+                if let Ok(decoded) = decode_compiled_hook(&parsed.ast, Gate::Hook) {
+                    exprs.push(decoded.expr);
+                }
+            }
+        }
+        parsed_hooks.push((entry.stage_identifier.as_str(), exprs));
+    }
+
+    loop {
+        let mut changed = false;
+        for (stage_id, exprs) in &parsed_hooks {
+            if materialized.contains(stage_id) {
+                continue;
+            }
+            if exprs
+                .iter()
+                .any(|expr| expr_satisfiable_from_materialized(expr, &materialized))
+            {
+                materialized.insert(stage_id);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    for entry in entries {
+        let stage_id = entry.stage_identifier.as_str();
+        if !materialized.contains(stage_id) && !zero_hook_stages.contains(stage_id) {
+            issues.push(format!(
+                "{stage_id} is not reachable for on-chain materialization from any trigger stage (deadlock subgraph: none of its receiveSignals hooks can become Ready from trigger stages alone)"
+            ));
+        }
+    }
+
     issues
+}
+
+fn expr_satisfiable_from_materialized(expr: &Expr, materialized: &BTreeSet<&str>) -> bool {
+    match expr {
+        Expr::Signal(signal) => parse_signal_reference(signal)
+            .is_some_and(|(stage_id, _)| materialized.contains(stage_id.as_str())),
+        Expr::Not(_) => true,
+        Expr::Delay { expr, .. } => expr_satisfiable_from_materialized(expr, materialized),
+        Expr::And(terms) => terms
+            .iter()
+            .all(|term| expr_satisfiable_from_materialized(term, materialized)),
+        Expr::Or(terms) => terms
+            .iter()
+            .any(|term| expr_satisfiable_from_materialized(term, materialized)),
+    }
 }
 
 pub(crate) fn validate_stage_triggers(entries: &[StageEntry]) -> Vec<String> {

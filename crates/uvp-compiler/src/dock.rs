@@ -125,20 +125,13 @@ pub fn compile_dock_artifact_for_target(
             format!("stage {to_stage_name:?} must not declare a non-empty trigger"),
         ));
     }
-    let to_stage_has_no_static_executor = to_stage
+    let to_stage_is_dynamic = to_stage
         .executor
         .as_ref()
         .and_then(|exec| exec.supplier_id.as_deref())
         .map(str::trim)
         .unwrap_or("")
         .is_empty();
-    let to_stage_is_selected = to_definition.spec.stages.iter().any(|stage| {
-        stage
-            .selected_stages
-            .iter()
-            .any(|selected| selected.trim() == to_stage_name)
-    });
-    let to_stage_is_dynamic = to_stage_has_no_static_executor || to_stage_is_selected;
     if target == DockTarget::Cloud && to_stage_is_dynamic && !to_stage.receive_signals.is_empty() {
         issues.push(DockIssue::new(
             "DK013",

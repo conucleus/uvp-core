@@ -34,10 +34,13 @@ pub(crate) fn absorb_chain_observation(
             let okey = order_key(plan_id, order_id);
             let key = format!("{okey}#{hook_id}");
             if status == "init" {
-                // Only trim benign init emissions before any non-init status was observed.
-                // A regression (e.g. wait -> init) must surface as a mismatch.
-                if last_status.contains_key(&key) {
-                    expected.push(chain_event_to_expected_observation(event)?);
+                // Only trim benign init emissions before any non-init status was observed,
+                // or duplicate init emissions once already back in init.
+                if let Some((previous_status, _)) = last_status.get(&key) {
+                    if previous_status != "init" {
+                        last_status.insert(key, (status, None));
+                        expected.push(chain_event_to_expected_observation(event)?);
+                    }
                 }
                 return Ok(());
             }
@@ -453,6 +456,11 @@ pub(crate) fn evaluate_hook(
             waiting.insert("dueAt".to_string(), Value::String(due_at.clone()));
         }
         observations.push(Value::Object(waiting));
+    }
+    if previous.status == "wait" && next.status == "init" {
+        let mut changed = base_hook_observation("HookStatusChanged", order, hook_id);
+        changed.insert("status".to_string(), Value::String("init".to_string()));
+        observations.push(Value::Object(changed));
     }
     if previous.status != next.status && next.status == "cxl" {
         let mut changed = base_hook_observation("HookStatusChanged", order, hook_id);
