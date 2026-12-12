@@ -86,7 +86,16 @@ fn validate_filter_expr(expr: &Expr, inside_delay: bool) -> Result<bool> {
         Expr::Signal(_) => Ok(true),
         Expr::Not(inner) => match inner.as_ref() {
             Expr::Signal(_) => Ok(false),
-            Expr::Delay { .. } => {
+            Expr::Delay {
+                expr: delay_operand,
+                ..
+            } => {
+                if contains_not(delay_operand) {
+                    return Err(HookError::Message(
+                        "decaying veto ~(expr+duration) operand must not contain negation (~)"
+                            .to_string(),
+                    ));
+                }
                 validate_filter_expr(inner, inside_delay)?;
                 Ok(false)
             }
@@ -152,6 +161,12 @@ fn validate_anchors(expr: &Expr, veto_slot: bool, inside_delay_operand: bool) ->
                 if *duration_seconds <= 0 {
                     return Err(HookError::Message("delay must be positive".to_string()));
                 }
+                if contains_not(delay_operand) {
+                    return Err(HookError::Message(
+                        "decaying veto ~(expr+duration) operand must not contain negation (~)"
+                            .to_string(),
+                    ));
+                }
                 let anchored = validate_anchors(delay_operand, false, true)?;
                 if !anchored {
                     return Err(HookError::Message(
@@ -209,6 +224,15 @@ fn has_positive_anchor(expr: &Expr) -> bool {
         Expr::Not(_) => false,
         Expr::Delay { expr, .. } => has_positive_anchor(expr),
         Expr::And(terms) | Expr::Or(terms) => terms.iter().any(has_positive_anchor),
+    }
+}
+
+fn contains_not(expr: &Expr) -> bool {
+    match expr {
+        Expr::Signal(_) => false,
+        Expr::Not(_) => true,
+        Expr::Delay { expr, .. } => contains_not(expr),
+        Expr::And(terms) | Expr::Or(terms) => terms.iter().any(contains_not),
     }
 }
 

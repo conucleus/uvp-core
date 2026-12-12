@@ -213,6 +213,7 @@ fn run_check(
                 );
             } else {
                 println!("zhixu: {}", report.zhixu_name);
+                println!("completeness: {}", report.completeness.as_str());
                 if effective_profile == McProfile::Chain {
                     println!("{CHAIN_PROFILE_SCOPE_NOTE}");
                 }

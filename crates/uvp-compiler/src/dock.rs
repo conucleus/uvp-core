@@ -22,6 +22,8 @@ pub enum DockTarget {
 const MAX_PUBLISHED_DEFINITIONS: usize = 256;
 const MAX_SIGNAL_MAP_ENTRIES: usize = 64;
 const MAX_EXPRESSION_ATOMS: usize = 64;
+const MAX_DOCK_OUTPUT_INSTRUCTIONS: usize = 256;
+const MAX_DOCK_OUTPUT_DELAYS: usize = 16;
 const MAX_OUTPUT_SIGNAL_NAME_BYTES: usize = 100;
 
 #[derive(Debug, Clone)]
@@ -478,6 +480,34 @@ fn compile_output(
             )])
         }
     };
+
+    let decoded = uvp_hook_dsl::decode_compiled_hook(&parsed.ast, Gate::Filter).map_err(|err| {
+        vec![DockIssue::new(
+            "DK012",
+            &base_path,
+            format!("validWhen expression is invalid: {err}"),
+        )]
+    })?;
+    let (instruction_count, delay_count) =
+        crate::validate::expr_instruction_and_delay_counts(&decoded.expr);
+    if instruction_count > MAX_DOCK_OUTPUT_INSTRUCTIONS {
+        return Err(vec![DockIssue::new(
+            "DK017",
+            &base_path,
+            format!(
+                "validWhen expression compiles to {instruction_count} instructions, limit is {MAX_DOCK_OUTPUT_INSTRUCTIONS}"
+            ),
+        )]);
+    }
+    if delay_count > MAX_DOCK_OUTPUT_DELAYS {
+        return Err(vec![DockIssue::new(
+            "DK017",
+            &base_path,
+            format!(
+                "validWhen expression contains {delay_count} delay nodes, limit is {MAX_DOCK_OUTPUT_DELAYS}"
+            ),
+        )]);
+    }
 
     let mut atom_names = BTreeSet::new();
     for dependency in &parsed.dependencies {

@@ -24,7 +24,7 @@ pub mod vocab;
 #[cfg(test)]
 mod tests;
 
-pub use check::{CheckOutcome, Checker, Status};
+pub use check::{CheckOutcome, Checker, Completeness, Status};
 pub use checks::{Check, CheckKind, DEFAULT_MAX_STATES};
 pub use lint::{lint, LintFinding, LintReport};
 pub use lint_hooks::{lint_hooks, HookConjunctFinding, LintHooksReport};
@@ -85,6 +85,7 @@ pub struct IntentPair {
 pub struct McCheckReport {
     pub zhixu_name: String,
     pub passed: bool,
+    pub completeness: Completeness,
     pub lint: Value,
     pub checks: Vec<CheckOutcome>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -97,11 +98,22 @@ pub fn mc_check(request: McCheckRequest) -> Result<McCheckReport> {
         &request.checks,
         request.profile.hook_profile(),
     )?;
+    let has_delay_sites = !vocab.delay_sites.is_empty()
+        || request
+            .checks
+            .iter()
+            .any(|check| !vocab.delay_sites_for(Some(check)).is_empty());
+    let completeness = if has_delay_sites {
+        Completeness::BoundedDiscreteTime
+    } else {
+        Completeness::ExactUntimed
+    };
     let lint_report = lint::lint(&vocab, &request.checks)?;
     if !lint_report.ok() {
         return Ok(McCheckReport {
             zhixu_name: vocab.zhixu_name.clone(),
             passed: false,
+            completeness,
             lint: lint_report.to_value(),
             checks: Vec::new(),
             intent_pairs: None,
@@ -122,6 +134,7 @@ pub fn mc_check(request: McCheckRequest) -> Result<McCheckReport> {
     Ok(McCheckReport {
         zhixu_name: vocab.zhixu_name.clone(),
         passed,
+        completeness,
         lint: lint_report.to_value(),
         checks,
         intent_pairs,

@@ -23,6 +23,47 @@ const NAME_SLUG_PATTERN: &str = "^[a-z][a-z0-9_-]{0,99}$";
 
 const MAX_STAGE_ENTRIES: usize = 256;
 const MAX_HOOKS: usize = 512;
+pub(crate) const MAX_ONCHAIN_HOOK_INSTRUCTIONS: usize = 256;
+pub(crate) const MAX_ONCHAIN_HOOK_DELAYS: usize = 8;
+
+pub(crate) fn expr_instruction_and_delay_counts(expr: &Expr) -> (usize, usize) {
+    match expr {
+        Expr::Signal(_) => (1, 0),
+        Expr::Not(inner) => {
+            let (instr, delays) = expr_instruction_and_delay_counts(inner);
+            (instr + 1, delays)
+        }
+        Expr::Delay { expr, .. } => {
+            let (instr, delays) = expr_instruction_and_delay_counts(expr);
+            (instr + 1, delays + 1)
+        }
+        Expr::And(terms) | Expr::Or(terms) => {
+            let (mut instr, mut delays) = (1, 0);
+            for term in terms {
+                let (t_instr, t_delays) = expr_instruction_and_delay_counts(term);
+                instr += t_instr;
+                delays += t_delays;
+            }
+            (instr, delays)
+        }
+    }
+}
+
+pub(crate) fn validate_evm_expr_limits(expr: &Expr, path: &str) -> Vec<String> {
+    let (instruction_count, delay_count) = expr_instruction_and_delay_counts(expr);
+    let mut issues = Vec::new();
+    if instruction_count > MAX_ONCHAIN_HOOK_INSTRUCTIONS {
+        issues.push(format!(
+            "{path} compiles to {instruction_count} instructions, limit is {MAX_ONCHAIN_HOOK_INSTRUCTIONS}"
+        ));
+    }
+    if delay_count > MAX_ONCHAIN_HOOK_DELAYS {
+        issues.push(format!(
+            "{path} contains {delay_count} delay nodes, limit is {MAX_ONCHAIN_HOOK_DELAYS}"
+        ));
+    }
+    issues
+}
 
 pub(crate) struct ValidatedDefinition {
     pub(crate) definition: ZhixuDefinition,
@@ -614,16 +655,22 @@ pub(crate) fn validate_receive_signal_references(
     let catalog = SignalReferenceCatalog::new(entries);
     for entry in entries {
         for (hook_name, raw_expression) in &entry.stage.receive_signals {
+            let path = format!("{}.receiveSignals.{hook_name}", entry.stage_identifier);
             match parse_hook_for_profile("HOOK", raw_expression, profile) {
-                Ok(parsed) => issues.extend(validate_hook_dependency_references(
-                    &parsed,
-                    &format!("{}.receiveSignals.{hook_name}", entry.stage_identifier),
-                    &catalog,
-                )),
-                Err(err) => issues.push(format!(
-                    "{}.receiveSignals.{hook_name} is invalid: {err}",
-                    entry.stage_identifier
-                )),
+                Ok(parsed) => {
+                    issues.extend(validate_hook_dependency_references(
+                        &parsed, &path, &catalog,
+                    ));
+                    if profile == Profile::EvmStrict {
+                        match decode_compiled_hook(&parsed.ast, Gate::Hook) {
+                            Ok(decoded) => {
+                                issues.extend(validate_evm_expr_limits(&decoded.expr, &path));
+                            }
+                            Err(err) => issues.push(format!("{path} is invalid: {err}")),
+                        }
+                    }
+                }
+                Err(err) => issues.push(format!("{path} is invalid: {err}")),
             }
         }
     }

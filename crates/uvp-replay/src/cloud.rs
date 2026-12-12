@@ -139,17 +139,100 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
             if boundary_cleared {
                 break;
             }
-            if decision_at > now {
-                if slack_ms > 0 && now >= due_at {
-                    in_maturity_grace = true;
-                    wait_due_at = Some(due_at);
+            if slack_ms == 0 {
+                if decision_at > now {
+                    break;
                 }
+                let mut evaluated_at_decision = false;
+                while index < facts.len() && facts[index].1 <= decision_at {
+                    let (name, arrived_at) = facts[index].clone();
+                    signals.entry(name).or_insert(arrived_at);
+                    index += 1;
+                    current_at = arrived_at;
+                    evaluated_at_decision = true;
+                    step = eval_step(
+                        &decoded,
+                        &signals,
+                        current_at,
+                        &mut status,
+                        &mut terminal,
+                        &mut wait_due_at,
+                        &mut steps,
+                    )?;
+                    if terminal {
+                        break;
+                    }
+                }
+                if !terminal && !evaluated_at_decision {
+                    current_at = decision_at;
+                    step = eval_step(
+                        &decoded,
+                        &signals,
+                        current_at,
+                        &mut status,
+                        &mut terminal,
+                        &mut wait_due_at,
+                        &mut steps,
+                    )?;
+                }
+                continue;
+            }
+            if now < due_at {
                 break;
             }
-            while index < facts.len() && facts[index].1 <= decision_at {
+            let grace_end = decision_at.min(now);
+            let pre_due = due_at
+                .checked_sub_signed(chrono::Duration::nanoseconds(1))
+                .ok_or_else(|| {
+                    ReplayError::Message(
+                        "maturity grace boundary underflows the replay timestamp range".to_string(),
+                    )
+                })?;
+            let mut grace_signals = signals.clone();
+            let mut grace_broken = false;
+            while index < facts.len() && facts[index].1 <= grace_end {
                 let (name, arrived_at) = facts[index].clone();
-                signals.entry(name).or_insert(arrived_at);
+                signals.entry(name.clone()).or_insert(arrived_at);
+                grace_signals.entry(name).or_insert(pre_due);
                 index += 1;
+                step = eval_step(
+                    &decoded,
+                    &grace_signals,
+                    pre_due,
+                    &mut status,
+                    &mut terminal,
+                    &mut wait_due_at,
+                    &mut steps,
+                )?;
+                if terminal {
+                    current_at = arrived_at;
+                    break;
+                }
+                if step.state != expected_state || step.ready_at != Some(due_at) {
+                    current_at = arrived_at;
+                    step = eval_step(
+                        &decoded,
+                        &signals,
+                        current_at,
+                        &mut status,
+                        &mut terminal,
+                        &mut wait_due_at,
+                        &mut steps,
+                    )?;
+                    grace_broken = true;
+                    break;
+                }
+            }
+            if terminal {
+                break;
+            }
+            if grace_broken {
+                continue;
+            }
+            if decision_at > now {
+                in_maturity_grace = true;
+                wait_due_at = Some(due_at);
+                break;
             }
             current_at = decision_at;
             step = eval_step(
@@ -182,10 +265,6 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
     Ok(CloudReplayOutcome { status, due_at })
 }
 
-fn wait_due_boundary(step: &uvp_hook_dsl::HookEval) -> Option<DateTime<Utc>> {
-    step.ready_at
-}
-
 fn next_step_boundary(
     decoded: &DecodedCompiledHook,
     signals: &BTreeMap<String, DateTime<Utc>>,
@@ -194,7 +273,7 @@ fn next_step_boundary(
 ) -> Result<Option<(DateTime<Utc>, i64)>> {
     match step.state {
         EvalState::Wait => {
-            let Some(wait_due) = wait_due_boundary(step) else {
+            let Some(wait_due) = step.ready_at else {
                 return Ok(None);
             };
             let inner_due = decoded
@@ -277,7 +356,7 @@ fn eval_step(
         }
         EvalState::Wait => {
             *status = STATUS_WAIT;
-            *wait_due_at = wait_due_boundary(&evaluated);
+            *wait_due_at = evaluated.ready_at;
         }
         EvalState::NeedsMore => {
             *status = STATUS_INIT;

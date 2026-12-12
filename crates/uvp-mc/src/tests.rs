@@ -893,19 +893,25 @@ fn or_arm_negation_and_same_site_polarity_match_exhaustive() {
             }]
         }
     });
-    let parsed_c = crate::vocab::parse_predicate(
+    let err_c = crate::vocab::parse_predicate(
         "buyer::~((lane.a & ~lane.b) + 10s)",
         uvp_hook_dsl::Profile::CloudCompat,
     )
-    .expect("double negation delay parses");
-    let pos_c = crate::vocab::positive_signal_atoms(&parsed_c.expr, "buyer");
+    .expect_err("decaying veto with nested negation must be rejected");
     assert!(
-        pos_c.iter().any(|atom| atom == "buyer::lane.b"),
-        "double-negated b must be positive: {pos_c:?}"
+        err_c
+            .to_string()
+            .contains("decaying veto ~(expr+duration) operand must not contain negation (~)"),
+        "unexpected error: {err_c}"
     );
+    let build_err_c = Vocabulary::build(&shape_c, &[], uvp_hook_dsl::Profile::CloudCompat)
+        .err()
+        .expect("shape_c with nested negation inside decaying veto must fail compilation");
     assert!(
-        !pos_c.iter().any(|atom| atom == "buyer::lane.a"),
-        "single-negated a must not be positive: {pos_c:?}"
+        build_err_c
+            .to_string()
+            .contains("decaying veto ~(expr+duration) operand must not contain negation (~)"),
+        "unexpected build error: {build_err_c}"
     );
     let cases: Vec<(serde_json::Value, Vec<Check>)> = vec![
         (
@@ -934,20 +940,6 @@ fn or_arm_negation_and_same_site_polarity_match_exhaustive() {
                     intents: vec!["buyer::lane.out".to_string()],
                 },
                 check("b-bad", CheckKind::BadState, "buyer::lane.out"),
-            ],
-        ),
-        (
-            shape_c,
-            vec![
-                Check {
-                    id: "c-closed".to_string(),
-                    kind: CheckKind::AdmissionClosed,
-                    description: None,
-                    when: Some("buyer::lane.a".to_string()),
-                    predicate: None,
-                    intents: vec!["buyer::lane.out".to_string()],
-                },
-                check("c-bad", CheckKind::BadState, "buyer::lane.out"),
             ],
         ),
     ];

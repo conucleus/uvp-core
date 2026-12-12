@@ -281,6 +281,26 @@ fn build_signal_admissions(entries: &[StageEntry], profile: Profile) -> Result<V
                     dependencies.push(serialized(dependency)?);
                 }
             }
+            let composed_ast = compose_ast_admission(&parsed_items, valid_when);
+            if profile == Profile::EvmStrict {
+                let decoded = uvp_hook_dsl::decode_compiled_hook(&composed_ast, Gate::Filter)
+                    .map_err(|err| {
+                        CompilerError::Issues(format!(
+                            "{}.sendSignals[{}].validWhen is invalid: {err}",
+                            entry.stage_identifier, declared.name
+                        ))
+                    })?;
+                let limit_issues = crate::validate::validate_evm_expr_limits(
+                    &decoded.expr,
+                    &format!(
+                        "{}.sendSignals[{}].validWhen",
+                        entry.stage_identifier, declared.name
+                    ),
+                );
+                if !limit_issues.is_empty() {
+                    return Err(CompilerError::Issues(limit_issues.join("; ")));
+                }
+            }
             let mut admission = Map::new();
             admission.insert(
                 "stageIdentifier".to_string(),
@@ -300,10 +320,7 @@ fn build_signal_admissions(entries: &[StageEntry], profile: Profile) -> Result<V
                 "normalizedExpression".to_string(),
                 Value::String(compose_normalized_admission(&parsed_items)),
             );
-            admission.insert(
-                "ast".to_string(),
-                compose_ast_admission(&parsed_items, valid_when),
-            );
+            admission.insert("ast".to_string(), composed_ast);
             admission.insert("dependencies".to_string(), Value::Array(dependencies));
             admissions.push(Value::Object(admission));
         }

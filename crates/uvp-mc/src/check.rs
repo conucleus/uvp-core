@@ -20,6 +20,22 @@ pub enum Status {
     Fail,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Completeness {
+    ExactUntimed,
+    BoundedDiscreteTime,
+}
+
+impl Completeness {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Completeness::ExactUntimed => "exact_untimed",
+            Completeness::BoundedDiscreteTime => "bounded_discrete_time",
+        }
+    }
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub struct CheckOutcome {
