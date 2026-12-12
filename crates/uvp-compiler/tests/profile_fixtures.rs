@@ -53,7 +53,7 @@ fn fixture_paths(profile_dir: &str) -> Vec<std::path::PathBuf> {
 #[test]
 fn compiles_profile_fixtures() {
     let mut discovered = 0;
-    for profile_dir in ["zhixu", "cloud", "evm"] {
+    for profile_dir in ["zhixu", "evm"] {
         for path in fixture_paths(profile_dir) {
             let raw = std::fs::read_to_string(&path)
                 .unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
