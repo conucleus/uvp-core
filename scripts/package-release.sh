@@ -75,7 +75,7 @@ fi
 if [ "$WITH_WASM" -eq 1 ]; then
 	WASM_STAGE="$WORK_DIR/wasm"
 	mkdir -p "$WASM_STAGE"
-	wasm-pack build "$UVP_CORE_DIR/crates/uvp-wasm" --target web --mode no-install --out-dir "$WASM_STAGE"
+	wasm-pack build "$UVP_CORE_DIR/crates/uvp-wasm" --target web --out-dir "$WASM_STAGE"
 	rm -f "$WASM_STAGE/.gitignore" "$WASM_STAGE/package.json" "$WASM_STAGE/README.md"
 	tar -C "$WASM_STAGE" -czf "$ABS_OUT/uvp-wasm.tar.gz" .
 	echo "packaged $ABS_OUT/uvp-wasm.tar.gz"
