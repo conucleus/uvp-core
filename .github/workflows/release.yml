@@ -14,6 +14,9 @@ on:
 permissions:
   contents: write
 
+env:
+  UVP_FFI_GIT_REV: ${{ github.sha }}
+
 jobs:
   build-darwin-arm64:
     runs-on: macos-latest

@@ -41,6 +41,12 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 # 1. Build & package FFI (libuvp_ffi + uvp_core.h + uvp-mc)
 FFI_STAGE="$WORK_DIR/ffi"
 "$SCRIPT_DIR/stage-ffi.sh" "$FFI_STAGE"
+for dylib in "$FFI_STAGE/lib"/libuvp_ffi.so "$FFI_STAGE/lib"/libuvp_ffi.dylib; do
+	if [ -f "$dylib" ] && grep -aq "no-git-" "$dylib"; then
+		echo "package-release: refusing to package $dylib with degraded no-git-* fingerprint (set UVP_FFI_GIT_REV)" >&2
+		exit 1
+	fi
+done
 cargo build --release --manifest-path "$UVP_CORE_DIR/Cargo.toml" -p uvp-mc
 mkdir -p "$FFI_STAGE/bin"
 cp "$UVP_CORE_DIR/target/release/uvp-mc" "$FFI_STAGE/bin/uvp-mc"
