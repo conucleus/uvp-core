@@ -7,10 +7,12 @@ extern "C" {
 
 char* uvp_compile_json(const char* request_json);
 char* uvp_parse_hook_json(const char* request_json);
-/* 静态 Dock 文档分析：请求为 {"dock": <Dock 文档>, "published": [{"uid":
- * "zx-<32hex>", "definition": <Zhixu 文档>}...]}；响应信封同其余
- * uvp_*_json，value 为 uvp.dock.v1 编译产物（dkid/docHash/from/to/signalMap
- * 含 resolved ids、rawExpression、validWhen AST、dependencies 与 atoms）。 */
+/* 静态 Dock 文档分析：请求为 {"target"?: "cloud" | "chain", "dock": <Dock 文档>,
+ * "published": [{"uid": "<秩序实例 ID>", "definition": <Zhixu 文档>}...]}，其中
+ * target 默认为 "cloud"，published[].uid 为宿主发布轨铸造的不透明秩序实例 ID
+ * （非空、无首尾空白）；响应信封同其余 uvp_*_json，value 为 uvp.dock.v1 编译产物
+ * （dkid/docHash/from/to/signalMap 含 resolved ids、rawExpression、validWhen AST、
+ * dependencies 与 atoms）。 */
 char* uvp_analyze_dock_json(const char* request_json);
 char* uvp_eval_compiled_hook_json(const char* request_json);
 char* uvp_replay_json(const char* request_json);
@@ -25,9 +27,9 @@ char* uvp_replay_compiled_hook_json(const char* request_json);
 char* uvp_lint_hook_json(const char* request_json);
 char* uvp_lint_zhixu_json(const char* request_json);
 
-/* 定义身份 uid 派生：请求为定义文档 JSON（object），响应信封与其余
- * uvp_*_json 相同；value 为 "zx-<32hex>"（uvp:definition-uid:v2 内容派生）。 */
-char* uvp_derive_definition_uid_json(const char* definition_json);
+/* 定义逻辑指纹派生：请求为定义文档 JSON（object），响应信封与其余
+ * uvp_*_json 相同；value 为 "0x<64hex>"（uvp:definition-fingerprint:v1 内容派生）。 */
+char* uvp_derive_definition_fingerprint_json(const char* definition_json);
 void uvp_free(char* ptr);
 const char* uvp_core_version(void);
 /* 构建指纹（git-<40hex>，对 Cargo.toml/Cargo.lock/crates/protocol 的 git ls-tree 取 SHA-256 前 40 位 hex）；

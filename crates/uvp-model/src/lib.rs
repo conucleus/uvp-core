@@ -151,8 +151,6 @@ pub struct ZhixuExecutor {
         skip_serializing_if = "Option::is_none"
     )]
     pub supplier_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub selectable_resource: Option<Value>,
 }
 
 pub const SUPPLIER_TYPES: [&str; 2] = ["individual", "organization"];

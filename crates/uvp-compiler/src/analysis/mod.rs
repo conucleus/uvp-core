@@ -1,5 +1,5 @@
 //! 轨中立 IR 编译入口：共享校验 + hook IR + trigger 集 + signal capabilities + admissions，
-//! 按 `Profile::{CloudCompat, EvmStrict}` 参数化（仅 `EvmStrict` 跑链上物化门与
+//! 按 `Profile::{CloudCompat, EvmStrict}` 参数化（仅 `EvmStrict` 跑链上阶段激活门与
 //! `Compatibility::Portable` 门）。
 
 use serde_json::{json, Map, Value};
@@ -9,7 +9,7 @@ use uvp_model::ZhixuSendSignal;
 
 use crate::lower::{normalize_platform_value, parse_hook_for_profile, value_str, StageEntry};
 use crate::validate::{
-    valid_identifier_part, valid_signal_declaration, validate_onchain_stage_materialization,
+    valid_identifier_part, valid_signal_declaration, validate_onchain_stage_activation,
     validate_shared_definition,
 };
 use crate::{join_issues_bounded, CompilerError, Result};
@@ -17,11 +17,11 @@ use crate::{join_issues_bounded, CompilerError, Result};
 pub fn compile_zhixu(definition_value: &Value, profile: Profile) -> Result<Value> {
     let validated = validate_shared_definition(definition_value, profile)?;
     if profile == Profile::EvmStrict {
-        let materialization_issues =
-            validate_onchain_stage_materialization(&validated.stage_entries);
-        if !materialization_issues.is_empty() {
+        let activation_issues =
+            validate_onchain_stage_activation(&validated.stage_entries);
+        if !activation_issues.is_empty() {
             return Err(CompilerError::Issues(join_issues_bounded(
-                &materialization_issues,
+                &activation_issues,
             )));
         }
     }

@@ -12,7 +12,7 @@
 - `uvp-core/crates/uvp-model/src/lib.rs`（Zhixu 与外围 Dock 规格模型与 strict 形状；协议内核无 `supplierType: dock` / 内核态 `dock_link`）
 - `uvp-core/crates/uvp-compiler/src/validate/`（定义级校验权威门，随 Rust compile 裁决；onchain 产物线的阶段激活门在同模块；sendSignals/validWhen 的适格门在同 crate 的 `artifact/mod.rs`）
 - `uvp-core/crates/uvp-hook-dsl`（§5 表达式语法/语义/求值的唯一解析器与求值器）
-- `uvp-core/crates/uvp-ir`（§2.1 定义 uid 派生单源）
+- `uvp-core/crates/uvp-ir`（§2.1 电路图逻辑指纹派生单源）
 
 出生与跨秩序协作的语言层权威结论直接以本册 §6（出生信号与提交管线）与 §7（外围 Dock 协作）为准，两轨逐语法点接受对照见 `docs/cross-track-matrix.md`（及链轨 `uvp-chain.md` 附录 B），两轨运行期结论分别见 `uvp-cloud.md`（云轨）与 `uvp-chain.md`（链轨）；历史规格 `docs/specs/subscription-mint-spec.md` 已归档留存，不再作为现行权威出处。
 
@@ -47,7 +47,7 @@
 
 五个概念：
 
-- **秩序（Zhixu）**：一份可复用的定义文档，声明一组阶段与它们的协作规则；内容派生身份（§2）。
+- **秩序（Zhixu）**：一份可复用的定义文档，声明一组阶段与它们的协作规则；发布时由宿主轨铸造秩序实例 UUID，电路图逻辑指纹 `0x<64hex>` 用于跨轨/跨环境内容一致性比对（§2）。
 - **阶段（stage）**：秩序内一台完备的状态机，`{stage}` 单段寻址、秩序内全局唯一。
 - **因果链归属（`source`）**：同一份秩序内可以并存多条相互独立的**因果链**（Causal Chain），`stage.source` 用来标明该阶段属于哪一条因果链。例如在交易市场中，买方「借钱筹资 → 清点需求」是一条锚定买方的独立因果链（`buyer`），卖方「清洗商品 → 装箱」是另一条独立因果链（`seller`），它们天生各自独立演化，并不天然绑定同一笔交易；直到价格簿撮合成功后，才通过 Dock 或新秩序把两条因果链关联起来，生发出包含支付、运输等阶段的 `deal` 因果链。因此 `source` 不是物理发信地址，而是**因果来源归属**——在表达式中写 `buyer::...`，表示明确等待 `buyer` 这条因果链上的事实。**跨 `source` 公理**：不同 `source` 代表彼此独立的因果链，**跨 `source` 不存在逻辑运算**（单表达式锁定单一 `source`，以及 `validWhen` 禁止跨 `source` 的 `D032` 校验，均是刻意的设计护栏而非临时限制）；跨 `source` 交互本质上是纯事件唤醒——例如平台阶段在 `receiveSignals` 中分别监听独立的 `buyer::...` 与 `seller::...` 通道，在引擎之外完成撮合/业务裁决，再通过 `deal` 等出生信号（`trigger: true`）创建新订单。
 - **信号事实（signal fact）**：已经发生、不可改写的事件。事实在提交时确定其锚定订单：携带订单号的信号落在该订单；空订单号的出生信号在出生时由运行期生成订单号（按显式幂等键去重），并成为该订单的首条事实（§6）。
@@ -67,13 +67,17 @@
 - **"跨 source 类" ≠ "跨秩序"**：hook 的头 source 与条件里的 `stage.signal` 都只在本域解析；跨秩序事实级联只有静态 Dock 订阅一条通道。
 - **外部事实的唯一入口是执行者自发 signal**（链上 = source 阶段 assigned supplier 的 supplier account 以 EIP-712 签名提交 signal，或由任意 relayer 转发该签名；空订单号的出生提交同样是一条签名 signal，提交权由出生阶段当前生效的 assigned supplier account 承载）；任何声明本身都不会发送 signal，系统不主动向外部收集事实。
 
-四类跨行业形态（分馏/撮合/委托/收购）与机制的对应叙述见白皮书 §2.2；现行表达见 §8.3 与规格 §5 的形态对照。
+四类跨行业形态（分馏/撮合/委托/收购）与机制的对应叙述见白皮书 §2.2；现行表达见 §8.3。
 
 ## 2. 身份与不变量
 
-### 2.1 内容派生身份（uid）
+### 2.1 秩序实例身份与电路图逻辑指纹
 
-定义身份是内容派生 uid `zx-<32hex>`——preimage 为定义文档 canonical JSON 剔除**展示字段与非逻辑选择器**（`metadata.name`、`metadata.annotations`、`metadata.labels`、`spec.platform`、`spec.nucleation`）后的形态，`keccak256("uvp:definition-uid:v2:" + canonical)` 取摘要前 32 hex。`spec.stages`、`spec.stages[].sendSignals`/`receiveSignals`/`executor`/`fileWriteTargets` 等定义逻辑的内容照常参与派生；`spec.platform` 的 `type`/`provider`/`network`/`version`/`params`、`spec.nucleation` 的 `id`/`params` 与 `metadata.labels` 一律不进入 preimage。因此同一份 Zhixu 逻辑在云轨与链轨之间移植（例如 `platform.type: cloud` ↔ `blockchain`、换 `network`、换 `nucleation.id`、换 labels）得到**完全相同**的 `definitionUid`，Dock 里的 `from.zhixu`/`to.zhixu` 引用无需随之更新；链轨 `planHash` 仍把 `platform` 纳入产物承诺（§3.2），跨轨/跨网移植会生成新的链轨 plan 身份，但定义 uid 不变。同一内容跨环境、跨轨得到同一 uid：重复发布是幂等 no-op，内容一变即新身份——不存在「重发布一个定义」的概念。唯一限定（YAML 裸标量）：「同一内容」以装载器解析后的结果为准——裸标量（`010`、`Y`/`yes`/`on`、`0b101`、`1_000` 一类）在 Rust / TS / Go 三轨装载器下解析结果真分歧（`uvp-core` `fixtures/yaml/yaml-scalar-parity.v1.json` 语料逐格钉住），同一 YAML 文件跨轨可派生出不同 uid；值位书写一律用带引号字符串是作者纪律（对照行见 `uvp-chain.md` 附录 B）。DSL 壳不携带任何身份——`metadata.uid` 一旦出现即按未知字段响亮拒绝（uvp-core `deny_unknown_fields` 口径），uid 恒由发布方按内容派生后写入，作者不手写。权威实现是 Rust `uvp_ir::derive_definition_uid`（domain 常量 `uvp:definition-uid:v2`）；链轨 TS 编译器同公式、共享金向量互钉（见 `uvp-chain.md`）。日志与错误消息按 `name(uid前8hex)` 渲染。云轨运行时零哈希，机器面寻址键即该 uid；跨秩序引用一律按 uid 精确指向（§7）。
+秩序身份与电路图内容指纹正交分治：
+
+- **秩序实例 UUID（运行时/发布身份）**：由各宿主轨道在发布时铸造（云轨由 apiserver 铸造随机 UUID；链轨由合约铸造 `planId`），作为机器面寻址键与跨秩序引用键（如 `Dock.spec.from.zhixu`/`spec.to.zhixu`）。DSL 壳本身不携带任何身份——`metadata.uid` 一旦出现即按未知字段响亮拒绝（uvp-core `deny_unknown_fields` 口径），实例 ID 恒由发布轨铸造，作者不手写。
+- **电路图逻辑指纹（`0x<64hex>`）**：用于跨轨、跨环境验证两份定义文档是否表达同一逻辑电路图——preimage 为定义文档 canonical JSON 剔除**展示字段与非逻辑选择器**（`metadata.name`、`metadata.annotations`、`metadata.labels`、`spec.platform`、`spec.nucleation`）并归一化各阶段缺省空值后的形态，计算完整 32 字节摘要 `keccak256("uvp:definition-fingerprint:v1:" + canonical)`，编码为 66 字符 `0x<64hex>`。`spec.stages`、`spec.stages[].sendSignals`/`receiveSignals`/`executor`（含静态 `supplierID`）/`fileWriteTargets` 及非空 `fileResources`（遵循无浮点 Canonical JSON 规则）均参与逻辑指纹计算；`spec.platform` 的 `type`/`provider`/`network`/`version`/`params`、`spec.nucleation` 的 `id`/`params` 与 `metadata.labels` 一律不进入 preimage。因此同一份 Zhixu 逻辑在云轨与链轨之间移植（例如 `platform.type: cloud` ↔ `blockchain`、换 `network`、换 `nucleation.id`、换 labels）得到**完全相同**的逻辑指纹；链轨 `planHash` 仍把 `platform` 纳入产物承诺（§3.2）。
+- **唯一限定（YAML 裸标量）**：「同一内容」以装载器解析后的结果为准——裸标量（`010`、`Y`/`yes`/`on`、`0b101`、`1_000` 一类）在 Rust / TS / Go 三轨装载器下解析结果真分歧（`uvp-core` `fixtures/yaml/yaml-scalar-parity.v1.json` 语料逐格钉住），同一 YAML 文件跨轨可派生出不同逻辑指纹；值位书写一律用带引号字符串是作者纪律（对照行见 `uvp-chain.md` 附录 B）。权威实现是 Rust `uvp_ir::derive_definition_fingerprint`（domain 常量 `uvp:definition-fingerprint:v1`）。
 
 ### 2.2 事实不可改写、单信号全序与 first-win
 
@@ -118,24 +122,24 @@ Dock 是独立的外围控制器规格文档，不在 `Zhixu.spec` 内：`apiVer
 
 | 路径 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `metadata.name` | `string` | 是 | 定义的技术名，slug 形态 `^[a-z][a-z0-9_-]{0,99}$`（字节 ≤100）。纯展示属性：不是身份、不是寻址键——`Dock.spec.from.zhixu`/`spec.to.zhixu` 等跨秩序引用都按内容派生 uid 寻址。 |
-| `metadata.labels` | `map[string]string` | 否 | 标签，仅作展示/检索；**不参与**定义身份派生（§2.1），跨轨换 labels 不改变 `definitionUid`。 |
+| `metadata.name` | `string` | 是 | 定义的技术名，slug 形态 `^[a-z][a-z0-9_-]{0,99}$`（字节 ≤100）。纯展示属性：不是身份、不是寻址键——`Dock.spec.from.zhixu`/`spec.to.zhixu` 等跨秩序引用均按发布轨铸造的秩序实例 UUID 寻址。 |
+| `metadata.labels` | `map[string]string` | 否 | 标签，仅作展示/检索；**不参与**电路图逻辑指纹派生（§2.1），跨轨换 labels 不改变逻辑指纹。 |
 | `metadata.annotations` | `map[string]string` | 否 | 自由注解，永不参与任何身份/哈希推导（`version` 键无特殊待遇）。 |
 
-身份派生规则见 §2.1。
+身份与逻辑指纹派生规则见 §2.1。
 
 ### 3.2 spec 基础字段
 
-**`spec.platform`**——声明该定义面向的部署轨道（`cloud` / `blockchain` / `cbdc`）：它是轨道声明，不是分层主张，也**不是定义身份的一部分**——整个 `spec.platform` 对象不进入 `definitionUid`（§2.1），只进入链轨 `planHash` 的产物承诺。`cbdc` 为预留枚举值：零消费、无行为，取值不参与任何裁决。校验口径双层：语义权威（Rust uvp-core）只要求非空字符串；各轨提交入口另有枚举闭集（见实现层文档）。
+**`spec.platform`**——声明该定义面向的部署轨道（`cloud` / `blockchain` / `cbdc`）：它是轨道声明，不是分层主张，也**不进入电路图逻辑指纹**（§2.1），只进入链轨 `planHash` 的产物承诺。`cbdc` 为预留枚举值：零消费、无行为，取值不参与任何裁决。校验口径双层：语义权威（Rust uvp-core）只要求非空字符串；各轨提交入口另有枚举闭集（见实现层文档）。
 
 | 路径 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `spec.platform.type` | `string` | 是 | 轨道声明（`cloud` / `blockchain` / `cbdc`）；**不进入** `definitionUid`（§2.1），但进入链轨 `planHash`——跨轨移植（如 `cloud` 改为 `blockchain`）定义 UID 不变、链轨 plan 身份改变，Dock 的 `zhixu` 引用无需更新。 |
-| `spec.platform.provider` | `string` | 否 | 提供者标签，无行为语义；不进入 `definitionUid`，随 platform 进入链轨 `planHash`（取值见实现层文档）。 |
-| `spec.platform.network` | `string` | 否 | 网络/运行域标签；无行为语义——不进入 `definitionUid`，随 platform 进入链轨 `planHash`，换网生成新的链轨 plan 身份但不改变定义 uid。 |
-| `spec.platform.version` / `.params` | `string` / `map` | 否 | 平台版本/扩展参数；同样不进入 `definitionUid`。 |
+| `spec.platform.type` | `string` | 是 | 轨道声明（`cloud` / `blockchain` / `cbdc`）；**不进入**逻辑指纹（§2.1），但进入链轨 `planHash`——跨轨移植（如 `cloud` 改为 `blockchain`）逻辑指纹不变、链轨 plan 身份改变。 |
+| `spec.platform.provider` | `string` | 否 | 提供者标签，无行为语义；不进入逻辑指纹，随 platform 进入链轨 `planHash`（取值见实现层文档）。 |
+| `spec.platform.network` | `string` | 否 | 网络/运行域标签；无行为语义——不进入逻辑指纹，随 platform 进入链轨 `planHash`，换网生成新的链轨 plan 身份但不改变逻辑指纹。 |
+| `spec.platform.version` / `.params` | `string` / `map` | 否 | 平台版本/扩展参数；同样不进入逻辑指纹。 |
 
-**`spec.nucleation`**：可选；若提供，`id`（凝结核主体标识）+ `params`（可选）。凝结核字段**不参与定义身份派生**（§2.1），也无任何协议语义——预留、无行为。
+**`spec.nucleation`**：可选；若提供，`id`（凝结核主体标识）+ `params`（可选）。凝结核字段**不参与逻辑指纹派生**（§2.1），也无任何协议语义——预留、无行为。
 
 **`spec.stages`**：
 
@@ -143,7 +147,7 @@ Dock 是独立的外围控制器规格文档，不在 `Zhixu.spec` 内：`apiVer
 |---|---|---|---|
 | `spec.stages` | `array` | 是 | 至少 1 个。 |
 | `spec.stages[].name` | `string` | 是 | 秩序内全局不可重复。 |
-| `spec.stages[].fileWriteTargets` | `[]string` | 否 | 跨阶段文件写 allowlist（"我能写谁"，与 `selectedStages` 同构）：每项为 `<stage>`（stage 级通配）或 `<stage>.<fileKey>`（key 级精确授权），表示本阶段获准写该目标阶段的文件映射（或指定 key）；本阶段自身隐式可写，不得自引用。目标阶段须真实存在、项不得重复且禁止同一目标混用通配与精确 key；运行期以 writer 阶段在本订单的**当前 assigned supplier** 作为写权主体（换执行者即换写权），直接复用阶段 supplier 授权。字段参与定义身份派生（§2.1）；文件写入的四种运行期模式见 §4.1。 |
+| `spec.stages[].fileWriteTargets` | `[]string` | 否 | 跨阶段文件写 allowlist（"我能写谁"，与 `selectedStages` 同构）：每项为 `<stage>`（stage 级通配）或 `<stage>.<fileKey>`（key 级精确授权），表示本阶段获准写该目标阶段的文件映射（或指定 key）；本阶段自身隐式可写，不得自引用。目标阶段须真实存在、项不得重复且禁止同一目标混用通配与精确 key；运行期以 writer 阶段在本订单的**当前 assigned supplier** 作为写权主体（换执行者即换写权），直接复用阶段 supplier 授权。字段参与电路图逻辑指纹派生（§2.1）；文件写入的四种运行期模式见 §4.1。 |
 
 **Dock 文档**（独立于 Zhixu 的外围控制器规格）：`kind: Dock` 的 `spec.from`/`spec.to`/`spec.signalMap` 声明静态 A→B 发射条件，由 `uvp-core analyzeDock` 解析，见 §7。
 
@@ -157,11 +161,11 @@ Dock 是独立的外围控制器规格文档，不在 `Zhixu.spec` 内：`apiVer
 |---|---|---|---|
 | `name` | `string` | 是 | 秩序内不可重复。 |
 | `source` | `string` | 是 | 该阶段信号源标识（因果身份类，引用语义见 §5.2）。上限 36 字节、plain identifier——与 hook 标头 source 同限。 |
-| `executor` | `object` | 否 | 执行者配置：`supplierType`/`supplierID`/`selectableResource` 见下表；省略 `executor` 块时为 dynamic 阶段，由运行期 selector 指派 supplierId。 |
+| `executor` | `object` | 否 | 执行者配置：`supplierType`/`supplierID` 见下表；省略 `executor` 块时为 dynamic 阶段，由运行期 selector 指派 supplierId。 |
 | `selectedStages` | `[]string` | 否 | 目标阶段引用列表，格式 `{stage}`，每项必须引用真实存在的阶段——当前阶段的执行者可代这些阶段做执行者选择/绑定（selector 语义）。 |
 | `sendSignals` | `[]object` | 否 | 本阶段发送信号声明，条目取 `{name, validWhen?, trigger?}` 三个键（loader 按闭集接收）。`name` 必填非空——裸局部名或 `stage.signal` 两段式自指全名，编译期归一为裸局部名，归一后不可重复。`trigger: true` 标记出生信号（§6）：出生信号的 `name` 须 ∈ 本阶段 `sendSignals`、同阶段内不重复；出生集编译期固定并进入 plan 承诺面。`validWhen` 可选：`[]string` 发射适格声明——每项是完整的 `{source}::{condition}`、全体项 header source 必须等于所属阶段的 `source`（禁止跨 source 的 `validWhen`），缺省即无条件发射（空数组/空项拒绝）；列表语义见 §5.6。信号名取裸局部名或 `{stage}.{signal}` 两段式。 |
 | `receiveSignals` | `map[string]string` | 否 | key 是通道名称（不可含 `.` 或 `#`、不含任何空白字符，长度 1-36 字节）；value 是同单 Hook DSL（§5）：只在本订单上下文求值，可引用本秩序内任意阶段已声明的信号；跨秩序事实由静态 Dock 的发射条件映射进本订单（§7）。投递的运行期语义见实现层文档（云轨 `uvp-cloud.md` §7）。 |
-| `fileResources` | `map[string]JSON` | 否 | 不透明 JSON 资源映射（见 §4.1、附录 A）。键名须非空且无首尾空白，条目值为任意非空合法 JSON（不要求对象形态，也不要求 `fileType` 字段）；uvp-core 原样保留，不读取、不解释、不哈希。运行期四模式见 §4.1。 |
+| `fileResources` | `map[string]JSON` | 否 | 不透明 JSON 资源映射（见 §4.1、附录 A）。键名须非空且无首尾空白，条目值为任意非空合法 JSON（不要求对象形态，也不要求 `fileType` 字段）；uvp-core 原样保留、不解释，非空时纳入逻辑指纹（遵循无浮点 Canonical JSON 规则）。运行期四模式见 §4.1。 |
 
 **executor 字段**：
 
@@ -169,7 +173,6 @@ Dock 是独立的外围控制器规格文档，不在 `Zhixu.spec` 内：`apiVer
 |---|---|---|---|
 | `executor.supplierType` | `string` | 是 | 枚举：`individual` / `organization`（`dock` 已从协议内核移除）。 |
 | `executor.supplierID` | `string` | 是（individual/organization） | 只要给出 executor 块即无条件必填，缺省或空白编译期硬拒绝；`selectedStages` 锚定不豁免存在性（缺 supplierID 的执行器即使被锚定也是"看似绑定"，产物里没有投递目标）。语义是 supplier 身份引用：链轨源码原理图中可写链上注册表签发的标准 36 字符小写 UUID（SID），也可写 ≤36 字节的符号化静态角色名，并在链轨编译器下沉时通过 `defaultSuppliers` BOM 解析为链上 UUID（编译期只做 UUID→bytes32 低位解码、不做 hash，最终仍以具体 UUID 落入 `supplierBindingsRoot` 与 `planId`）；云轨仍是业务键字符串（上限 36 字节）。 |
-| `executor.selectableResource` | `map[string]JSON` | 否 | 阶段对供应商可选资源描述；与 `fileResources` 同口径（键名非空且无首尾空白，条目值为任意非空合法 JSON，不要求 `fileType`；core 原样保留、不解释）。 |
 
 **执行者拓扑约束**（uvp-core 裁决）：
 
@@ -181,14 +184,14 @@ Dock 是独立的外围控制器规格文档，不在 `Zhixu.spec` 内：`apiVer
 
 onchain 实现层的附加接受域见 `uvp-chain.md`（uvp-eth 根）：
 
-- 链上单合约 Pull 模型仅承诺 `hooksRoot` / `capabilitiesRoot` / `supplierBindingsRoot`，无整计划依赖键上限或链上依赖索引；单条 Hook 受 `UVPHookEvaluator` 求值上限约束（指令数 ≤ 64、唯一信号 ≤ 32、Delay 节点 ≤ 16、单次步进 ≤ 64，详见 `uvp-chain.md` §3）；
+- 链上单合约 Pull 模型仅承诺 `hooksRoot` / `capabilitiesRoot` / `supplierBindingsRoot`，无整计划依赖键上限或链上依赖索引；单条 Hook 受 `UVPHookEvaluator` 求值上限约束（指令数 ≤ 96、唯一信号 ≤ 64、Delay 节点 ≤ 8，详见 `uvp-chain.md` §3）；
 - 上述上限的动机与更多链上编译/求值期闸已随原文迁至该文档。
 
 ### 4.1 文件资源与写入模式（四模式）
 
 `fileResources` 是资源声明，不是文件内容协议；`fileWriteTargets` 是阶段级写授权引用。二者在共享层的职责严格限于：
 
-- `fileResources.<key>`（与 `executor.selectableResource.<key>` 同口径）：键名必须非空且无首尾空白；值为任意非空合法 JSON（不要求对象形态，也不要求 `fileType` 字段），属应用自定义 opaque payload，core 原样透传，不读取、不解释、不哈希。
+- `fileResources.<key>`：键名必须非空且无首尾空白；值为任意非空合法 JSON（不要求对象形态，也不要求 `fileType` 字段），属应用自定义 opaque payload，core 原样透传、不解释，非空时纳入逻辑指纹（遵循无浮点 Canonical JSON 规则）。
 - `fileWriteTargets`：每项为 `<stage>`（stage 级通配）或 `<stage>.<fileKey>`（key 级精确授权）；目标阶段须存在且不可自指，禁止重复及同一目标混用通配与精确 key；本阶段自身隐式可写。它只声明“本阶段的当前 assigned supplier 可以写哪些目标阶段（或指定 key）的文件映射”。
 
 写权在运行期直接复用阶段 supplier 授权：writer 阶段在本订单的当前 assigned supplier/role 即写权主体，换执行者即换写权。共享层不定义独立文件能力模型或文件哈希（链轨跨阶段写文件在运行期按需校验基于 `capabilitiesRoot` 的 `fileWriterProof`）。
@@ -210,7 +213,7 @@ onchain 实现层的附加接受域见 `uvp-chain.md`（uvp-eth 根）：
 
 ### 5.1 基本格式与文法
 
-统一格式 `{source}::{condition}`；`source` 必须是本秩序内声明的 source 类、不得为空；`condition` 不能为空。原子条件只有一种：内部信号 `stage.signal`——在本订单上下文内等待该事实（同单推进），可跨 source 类引用本秩序内其他阶段的信号（§5.2）。
+统一格式 `{source}::{condition}`；`source` 必须是本秩序内声明的 source 类、不得为空；`condition` 不能为空。原子条件只有一种：内部信号 `stage.signal`——在本订单上下文内等待该事实（同单推进）；单个表达式的 header `source` 必须与条件中引用的全部目标阶段 `source` 一致（禁止跨 `source` 逻辑运算），但 header `source` 可不同于接收阶段自身的 `source` 以在本订单内等待其他 `source` 类上的事实（§5.2）。
 
 条件表达式的形式文法（EBNF 语法骨架——两轨共用同一 uvp-core 解析器与同一语义语料，本节即唯一出处）：
 
@@ -405,7 +408,7 @@ sendSignals:
 
 协议内核不包含 `supplierType: dock` 或内核态 `dock_link`（目标 Zhixu 零感知 Dock，协议内核只承载单秩序内的同单 hook、出生通道与常规执行者授权）。跨秩序事实桥接以 `kind: Dock` 作为**双轨共享的外围控制器规格**落地：
 
-- **统一规格解析**：独立文档 `apiVersion: uvp/v0` + `kind: Dock`（`spec.from`/`spec.to`/`spec.signalMap`）由 `uvp-core analyzeDock` 校验并编译为 `uvp.dock.v1` 产物，跨秩序引用一律按 `definitionUid`（§2.1）精确指向，且不接受目标秩序的出生阶段作为 `to.stage`；云轨目标（`DockTarget::Cloud`）同时拒绝声明了 `receiveSignals` 的动态目标阶段（无静态 `supplierID`，因云轨 Dock 桥接器不承载可执行投递端点，`DK013`），链轨目标（`DockTarget::Chain`）接受动态目标阶段声明 `receiveSignals` 以满足链上阶段激活前提（两轨差异见 `cross-track-matrix.md`）；
+- **统一规格解析**：独立文档 `apiVersion: uvp/v0` + `kind: Dock`（`spec.from`/`spec.to`/`spec.signalMap`）由 `uvp-core analyzeDock` 校验并编译为 `uvp.dock.v1` 产物，跨秩序引用（`from.zhixu`/`to.zhixu`）一律按发布轨铸造的秩序实例 ID（UUID / planId，非空、无首尾空白，见 §2.1）精确指向，且不接受目标秩序的出生阶段作为 `to.stage`；云轨目标（`DockTarget::Cloud`）同时拒绝声明了 `receiveSignals` 的动态目标阶段（无静态 `supplierID`，因云轨 Dock 桥接器不承载可执行投递端点，`DK013`），链轨目标（`DockTarget::Chain`）接受动态目标阶段声明 `receiveSignals` 以满足链上阶段激活前提（两轨差异见 `cross-track-matrix.md`）；
 - **双轨外围执行**：链轨由 `UVPDockSupplier`、云轨由 `uvp` 内置 Dock 模块消费同一 `uvp.dock.v1` 规格，以普通执行者（或被指派的 dynamic 阶段 supplier）身份观测源秩序（A）的已落定订单事实；
 - **常规门禁与无旁路**：满足发射条件时，控制器向目标秩序（B）的既有订单提交常规签名信号（不创建新订单），照常经过目标轨道的请求级鉴权门、first-win 幂等吸收与 `validWhen` 发射适格校验；协议内核不提供 `supplierType: dock`、内核态 `dock_link` 或内部 Dock 旁路。
 
@@ -415,7 +418,7 @@ sendSignals:
 
 ## 8. 示例与建模范式
 
-> 示例中的 `platform.type: blockchain`、`provider: eth`、`network: base` 为某条具体轨道的声明值。`spec.platform` 与 `metadata.labels` **不参与** `definitionUid`（§2.1）：跨轨移植时修改 `platform.type` 或 `network` 不会改变定义 UID，因此无需更新 Dock 的 `zhixu` 引用；链轨 `planHash` 仍会随 `platform` 改变（§3.2）。轨道差异与各轨附加接受域见实现层文档（`uvp-cloud.md` / `uvp-chain.md`）。
+> 示例中的 `platform.type: blockchain`、`provider: eth`、`network: base` 为某条具体轨道的声明值。`spec.platform` 与 `metadata.labels` **不参与**电路图逻辑指纹（§2.1）：跨轨移植时修改 `platform.type` 或 `network` 不会改变逻辑指纹；链轨 `planHash` 仍会随 `platform` 改变（§3.2），且各轨发布时独立铸造各自的秩序实例 UUID。轨道差异与各轨附加接受域见实现层文档（`uvp-cloud.md` / `uvp-chain.md`）。
 
 ### 8.1 最小可编译示例（起步模板）
 
@@ -481,9 +484,6 @@ spec:
       executor:
         supplierType: organization
         supplierID: 2d7c9f10-3a4b-4c6d-8e1f-0a2b4c6d8e10
-        selectableResource:
-          capability_profile:       # 不透明 JSON payload，由应用自定义与解释
-            url: "https://example.com/capability.json"
       fileResources:
         rule_file:                  # 不透明 JSON payload；core 原样透传、不解释
           path: "/data/rules/settlement.json"
@@ -545,7 +545,7 @@ spec:
 
 ### 8.3 建模范式
 
-**延时 + 多否定组合（同单判决）**：见 §5.3 第 5 条——`(A +3d) & ~B & C`。"某事实成立后经过一个窗口仍未被否定即推进"。
+**延时 + 多否定组合（同单判决）**：见 §5.3 第 6 条——`(A +3d) & ~B & C`。"某事实成立后经过一个窗口仍未被否定即推进"。
 
 **出生信号（分馏/逐事实开单）**：每次以空订单号提交出生信号即出生一单；同一出生事实幂等。一个 stage 可声明多个出生信号，一个 plan 可有多个出生阶段：
 
@@ -592,10 +592,10 @@ spec:
 |---|---|---|---|---|
 | `apiVersion` / `kind` | string | 是 | `uvp/v0` / `Zhixu`（大小写敏感） | §3 |
 | `metadata.name` | string | 是 | slug `^[a-z][a-z0-9_-]{0,99}$`，纯展示 | §3.1 |
-| `metadata.labels` | map | 否 | 不参与定义身份派生（仅展示/检索） | §3.1 |
+| `metadata.labels` | map | 否 | 不参与逻辑指纹派生（仅展示/检索） | §3.1 |
 | `metadata.annotations` | map | 否 | 不参与任何身份/哈希 | §3.1 |
-| `spec.platform.type` | string | 是 | 轨道声明（cloud/blockchain/cbdc；不参与 `definitionUid`，仅进入链轨 `planHash`——跨轨移植不产生新 UID） | §3.2 |
-| `spec.nucleation.id` | string | 否 | 凝结核标识（可选；不参与身份派生） | §3.2 |
+| `spec.platform.type` | string | 是 | 轨道声明（cloud/blockchain/cbdc；不参与逻辑指纹，仅进入链轨 `planHash`——跨轨移植不改变逻辑指纹） | §3.2 |
+| `spec.nucleation.id` | string | 否 | 凝结核标识（可选；不参与逻辑指纹派生） | §3.2 |
 | `spec.stages` | array | 是 | 至少 1 个 | §3.2 |
 | `stage.name` | string | 是 | 秩序内唯一 | §4 |
 | `stage.source` | string | 是 | ≤36B plain identifier | §4 |
@@ -607,8 +607,7 @@ spec:
 | `stage.receiveSignals` | map | 否 | key=通道名（1-36B，无 `.`/`#`/空白）；value=同单 hook | §4/§5/§6 |
 | `executor.supplierType` | string | 是 | individual/organization（`dock` 已从协议内核移除） | §4 |
 | `executor.supplierID` | string | 条件 | plain 执行者必填；链轨源码可写链上签发的标准 36 字符小写 UUID（SID），或写 ≤36 字节符号化静态角色名并在链轨编译器下沉时通过 `defaultSuppliers` BOM 解析为链上 UUID（编译期 UUID→bytes32 低位解码、不 hash，最终仍以具体 UUID 落入 `supplierBindingsRoot` 与 `planId`），云轨为业务键（≤36B）；不写 `executor` 块 = dynamic 阶段，supplier 运行期按单指派 | §4 |
-| `executor.selectableResource` | map[string]JSON | 否 | 可选资源映射；键名非空且无首尾空白，条目值为不透明非空合法 JSON（不要求 `fileType`） | §4/§4.1 |
-| `fileResources.<key>` | any JSON | 否 | 键名非空且无首尾空白；值为应用自定义不透明非空合法 JSON（不要求对象形态或 `fileType`），原样保留，core 不读取、不解释、不哈希 | §4/§4.1 |
+| `fileResources.<key>` | any JSON | 否 | 键名非空且无首尾空白；值为应用自定义不透明非空合法 JSON（不要求对象形态或 `fileType`），原样保留、不解释，非空时纳入逻辑指纹（遵循无浮点 Canonical JSON 规则） | §4/§4.1 |
 
 ---
 

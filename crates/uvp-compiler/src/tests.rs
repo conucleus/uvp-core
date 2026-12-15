@@ -165,24 +165,17 @@ fn file_resource_keys_are_validated_and_payloads_are_opaque_json() {
                 "key has surrounding whitespace",
             ),
         ] {
-            for face in ["fileResources", "selectableResource"] {
-                let mut definition = target_payment_definition();
-                let mut map = serde_json::Map::new();
-                map.insert(key.to_string(), json!({ "locator": "x" }));
-                if face == "selectableResource" {
-                    definition["spec"]["stages"][0]["executor"]["selectableResource"] =
-                        Value::Object(map);
-                } else {
-                    definition["spec"]["stages"][0]["fileResources"] = Value::Object(map);
-                }
-                let error = compile(&definition)
-                    .err()
-                    .unwrap_or_else(|| panic!("{target} {label} {face} key must be rejected"));
-                assert!(
-                    error.to_string().contains(expected),
-                    "{target} {label} {face}: {error}"
-                );
-            }
+            let mut definition = target_payment_definition();
+            let mut map = serde_json::Map::new();
+            map.insert(key.to_string(), json!({ "locator": "x" }));
+            definition["spec"]["stages"][0]["fileResources"] = Value::Object(map);
+            let error = compile(&definition)
+                .err()
+                .unwrap_or_else(|| panic!("{target} {label} fileResources key must be rejected"));
+            assert!(
+                error.to_string().contains(expected),
+                "{target} {label} fileResources: {error}"
+            );
         }
 
         let mut definition = target_payment_definition();
@@ -192,10 +185,6 @@ fn file_resource_keys_are_validated_and_payloads_are_opaque_json() {
             "plain_str": "plain_text",
             "legacy_empty_type": { "fileType": "" },
             "numeric_type": { "fileType": 7 }
-        });
-        definition["spec"]["stages"][0]["executor"]["selectableResource"] = json!({
-            "profile": { "locator": "y" },
-            "flag": true
         });
         compile(&definition).unwrap_or_else(|error| {
             panic!("{target} must accept opaque JSON payloads without fileType: {error}")

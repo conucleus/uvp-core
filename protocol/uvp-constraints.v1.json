@@ -99,7 +99,7 @@
         "rust": "crates/uvp-compiler/src/validate/mod.rs validate_zhixu_shape",
         "ts": "packages/compiler/src/zhixu-loader.ts assertZhixuDefinitionShape"
       },
-      "ruling": "metadata.name 必填非空（rust/go trim 后非空；ts 要求 string）。"
+      "ruling": "metadata.name 必填非空（rust trim 后非空；ts 要求非空 string）。"
     },
     {
       "id": "metadata-name-max-length",
@@ -134,7 +134,7 @@
       "constraint": {
         "type": "forbidden",
         "params": {
-          "reason": "DSL 壳不携带任何派生身份：跨轨引用一律走 name，名字到实体的解析是各轨权威的事。uid 不是作者可写字段；出现即按未知字段响亮拒绝，不存在『写了就用/不写就兜底』的分支"
+          "reason": "DSL 壳不携带任何派生身份：跨秩序引用走发布轨铸造的秩序实例 UUID，实例身份由各轨权威铸造与解析。uid 不是作者可写字段；出现即按未知字段响亮拒绝，不存在『写了就用/不写就兜底』的分支"
         }
       },
       "error": {
@@ -347,9 +347,9 @@
         "rust"
       ],
       "sources": {
-        "rust": "crates/uvp-compiler/src/validate/mod.rs validate_zhixu_shape（闭集常量 uvp_model::SUPPLIER_TYPES；supplierType 决定 dock/dynamic executor hook flags，属于引擎解释面）"
+        "rust": "crates/uvp-compiler/src/validate/mod.rs validate_zhixu_shape（闭集常量 uvp_model::SUPPLIER_TYPES；supplierType 决定 dynamic executor hook flags，属于引擎解释面）"
       },
-      "ruling": "supplierType 决定 dock/dynamic executor hook flags，闭集外的字符串（含空白变体）在编译期精确匹配拒绝；闭集成员由 closed-sets.v1.json 的 supplierTypes 语料跨语言钉死（rust/TS 两侧测试逐元素相等比对，改语料必须同改两侧实现）。TS 线在编译入口与制品边界同集拒绝（精确匹配、不 trim）；Go/合约镜像状态见 rejectionSurfaces 矩阵。"
+      "ruling": "supplierType 决定 dynamic executor hook flags，闭集外的字符串（含空白变体）在编译期精确匹配拒绝；闭集成员由 closed-sets.v1.json 的 supplierTypes 语料跨语言钉死（rust/TS 两侧测试逐元素相等比对，改语料必须同改两侧实现）。TS 线在编译入口与制品边界同集拒绝（精确匹配、不 trim）；Go/合约镜像状态见 rejectionSurfaces 矩阵。"
     },
     {
       "id": "send-signal-combined-max-length",
@@ -388,7 +388,7 @@
         }
       },
       "error": {
-        "rust": "hook_name must be 1-36 characters",
+        "rust": "key must be 1-36 bytes and must not contain '.', '#' or whitespace",
         "go": null,
         "ts": null
       },
@@ -396,9 +396,9 @@
         "rust"
       ],
       "sources": {
-        "rust": "crates/uvp-hook-dsl/src/parser/mod.rs parse_hook（hook_name 1..=36）"
+        "rust": "crates/uvp-compiler/src/validate/mod.rs validate_receive_signal_keys（receiveSignals 键 1..=36 字节且不含 '.'/'#'/空白）"
       },
-      "ruling": "receiveSignals 键 ≤36 字节。rust 在 parse 期以 hook_name 名义拒绝；go 在 schema validator 以 DDL 名义拒绝（CompileHook 经 FFI 亦会拒）。"
+      "ruling": "receiveSignals 键 1-36 字节且不得含 '.'、'#' 或空白。rust 在 validate_receive_signal_keys 拒绝；go 在 schema validator 以 DDL 名义拒绝（CompileHook 经 FFI 亦会拒）。"
     },
     {
       "id": "hook-source-class-max-length",
@@ -534,13 +534,13 @@
     {
       "id": "file-resource-key-shape",
       "area": "zhixu",
-      "target": "spec.stages[].fileResources 与 executor.selectableResource 的键名（值为不透明合法 JSON）",
+      "target": "spec.stages[].fileResources 的键名（值为不透明合法 JSON）",
       "constraint": {
         "type": "required",
         "params": {
           "nonEmpty": true,
           "noSurroundingWhitespace": true,
-          "note": "fileResources 与 executor.selectableResource 的条目值统一为不透明非空合法 JSON，不要求对象形态或 fileType 字段；键名必须非空且无首尾空白"
+          "note": "fileResources 的条目值统一为不透明非空合法 JSON，不要求对象形态或 fileType 字段；键名必须非空且无首尾空白；非空 fileResources 纳入定义逻辑指纹（遵循无浮点 Canonical JSON 规则）"
         }
       },
       "error": {
@@ -554,11 +554,11 @@
         "ts"
       ],
       "sources": {
-        "rust": "crates/uvp-compiler/src/validate/mod.rs file_resource_key_issue（fileResources 与 executor.selectableResource 共用）",
+        "rust": "crates/uvp-compiler/src/validate/mod.rs file_resource_key_issue",
         "go": "uvp api/core/v0/file_resources.go ValidateFilePayloads（经 uvp pkg/compiler/input/enums.go 与 patch.go 调用）",
         "ts": "packages/compiler/src/onchain/instructions/hooks.ts assertFileResources（on-chain 编译入口）"
       },
-      "ruling": "fileResources 与 executor.selectableResource 统一为不透明非空合法 JSON 映射，不要求对象形态或 fileType；键名必须非空且无首尾空白。cloud 与 chain target 同口径。"
+      "ruling": "fileResources 统一为不透明非空合法 JSON 映射，不要求对象形态或 fileType；键名必须非空且无首尾空白；非空 fileResources 纳入定义逻辑指纹（遵循无浮点 Canonical JSON 规则）。cloud 与 chain target 同口径。"
     },
     {
       "id": "stage-entries-max-count",
@@ -567,7 +567,7 @@
       "constraint": {
         "type": "integer_range",
         "params": {
-          "min": 0,
+          "min": 1,
           "max": 256,
           "scope": "每阶段至少编译一个 hook、最多声明一份能力表；能力表/绑定表已 Merkle 化（链上只存 capabilitiesRoot，表规模无合约上限），256 仅为本线编译计数闸的量级锚"
         }
@@ -648,7 +648,7 @@
         "go": "mirrored（pkg/compiler/input/enums.go 严格枚举闭集校验，不 trim）",
         "ts": "mirrored（onchain-hook-plan compileSupplierRoute 编译入口与 validateOnchainExecutorRoutes 制品边界双面精确匹配（不 trim））"
       },
-      "note": "合约侧守卫待补；rust/go/ts 三线已实现严格闭集镜像。supplierType 闭集成员由 uvp-core/fixtures/closed-sets/closed-sets.v1.json 的 supplierTypes 语料钉死（rust uvp-model 与 TS compiler 两侧测试逐元素相等比对，改语料必须同改两侧实现）。fileResources 与 selectableResource 条目均为不透明 JSON，协议与编译器不要求也不解释 fileType。"
+      "note": "合约侧守卫待补；rust/go/ts 三线已实现严格闭集镜像。supplierType 闭集成员由 uvp-core/fixtures/closed-sets/closed-sets.v1.json 的 supplierTypes 语料钉死（rust uvp-model 与 TS compiler 两侧测试逐元素相等比对，改语料必须同改两侧实现）。"
     }
   ]
 }

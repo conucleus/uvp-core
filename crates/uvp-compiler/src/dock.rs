@@ -22,7 +22,8 @@ pub enum DockTarget {
 const MAX_PUBLISHED_DEFINITIONS: usize = 256;
 const MAX_SIGNAL_MAP_ENTRIES: usize = 64;
 const MAX_EXPRESSION_ATOMS: usize = 64;
-const MAX_DOCK_OUTPUT_INSTRUCTIONS: usize = 256;
+const MAX_CLOUD_DOCK_OUTPUT_INSTRUCTIONS: usize = 256;
+const MAX_CHAIN_DOCK_OUTPUT_INSTRUCTIONS: usize = 96;
 const MAX_DOCK_OUTPUT_DELAYS: usize = 16;
 const MAX_OUTPUT_SIGNAL_NAME_BYTES: usize = 100;
 
@@ -153,6 +154,7 @@ pub fn compile_dock_artifact_for_target(
             signal,
             expression,
             from_zhixu_uid == to_zhixu_uid,
+            target,
         ) {
             Ok(output) => outputs.push(output),
             Err(mut output_issues) => issues.append(&mut output_issues),
@@ -190,13 +192,8 @@ pub fn compile_dock_artifact_for_target(
     }))
 }
 
-fn is_definition_uid(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    bytes.len() == 35
-        && bytes.starts_with(b"zx-")
-        && bytes[3..]
-            .iter()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
+fn is_non_empty_instance_id(value: &str) -> bool {
+    !value.is_empty() && value.trim() == value
 }
 
 fn parse_dock_document(value: &Value) -> DockResult<DockDefinition> {
@@ -324,12 +321,12 @@ fn parse_published(value: &Value) -> DockResult<BTreeMap<String, ZhixuDefinition
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        if !is_definition_uid(&uid) {
+        if !is_non_empty_instance_id(&uid) {
             issues.push(DockIssue::new(
                 "DK002",
                 format!("{path}.uid"),
                 format!(
-                    "uid must be the published definition uid matching ^zx-[0-9a-f]{{32}}$, found {uid:?}"
+                    "uid must be a non-empty opaque zhixu instance ID without surrounding whitespace, found {uid:?}"
                 ),
             ));
             continue;
@@ -353,18 +350,36 @@ fn parse_published(value: &Value) -> DockResult<BTreeMap<String, ZhixuDefinition
                 continue;
             }
         };
-        match uvp_ir::derive_definition_uid(definition_value) {
-            Ok(derived) if derived == uid => {}
-            Ok(derived) => issues.push(DockIssue::new(
+        let mut definition_invalid = false;
+        if definition.api_version != "uvp/v0" {
+            issues.push(DockIssue::new(
                 "DK002",
-                &path,
-                format!("definition content hashes to {derived}, but the published uid is {uid:?}"),
-            )),
-            Err(err) => issues.push(DockIssue::new(
+                format!("{path}.definition.apiVersion"),
+                "published definition apiVersion must be uvp/v0",
+            ));
+            definition_invalid = true;
+        }
+        if definition.kind != "Zhixu" {
+            issues.push(DockIssue::new(
                 "DK002",
-                &path,
-                format!("definition content cannot be hashed: {err}"),
-            )),
+                format!("{path}.definition.kind"),
+                "published definition kind must be Zhixu",
+            ));
+            definition_invalid = true;
+        }
+        let mut seen_stages = BTreeSet::new();
+        for stage in &definition.spec.stages {
+            if !seen_stages.insert(stage.name.as_str()) {
+                issues.push(DockIssue::new(
+                    "DK002",
+                    format!("{path}.definition.spec.stages"),
+                    format!("published definition contains duplicate stage {:?}", stage.name),
+                ));
+                definition_invalid = true;
+            }
+        }
+        if definition_invalid {
+            continue;
         }
         if published.insert(uid.clone(), definition).is_some() {
             issues.push(DockIssue::new(
@@ -388,12 +403,12 @@ fn resolve_published<'a>(
     code: &'static str,
     issues: &mut Vec<DockIssue>,
 ) -> Option<&'a ZhixuDefinition> {
-    if !is_definition_uid(uid) {
+    if !is_non_empty_instance_id(uid) {
         issues.push(DockIssue::new(
             code,
             path,
             format!(
-                "must be a published definition uid matching ^zx-[0-9a-f]{{32}}$, found {uid:?}"
+                "must be a non-empty opaque zhixu instance ID without surrounding whitespace, found {uid:?}"
             ),
         ));
         return None;
@@ -418,6 +433,7 @@ fn compile_output(
     signal: &str,
     raw_expression: &str,
     same_zhixu: bool,
+    target: DockTarget,
 ) -> DockResult<Value> {
     let base_path = format!("spec.signalMap.{signal}");
     if signal.trim().is_empty()
@@ -462,9 +478,8 @@ fn compile_output(
             "validWhen expression must not have surrounding whitespace",
         )]);
     }
-    let expression = raw_expression;
     let from_source = dock.spec.from.source.as_str();
-    let hook = format!("{from_source}::{expression}");
+    let hook = format!("{from_source}::{raw_expression}");
     let parsed = match parse_hook(ParseHookRequest {
         profile: Profile::EvmStrict,
         gate: Gate::Filter,
@@ -490,12 +505,16 @@ fn compile_output(
     })?;
     let (instruction_count, delay_count) =
         crate::validate::expr_instruction_and_delay_counts(&decoded.expr);
-    if instruction_count > MAX_DOCK_OUTPUT_INSTRUCTIONS {
+    let max_instructions = match target {
+        DockTarget::Cloud => MAX_CLOUD_DOCK_OUTPUT_INSTRUCTIONS,
+        DockTarget::Chain => MAX_CHAIN_DOCK_OUTPUT_INSTRUCTIONS,
+    };
+    if instruction_count > max_instructions {
         return Err(vec![DockIssue::new(
             "DK017",
             &base_path,
             format!(
-                "validWhen expression compiles to {instruction_count} instructions, limit is {MAX_DOCK_OUTPUT_INSTRUCTIONS}"
+                "validWhen expression compiles to {instruction_count} instructions, limit is {max_instructions}"
             ),
         )]);
     }
@@ -595,7 +614,7 @@ fn compile_output(
         "sourceId": uvp_ir::keccak256_utf8_hex(&to_stage.source),
         "stageId": uvp_ir::keccak256_utf8_hex(&to_stage.name),
         "targetOrderRelation": 0,
-        "rawExpression": expression,
+        "rawExpression": raw_expression,
         "ast": parsed.ast,
         "dependencies": serde_json::to_value(&parsed.dependencies)
             .map_err(|err| vec![DockIssue::new("DK001", &base_path, err.to_string())])?,
@@ -681,8 +700,8 @@ mod tests {
     fn published_pair() -> (String, String, Value) {
         let from_def = source_zhixu();
         let to_def = target_zhixu();
-        let from_uid = uvp_ir::derive_definition_uid(&from_def).unwrap();
-        let to_uid = uvp_ir::derive_definition_uid(&to_def).unwrap();
+        let from_uid = "11111111-1111-4111-8111-111111111111".to_string();
+        let to_uid = "22222222-2222-4222-8222-222222222222".to_string();
         let published = json!([
             { "uid": from_uid, "definition": from_def },
             { "uid": to_uid, "definition": to_def }
@@ -910,8 +929,12 @@ mod tests {
             let name = cell["name"].as_str().unwrap_or("unnamed");
             let from_def = &cell["input"]["from"];
             let to_def = &cell["input"]["to"];
-            let from_uid = uvp_ir::derive_definition_uid(from_def).expect("from uid");
-            let to_uid = uvp_ir::derive_definition_uid(to_def).expect("to uid");
+            let from_uid = cell["input"]["dock"]["spec"]["from"]["zhixu"]
+                .as_str()
+                .expect("from.zhixu");
+            let to_uid = cell["input"]["dock"]["spec"]["to"]["zhixu"]
+                .as_str()
+                .expect("to.zhixu");
             let published = json!([
                 { "uid": from_uid, "definition": from_def },
                 { "uid": to_uid, "definition": to_def }
@@ -970,8 +993,8 @@ mod tests {
         });
         crate::compile_zhixu(&to_def, Profile::EvmStrict)
             .expect("chain dynamic target with receiveSignals must pass compile_zhixu");
-        let from_uid = uvp_ir::derive_definition_uid(&from_def).expect("from uid");
-        let to_uid = uvp_ir::derive_definition_uid(&to_def).expect("to uid");
+        let from_uid = "33333333-3333-4333-8333-333333333333";
+        let to_uid = "44444444-4444-4444-8444-444444444444";
         let published = json!([
             { "uid": from_uid, "definition": from_def },
             { "uid": to_uid, "definition": to_def }
@@ -999,5 +1022,91 @@ mod tests {
         let chain_artifact = compile_dock_artifact_for_target(&dock, &published, DockTarget::Chain)
             .expect("chain target must compile dynamic stage with receiveSignals");
         assert_eq!(chain_artifact["to"]["stage"], "work_stage");
+    }
+
+    #[test]
+    fn accepts_same_dsl_published_under_distinct_uuids_and_rejects_duplicate_stage_in_published() {
+        let def = target_zhixu();
+        let instance_a = "55555555-5555-4555-8555-555555555555";
+        let instance_b = "66666666-6666-4666-8666-666666666666";
+        let published = json!([
+            { "uid": instance_a, "definition": def },
+            { "uid": instance_b, "definition": def }
+        ]);
+        let dock = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Dock",
+            "metadata": { "name": "same-dsl-two-instances" },
+            "spec": {
+                "from": { "zhixu": instance_a, "source": "performer" },
+                "to": { "zhixu": instance_b, "stage": "work_stage" },
+                "signalMap": {
+                    "submit": "work_stage.submit"
+                }
+            }
+        });
+        let artifact = compile_dock_artifact(&dock, &published)
+            .expect("same DSL under two distinct UUIDv4 instances must compile without DK002/DK018");
+        assert_eq!(artifact["from"]["zhixu"], instance_a);
+        assert_eq!(artifact["to"]["zhixu"], instance_b);
+
+        let dup_stage_def = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Zhixu",
+            "metadata": { "name": "dup_stage_flow" },
+            "spec": {
+                "platform": { "type": "blockchain" },
+                "stages": [
+                    { "name": "work_stage", "source": "performer", "sendSignals": [{ "name": "start" }] },
+                    { "name": "work_stage", "source": "performer", "sendSignals": [{ "name": "submit" }] }
+                ]
+            }
+        });
+        let bad_published = json!([
+            { "uid": instance_a, "definition": dup_stage_def },
+            { "uid": instance_b, "definition": def }
+        ]);
+        let issues = compile_dock_artifact(&dock, &bad_published).unwrap_err();
+        assert!(
+            issues.iter().any(|issue| issue.code == "DK002"),
+            "duplicate stage name in published[].definition must be rejected with DK002, got {issues:?}"
+        );
+    }
+
+    #[test]
+    fn enforces_96_instruction_limit_on_chain_and_allows_97_on_cloud() {
+        let (from_uid, to_uid, published) = published_pair();
+        // 48 negated signals + 1 positive signal in an AND expression:
+        // 1 (AND) + 48 * 2 (NOT + SIGNAL) + 1 (SIGNAL) = 98? Wait:
+        // Let's make exact 97 instructions:
+        // 47 * 2 (~intake.rejected -> NOT + SIGNAL = 94) + 2 (intake.passed, release.cleared = 2) + 1 (AND) = 97 instructions!
+        let mut terms = vec!["intake.passed", "release.cleared"];
+        terms.extend(std::iter::repeat("~intake.rejected").take(47));
+        let expr_97 = terms.join(" & ");
+        let dock = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Dock",
+            "metadata": { "name": "instr-97-boundary" },
+            "spec": {
+                "from": { "zhixu": from_uid, "source": "ops" },
+                "to": { "zhixu": to_uid, "stage": "work_stage" },
+                "signalMap": {
+                    "submit": expr_97
+                }
+            }
+        });
+
+        let chain_issues =
+            compile_dock_artifact_for_target(&dock, &published, DockTarget::Chain).unwrap_err();
+        assert!(
+            chain_issues
+                .iter()
+                .any(|issue| issue.code == "DK017" && issue.message.contains("97 instructions")),
+            "97 instructions must fail with DK017 on Chain target, got {chain_issues:?}"
+        );
+
+        let cloud_artifact = compile_dock_artifact_for_target(&dock, &published, DockTarget::Cloud)
+            .expect("97 instructions must pass on Cloud target (limit 256)");
+        assert_eq!(cloud_artifact["to"]["stage"], "work_stage");
     }
 }

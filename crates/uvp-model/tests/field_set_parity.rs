@@ -62,7 +62,6 @@ fn struct_field_sets_match_the_pinned_corpus() {
                 executor: Some(ZhixuExecutor {
                     supplier_type: "organization".to_string(),
                     supplier_id: Some("org".to_string()),
-                    selectable_resource: Some(json!({"file": {}})),
                 }),
                 selected_stages: vec!["main".to_string()],
                 send_signals: vec![ZhixuSendSignal {

@@ -776,6 +776,7 @@ dependencies = [
  "uvp-compiler",
  "uvp-hook-dsl",
  "uvp-ir",
+ "uvp-model",
  "uvp-replay",
 ]
 

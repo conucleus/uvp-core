@@ -1,8 +1,9 @@
 //! 承诺面金向量（`fixtures/commitments/golden-vectors.v1.json`）的 Rust
 //! 消费线：文件由链轨 TS compiler 生成（generate:commitment-golden-vectors），
 //! 本测试对 uidVectors、cases 与 dockVectors 三段的每一格断言
-//! `derive_definition_uid`/`derive_dock_identity` 与 TS 生成器同源——uid 格必须
-//! 全消费；hooksHash/runtimePlanHash 格无 Rust 承诺面（TS/Foundry 消费）。
+//! `derive_definition_fingerprint`/`derive_dock_identity` 与 TS 生成器同源——
+//! definitionFingerprint 格必须全消费；hooksHash/runtimePlanHash 格无 Rust 承诺面
+//! （TS/Foundry 消费）。
 //! planHash 两格经 preimages 携带的 canonical 原像串复算：先证明本侧
 //! canonicalize 重排与 TS canonicalStringify 逐字节一致，再以域分隔 +
 //! keccak256 重算 == pinned 哈希。
@@ -16,14 +17,14 @@ const VECTORS: &str = include_str!("../../../fixtures/commitments/golden-vectors
 #[serde(rename_all = "camelCase")]
 struct Vectors {
     schema_version: String,
-    uid_vectors: Vec<UidCell>,
+    uid_vectors: Vec<FingerprintCell>,
     cases: Vec<CommitmentCase>,
     dock_vectors: Vec<DockVectorCell>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct UidCell {
+struct FingerprintCell {
     name: String,
     input: CellInput,
     expected: CellExpected,
@@ -51,14 +52,15 @@ struct CasePreimages {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct CellExpected {
-    uid: String,
+    definition_fingerprint: String,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CommitmentExpected {
-    uid: String,
+    definition_fingerprint: String,
     hook_plan_hash: String,
     onchain_plan_hash: String,
 }
@@ -74,8 +76,6 @@ struct DockVectorCell {
 #[derive(Debug, Deserialize)]
 struct DockVectorInput {
     dock: Value,
-    from: Value,
-    to: Value,
 }
 
 #[derive(Debug, Deserialize)]
@@ -100,7 +100,7 @@ struct DockTarget {
 }
 
 #[test]
-fn definition_uid_matches_every_pinned_cell() {
+fn definition_fingerprint_matches_every_pinned_cell() {
     let vectors: Vectors = serde_json::from_str(VECTORS).expect("commitment vectors should decode");
     assert_eq!(
         vectors.schema_version, "uvp.commitmentGoldenVectors.v3",
@@ -109,25 +109,25 @@ fn definition_uid_matches_every_pinned_cell() {
     let mut consumed = 0usize;
     for cell in &vectors.uid_vectors {
         assert_eq!(
-            uvp_ir::derive_definition_uid(&cell.input.definition).unwrap(),
-            cell.expected.uid,
-            "{}: uid diverged from the pinned vector",
+            uvp_ir::derive_definition_fingerprint(&cell.input.definition).unwrap(),
+            cell.expected.definition_fingerprint,
+            "{}: definitionFingerprint diverged from the pinned vector",
             cell.name
         );
         consumed += 1;
     }
     for case in &vectors.cases {
         assert_eq!(
-            uvp_ir::derive_definition_uid(&case.input.definition).unwrap(),
-            case.expected.uid,
-            "{}: uid diverged from the pinned vector",
+            uvp_ir::derive_definition_fingerprint(&case.input.definition).unwrap(),
+            case.expected.definition_fingerprint,
+            "{}: definitionFingerprint diverged from the pinned vector",
             case.name
         );
         consumed += 1;
     }
     assert!(
         consumed >= 8,
-        "uid face must keep consuming every definition cell ({consumed} consumed)"
+        "definitionFingerprint face must keep consuming every definition cell ({consumed} consumed)"
     );
 }
 
@@ -185,15 +185,19 @@ fn dock_identity_matches_every_pinned_cell() {
             cell.name
         );
         assert_eq!(
-            uvp_ir::derive_definition_uid(&cell.input.from).unwrap(),
+            cell.input.dock["spec"]["from"]["zhixu"]
+                .as_str()
+                .expect("from.zhixu"),
             cell.expected.from.zhixu,
-            "{}: from.zhixu uid diverged from the pinned vector",
+            "{}: from.zhixu instance ID diverged from the pinned vector",
             cell.name
         );
         assert_eq!(
-            uvp_ir::derive_definition_uid(&cell.input.to).unwrap(),
+            cell.input.dock["spec"]["to"]["zhixu"]
+                .as_str()
+                .expect("to.zhixu"),
             cell.expected.to.zhixu,
-            "{}: to.zhixu uid diverged from the pinned vector",
+            "{}: to.zhixu instance ID diverged from the pinned vector",
             cell.name
         );
     }

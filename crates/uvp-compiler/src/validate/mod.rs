@@ -1,4 +1,4 @@
-//! 定义校验：形状/尺寸闸、执行器绑定、trigger 闭集与物化门、信号引用等
+//! 定义校验：形状/尺寸闸、执行器绑定、trigger 闭集与阶段激活门、信号引用等
 //! 全部编译期校验规则的汇集地。
 
 use serde_json::Value;
@@ -23,7 +23,8 @@ const NAME_SLUG_PATTERN: &str = "^[a-z][a-z0-9_-]{0,99}$";
 
 const MAX_STAGE_ENTRIES: usize = 256;
 const MAX_HOOKS: usize = 512;
-pub(crate) const MAX_ONCHAIN_HOOK_INSTRUCTIONS: usize = 256;
+pub(crate) const MAX_ONCHAIN_HOOK_INSTRUCTIONS: usize = 96;
+pub(crate) const MAX_ONCHAIN_HOOK_SIGNALS: usize = 64;
 pub(crate) const MAX_ONCHAIN_HOOK_DELAYS: usize = 8;
 
 pub(crate) fn expr_instruction_and_delay_counts(expr: &Expr) -> (usize, usize) {
@@ -49,12 +50,34 @@ pub(crate) fn expr_instruction_and_delay_counts(expr: &Expr) -> (usize, usize) {
     }
 }
 
+fn collect_expr_signals<'a>(expr: &'a Expr, out: &mut BTreeSet<&'a str>) {
+    match expr {
+        Expr::Signal(name) => {
+            out.insert(name.as_str());
+        }
+        Expr::Not(inner) | Expr::Delay { expr: inner, .. } => collect_expr_signals(inner, out),
+        Expr::And(terms) | Expr::Or(terms) => {
+            for term in terms {
+                collect_expr_signals(term, out);
+            }
+        }
+    }
+}
+
 pub(crate) fn validate_evm_expr_limits(expr: &Expr, path: &str) -> Vec<String> {
     let (instruction_count, delay_count) = expr_instruction_and_delay_counts(expr);
+    let mut unique_signals = BTreeSet::new();
+    collect_expr_signals(expr, &mut unique_signals);
     let mut issues = Vec::new();
     if instruction_count > MAX_ONCHAIN_HOOK_INSTRUCTIONS {
         issues.push(format!(
             "{path} compiles to {instruction_count} instructions, limit is {MAX_ONCHAIN_HOOK_INSTRUCTIONS}"
+        ));
+    }
+    if unique_signals.len() > MAX_ONCHAIN_HOOK_SIGNALS {
+        issues.push(format!(
+            "{path} references {} unique signals, limit is {MAX_ONCHAIN_HOOK_SIGNALS}",
+            unique_signals.len()
         ));
     }
     if delay_count > MAX_ONCHAIN_HOOK_DELAYS {
@@ -178,19 +201,6 @@ pub(crate) fn validate_zhixu_shape(definition: &ZhixuDefinition) -> Vec<String> 
                         .join(", "),
                     executor.supplier_type
                 ));
-            }
-            if let Some(selectable) = &executor.selectable_resource {
-                let path = format!("spec.stages[{stage_index}].executor.selectableResource");
-                match selectable.as_object() {
-                    Some(entries) => {
-                        for key in entries.keys() {
-                            if let Some(issue) = file_resource_key_issue(&path, key) {
-                                issues.push(issue);
-                            }
-                        }
-                    }
-                    None => issues.push(format!("{path} must be a map of file resources")),
-                }
             }
         }
         for key in stage.file_resources.keys() {
@@ -345,6 +355,11 @@ fn file_resource_key_issue(path: &str, key: &str) -> Option<String> {
     if key != key.trim() {
         return Some(format!("{path}[{key:?}] key has surrounding whitespace"));
     }
+    if key.len() > MAX_STAGE_FILE_KEY_BYTES {
+        return Some(format!(
+            "{path}[{key:?}] key exceeds {MAX_STAGE_FILE_KEY_BYTES} bytes"
+        ));
+    }
     None
 }
 
@@ -425,7 +440,7 @@ pub(crate) fn validate_stage_executors(entries: &[StageEntry], bindings: &[Value
     issues
 }
 
-pub(crate) fn validate_onchain_stage_materialization(entries: &[StageEntry]) -> Vec<String> {
+pub(crate) fn validate_onchain_stage_activation(entries: &[StageEntry]) -> Vec<String> {
     let mut issues = Vec::new();
     let mut zero_hook_stages = BTreeSet::new();
     for entry in entries {
@@ -435,7 +450,7 @@ pub(crate) fn validate_onchain_stage_materialization(entries: &[StageEntry]) -> 
             }
             zero_hook_stages.insert(entry.stage_identifier.as_str());
             issues.push(format!(
-                "{} declares no receiveSignals and no trigger and compiles to zero hooks: the stage can never materialize on-chain (materialization only happens via this stage's own order-trigger/EMIT_READY hooks) and its sendSignals have no hook to hang on — submitSignal requires the source stage to be materialized and reverts StageNotMaterialized forever (deadlock, no recovery path); declare a trigger set or declare receiveSignals",
+                "{} declares no receiveSignals and no trigger and compiles to zero hooks: the stage can never activate on-chain (activation requires either a trigger signal or a Ready receiveSignals hook via StageActivationWitness) and submitSignal reverts StageNotActive forever (deadlock, no recovery path); declare a trigger signal or declare receiveSignals",
                 entry.stage_identifier
             ));
         }
@@ -572,7 +587,7 @@ pub(crate) fn validate_onchain_stage_materialization(entries: &[StageEntry]) -> 
         let stage_id = entry.stage_identifier.as_str();
         if !materialized.contains(stage_id) && !zero_hook_stages.contains(stage_id) {
             issues.push(format!(
-                "{stage_id} is not reachable for on-chain materialization from any trigger stage (deadlock subgraph: none of its receiveSignals hooks can become Ready from trigger stages alone)"
+                "{stage_id} is not reachable for on-chain activation from any trigger stage (deadlock subgraph: none of its receiveSignals hooks can become Ready from trigger stages alone)"
             ));
         }
     }
@@ -639,7 +654,7 @@ pub(crate) fn validate_stage_triggers(entries: &[StageEntry]) -> Vec<String> {
         });
         if !static_plain_executor {
             issues.push(format!(
-                "{}.sendSignals trigger requires its own static individual/organization executor with supplierID: trigger stages birth orders and cannot be delegated, docked or patched at runtime",
+                "{}.sendSignals trigger requires its own static individual/organization executor with supplierID: trigger stages birth orders and cannot be delegated or patched at runtime",
                 entry.stage_identifier
             ));
         }

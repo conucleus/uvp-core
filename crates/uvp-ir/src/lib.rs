@@ -2,13 +2,15 @@ use serde_json::{Map, Number, Value};
 use sha3::{Digest, Keccak256};
 use thiserror::Error;
 
-pub const DEFINITION_UID_DOMAIN: &str = "uvp:definition-uid:v2";
+pub const DEFINITION_FINGERPRINT_DOMAIN: &str = "uvp:definition-fingerprint:v1";
 
 pub const DOCK_UID_DOMAIN: &str = "uvp:dock-uid:v1";
 
 pub const HOOK_PLAN_HASH_DOMAIN: &str = "uvp:hook-plan-artifact:v1";
 
 pub const ONCHAIN_PLAN_HASH_DOMAIN: &str = "uvp:onchain-hook-plan-artifact:v1";
+
+const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 
 #[derive(Debug, Error)]
 pub enum CanonicalError {
@@ -17,8 +19,11 @@ pub enum CanonicalError {
          number literals only (cross-language float formatting diverges)"
     )]
     FloatNumber { token: String },
-    #[error("unsupported JSON value")]
-    UnsupportedValue,
+    #[error(
+        "integer JSON number {token:?} exceeds IEEE-754 safe integer range \
+         (-(2^53 - 1)..=(2^53 - 1)): rejected to prevent cross-language Rust/JS fingerprint drift"
+    )]
+    UnsafeInteger { token: String },
 }
 
 pub type Result<T> = std::result::Result<T, CanonicalError>;
@@ -48,19 +53,12 @@ pub fn canonical_stringify(value: &Value) -> Result<String> {
 
 pub fn hash_canonical(domain: &str, payload: &Value) -> Result<String> {
     let canonical = canonical_stringify(payload)?;
-    let preimage = format!("{domain}:{canonical}");
-    let digest = Keccak256::digest(preimage.as_bytes());
-    Ok(format!(
-        "0x{}",
-        digest
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    ))
+    Ok(keccak256_utf8_hex(&format!("{domain}:{canonical}")))
 }
 
-fn is_empty_collection(value: &Value) -> bool {
+fn is_null_or_empty_collection(value: &Value) -> bool {
     match value {
+        Value::Null => true,
         Value::Array(items) => items.is_empty(),
         Value::Object(map) => map.is_empty(),
         _ => false,
@@ -68,6 +66,16 @@ fn is_empty_collection(value: &Value) -> bool {
 }
 
 fn normalize_stage_defaults(stage: &mut Map<String, Value>) {
+    if stage.get("executor").is_some_and(Value::is_null) {
+        stage.remove("executor");
+    } else if let Some(executor_obj) = stage.get_mut("executor").and_then(Value::as_object_mut) {
+        if executor_obj
+            .get("supplierID")
+            .is_some_and(|value| value.is_null() || value.as_str() == Some(""))
+        {
+            executor_obj.remove("supplierID");
+        }
+    }
     for key in [
         "selectedStages",
         "fileWriteTargets",
@@ -75,7 +83,7 @@ fn normalize_stage_defaults(stage: &mut Map<String, Value>) {
         "fileResources",
         "sendSignals",
     ] {
-        if stage.get(key).is_some_and(is_empty_collection) {
+        if stage.get(key).is_some_and(is_null_or_empty_collection) {
             stage.remove(key);
         }
     }
@@ -85,10 +93,16 @@ fn normalize_stage_defaults(stage: &mut Map<String, Value>) {
     {
         for signal in send_signals {
             if let Some(signal_obj) = signal.as_object_mut() {
-                if signal_obj.get("trigger") == Some(&Value::Bool(false)) {
+                if signal_obj
+                    .get("trigger")
+                    .is_some_and(|value| value.is_null() || *value == Value::Bool(false))
+                {
                     signal_obj.remove("trigger");
                 }
-                if signal_obj.get("validWhen").is_some_and(is_empty_collection) {
+                if signal_obj
+                    .get("validWhen")
+                    .is_some_and(is_null_or_empty_collection)
+                {
                     signal_obj.remove("validWhen");
                 }
             }
@@ -137,30 +151,16 @@ fn strip_dock_display_fields(mut dock: Value) -> Value {
     dock
 }
 
-fn keccak_hex(preimage: &str) -> String {
-    let digest = Keccak256::digest(preimage.as_bytes());
-    format!(
-        "0x{}",
-        digest
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    )
-}
-
 fn content_digest(domain: &str, document: &Value, strip: fn(Value) -> Value) -> Result<String> {
-    let stripped = strip(document.clone());
-    let canonical = canonical_stringify(&stripped)?;
-    Ok(keccak_hex(&format!("{domain}:{canonical}")))
+    hash_canonical(domain, &strip(document.clone()))
 }
 
-pub fn derive_definition_uid(definition: &Value) -> Result<String> {
-    let digest = content_digest(
-        DEFINITION_UID_DOMAIN,
+pub fn derive_definition_fingerprint(definition: &Value) -> Result<String> {
+    content_digest(
+        DEFINITION_FINGERPRINT_DOMAIN,
         definition,
         strip_definition_identity_fields,
-    )?;
-    Ok(format!("zx-{}", &digest[2..34]))
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -178,12 +178,30 @@ pub fn derive_dock_identity(dock: &Value) -> Result<DockIdentity> {
 }
 
 pub fn keccak256_utf8_hex(value: &str) -> String {
-    keccak_hex(value)
+    let digest = Keccak256::digest(value.as_bytes());
+    format!(
+        "0x{}",
+        digest
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    )
 }
 
 fn canonicalize_number(number: &Number) -> Result<Value> {
     if number.is_f64() {
         return Err(CanonicalError::FloatNumber {
+            token: number.to_string(),
+        });
+    }
+    let within_safe_range = number
+        .as_i64()
+        .is_some_and(|n| (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&n))
+        || number
+            .as_u64()
+            .is_some_and(|n| n <= MAX_SAFE_INTEGER as u64);
+    if !within_safe_range {
+        return Err(CanonicalError::UnsafeInteger {
             token: number.to_string(),
         });
     }
@@ -196,7 +214,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn definition_uid_is_content_derived_and_track_agnostic() {
+    fn definition_fingerprint_is_content_derived_and_track_agnostic() {
         let base = json!({
             "apiVersion": "uvp/v0",
             "kind": "Zhixu",
@@ -211,10 +229,10 @@ mod tests {
                 "stages": [{"name": "main", "source": "buyer"}]
             }
         });
-        let uid = derive_definition_uid(&base).unwrap();
-        assert!(uid.starts_with("zx-"));
-        assert_eq!(uid.len(), 35);
-        assert!(uid[3..].chars().all(|c| c.is_ascii_hexdigit()), "{uid}");
+        let fp = derive_definition_fingerprint(&base).unwrap();
+        assert!(fp.starts_with("0x"));
+        assert_eq!(fp.len(), 66);
+        assert!(fp[2..].chars().all(|c| c.is_ascii_hexdigit()), "{fp}");
 
         let changed_metadata = json!({
             "apiVersion": "uvp/v0", "kind": "Zhixu",
@@ -229,14 +247,14 @@ mod tests {
                 "stages": [{"name": "main", "source": "buyer"}]
             }
         });
-        assert_eq!(uid, derive_definition_uid(&changed_metadata).unwrap());
+        assert_eq!(fp, derive_definition_fingerprint(&changed_metadata).unwrap());
 
         let stripped_shell = json!({
             "apiVersion": "uvp/v0", "kind": "Zhixu",
             "metadata": {},
             "spec": {"stages": [{"name": "main", "source": "buyer"}]}
         });
-        assert_eq!(uid, derive_definition_uid(&stripped_shell).unwrap());
+        assert_eq!(fp, derive_definition_fingerprint(&stripped_shell).unwrap());
 
         let changed_logic = json!({
             "apiVersion": "uvp/v0", "kind": "Zhixu",
@@ -247,17 +265,17 @@ mod tests {
                 "stages": [{"name": "main", "source": "seller"}]
             }
         });
-        assert_ne!(uid, derive_definition_uid(&changed_logic).unwrap());
+        assert_ne!(fp, derive_definition_fingerprint(&changed_logic).unwrap());
 
         let reordered = serde_json::from_str::<Value>(
             r#"{"spec":{"stages":[{"source":"buyer","name":"main"}],"nucleation":{"id":"n1"},"platform":{"type":"cloud"}},"metadata":{"labels":{"domain":"demo"},"annotations":{"origin":"console"},"name":"weaving_order"},"kind":"Zhixu","apiVersion":"uvp/v0"}"#,
         )
         .unwrap();
-        assert_eq!(uid, derive_definition_uid(&reordered).unwrap());
+        assert_eq!(fp, derive_definition_fingerprint(&reordered).unwrap());
     }
 
     #[test]
-    fn definition_uid_normalizes_empty_stage_defaults_to_match_omitempty() {
+    fn definition_fingerprint_normalizes_empty_stage_defaults_to_match_omitempty() {
         let omitted = json!({
             "apiVersion": "uvp/v0",
             "kind": "Zhixu",
@@ -312,11 +330,11 @@ mod tests {
                 }]
             }
         });
-        let uid = derive_definition_uid(&omitted).unwrap();
-        assert_eq!(uid, derive_definition_uid(&explicit_defaults).unwrap());
+        let fp = derive_definition_fingerprint(&omitted).unwrap();
+        assert_eq!(fp, derive_definition_fingerprint(&explicit_defaults).unwrap());
         assert_eq!(
-            uid,
-            derive_definition_uid(&explicit_empty_file_resources_obj).unwrap()
+            fp,
+            derive_definition_fingerprint(&explicit_empty_file_resources_obj).unwrap()
         );
 
         let with_trigger_true = json!({
@@ -334,7 +352,91 @@ mod tests {
                 }]
             }
         });
-        assert_ne!(uid, derive_definition_uid(&with_trigger_true).unwrap());
+        assert_ne!(fp, derive_definition_fingerprint(&with_trigger_true).unwrap());
+    }
+
+    #[test]
+    fn definition_fingerprint_normalizes_null_stage_fields_and_tracks_file_resources() {
+        let omitted = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Zhixu",
+            "metadata": {"name": "null_parity"},
+            "spec": {
+                "stages": [{
+                    "name": "main",
+                    "source": "buyer",
+                    "sendSignals": [{"name": "str"}]
+                }]
+            }
+        });
+        let with_nulls = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Zhixu",
+            "metadata": {"name": "null_parity"},
+            "spec": {
+                "stages": [{
+                    "name": "main",
+                    "source": "buyer",
+                    "executor": null,
+                    "fileResources": null,
+                    "sendSignals": [{"name": "str", "validWhen": null, "trigger": null}]
+                }]
+            }
+        });
+        let base_fp = derive_definition_fingerprint(&omitted).unwrap();
+        assert_eq!(base_fp, derive_definition_fingerprint(&with_nulls).unwrap());
+
+        let with_file_v1 = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Zhixu",
+            "metadata": {"name": "null_parity"},
+            "spec": {
+                "stages": [{
+                    "name": "main",
+                    "source": "buyer",
+                    "fileResources": {"spec": {"version": 1}},
+                    "sendSignals": [{"name": "str"}]
+                }]
+            }
+        });
+        let with_file_v2 = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Zhixu",
+            "metadata": {"name": "null_parity"},
+            "spec": {
+                "stages": [{
+                    "name": "main",
+                    "source": "buyer",
+                    "fileResources": {"spec": {"version": 2}},
+                    "sendSignals": [{"name": "str"}]
+                }]
+            }
+        });
+        let fp_v1 = derive_definition_fingerprint(&with_file_v1).unwrap();
+        let fp_v2 = derive_definition_fingerprint(&with_file_v2).unwrap();
+        assert_ne!(base_fp, fp_v1);
+        assert_ne!(fp_v1, fp_v2);
+    }
+
+    #[test]
+    fn definition_fingerprint_rejects_unsafe_integer_above_js_max_safe_integer() {
+        let unsafe_int_def = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Zhixu",
+            "metadata": {"name": "unsafe_int"},
+            "spec": {
+                "stages": [{
+                    "name": "main",
+                    "source": "buyer",
+                    "fileResources": {"big": 9007199254740993_u64}
+                }]
+            }
+        });
+        let err = derive_definition_fingerprint(&unsafe_int_def).unwrap_err();
+        assert!(
+            matches!(err, CanonicalError::UnsafeInteger { ref token } if token == "9007199254740993"),
+            "expected UnsafeInteger, got {err:?}"
+        );
     }
 
     #[test]
