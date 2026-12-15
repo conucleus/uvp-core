@@ -6,10 +6,11 @@ use chrono::DateTime;
 use serde::Deserialize;
 use serde_json::Value;
 use uvp_hook_dsl::{
-    eval_compiled_hook, evaluate_rpn_rule, evaluate_rpn_rule_wire_json, parse_hook,
-    parse_hook_expr_with_spans, EvalCompiledHookRequest, EvalState, EvaluatedAstNode, Expr, Gate,
-    ParseHookRequest, Profile, RpnError, RpnErrorPayload, RpnEvalResult, RpnInstruction,
-    RpnSignalFact, SignalFact, MAX_HOOK_DELAY_SECONDS, MAX_INSTRUCTION_DEPTH,
+    eval_compiled_hook, evaluate_dock_window, evaluate_hook, evaluate_rpn_rule,
+    evaluate_rpn_rule_wire_json, parse_hook, parse_hook_expr_with_spans, EvalCompiledHookRequest,
+    EvalState, EvaluatedAstNode, Expr, Gate, ParseHookRequest, Profile, RpnError, RpnErrorPayload,
+    RpnEvalResult, RpnInstruction, RpnSignalFact, SignalFact, MAX_HOOK_DELAY_SECONDS,
+    MAX_INSTRUCTION_DEPTH,
 };
 
 const CORPUS: &str = include_str!("../../../fixtures/hook/semantics.v1.json");
@@ -119,6 +120,21 @@ fn fact(source_id: &str, signal_id: &str, submitted_at: u64) -> RpnSignalFact {
         source_id: source_id.to_string(),
         signal_id: signal_id.to_string(),
         submitted_at,
+        signal_seq: None,
+    }
+}
+
+fn fact_with_seq(
+    source_id: &str,
+    signal_id: &str,
+    submitted_at: u64,
+    signal_seq: u32,
+) -> RpnSignalFact {
+    RpnSignalFact {
+        source_id: source_id.to_string(),
+        signal_id: signal_id.to_string(),
+        submitted_at,
+        signal_seq: Some(signal_seq),
     }
 }
 
@@ -172,6 +188,7 @@ fn rpn_evaluator_matches_full_semantic_corpus_eval_cases() {
                 source_id: s.source.clone(),
                 signal_id: s.signal_name.clone(),
                 submitted_at: iso_to_unix_seconds(&s.received_at),
+                signal_seq: None,
             })
             .collect();
         let now_secs = iso_to_unix_seconds(&case.now);
@@ -669,4 +686,92 @@ fn rejects_malformed_rpn_and_invalid_inputs_with_exact_error_codes() {
     let bad_wire = evaluate_rpn_rule_wire_json("{\"instructions\":[],\"now\":100}").unwrap_err();
     let payload: RpnErrorPayload = serde_json::from_str(&bad_wire).expect("structured error");
     assert_eq!(payload.code, "INVALID_REQUEST_JSON");
+}
+
+#[test]
+fn evaluate_hook_latches_on_signal_delay_and_same_second_seq_order() {
+    let a_and_not_b = vec![
+        sig("buyer", "a.cmp"),
+        sig("buyer", "b.cmp"),
+        RpnInstruction::Not,
+        RpnInstruction::And { arity: 2 },
+    ];
+    let latched_signal = evaluate_hook(
+        &a_and_not_b,
+        &[fact("buyer", "a.cmp", 10), fact("buyer", "b.cmp", 20)],
+        30,
+    )
+    .expect("A@10, B@20 should latch Ready at (10, 1)");
+    assert_eq!(latched_signal.state, EvalState::Ready);
+    assert_eq!(latched_signal.ready_at, Some(10));
+    assert_eq!(latched_signal.anchor_at, Some(10));
+
+    let delay_and_not_s2 = vec![
+        sig("buyer", "s1.cmp"),
+        RpnInstruction::Delay { delay_seconds: 10 },
+        sig("buyer", "s2.cmp"),
+        RpnInstruction::Not,
+        RpnInstruction::And { arity: 2 },
+    ];
+    let latched_delay = evaluate_hook(
+        &delay_and_not_s2,
+        &[fact("buyer", "s1.cmp", 10), fact("buyer", "s2.cmp", 25)],
+        30,
+    )
+    .expect("delay(s1, 10s) && !s2 with s1@10, s2@25 should latch Ready at (20, 0)");
+    assert_eq!(latched_delay.state, EvalState::Ready);
+    assert_eq!(latched_delay.ready_at, Some(20));
+    assert_eq!(latched_delay.anchor_at, Some(20));
+
+    let same_second_a_first = evaluate_hook(
+        &a_and_not_b,
+        &[
+            fact_with_seq("buyer", "a.cmp", 10, 1),
+            fact_with_seq("buyer", "b.cmp", 10, 2),
+        ],
+        10,
+    )
+    .expect("same-second A(seq=1) before B(seq=2) should latch Ready");
+    assert_eq!(same_second_a_first.state, EvalState::Ready);
+    assert_eq!(same_second_a_first.ready_at, Some(10));
+
+    let same_second_b_first = evaluate_hook(
+        &a_and_not_b,
+        &[
+            fact_with_seq("buyer", "b.cmp", 10, 1),
+            fact_with_seq("buyer", "a.cmp", 10, 2),
+        ],
+        10,
+    )
+    .expect("same-second B(seq=1) before A(seq=2) should latch Impossible");
+    assert_eq!(same_second_b_first.state, EvalState::Impossible);
+}
+
+#[test]
+fn evaluate_dock_window_prioritizes_delay_expiry_over_same_second_veto() {
+    let delay_and_not_s2 = vec![
+        sig("buyer", "s1.cmp"),
+        RpnInstruction::Delay { delay_seconds: 10 },
+        sig("buyer", "s2.cmp"),
+        RpnInstruction::Not,
+        RpnInstruction::And { arity: 2 },
+    ];
+    let res = evaluate_dock_window(
+        &delay_and_not_s2,
+        &[fact("buyer", "s1.cmp", 100), fact("buyer", "s2.cmp", 110)],
+        110,
+    )
+    .expect("delay expiry at T+D precedes veto submitted at T+D");
+    assert_eq!(res.state, EvalState::Ready);
+    assert_eq!(res.ready_at, Some(110));
+    assert_eq!(res.anchor_at, Some(110));
+    assert_eq!(res.expires_at, None);
+
+    let vetoed_before_due = evaluate_dock_window(
+        &delay_and_not_s2,
+        &[fact("buyer", "s1.cmp", 100), fact("buyer", "s2.cmp", 105)],
+        110,
+    )
+    .expect("veto before T+D should latch Impossible");
+    assert_eq!(vetoed_before_due.state, EvalState::Impossible);
 }

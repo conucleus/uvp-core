@@ -197,6 +197,8 @@ pub struct RpnSignalFact {
     pub signal_id: String,
     #[serde(with = "u64_decimal")]
     pub submitted_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signal_seq: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -872,7 +874,7 @@ pub fn evaluate_rpn_rule(
 ) -> std::result::Result<RpnEvalResult, RpnError> {
     let root = decode_rpn_to_ast(instructions)?;
     let fact_map = build_fact_map(signals, now)?;
-    let ast = eval_node(&root, &fact_map, now)?;
+    let ast = eval_node(&root, &fact_map, now, false)?;
     Ok(build_eval_result(ast))
 }
 
@@ -886,6 +888,112 @@ pub fn evaluate_rpn_rule_wire_json(input_json: &str) -> std::result::Result<Stri
     let result = serde_json::from_str::<RpnEvalRequest>(input_json)
         .map_err(|err| RpnError::InvalidRequestJson(err.to_string()))
         .and_then(|req| evaluate_rpn_rule_request(&req));
+    encode_rpn_eval_wire_json(result)
+}
+
+fn collect_referenced_event_keys(
+    node: &RpnAstNode,
+    facts: &BTreeMap<(String, String), (u64, u32)>,
+    event_keys: &mut BTreeSet<(u64, u32)>,
+) {
+    match node {
+        RpnAstNode::Signal {
+            source_id,
+            signal_id,
+            ..
+        } => {
+            let key = normalized_key(source_id, signal_id);
+            if let Some(&event_key) = facts.get(&key) {
+                event_keys.insert(event_key);
+            }
+        }
+        RpnAstNode::Not(inner) | RpnAstNode::Delay { expr: inner, .. } => {
+            collect_referenced_event_keys(inner, facts, event_keys);
+        }
+        RpnAstNode::And(terms) | RpnAstNode::Or(terms) => {
+            for term in terms {
+                collect_referenced_event_keys(term, facts, event_keys);
+            }
+        }
+    }
+}
+
+pub fn evaluate_hook(
+    instructions: &[RpnInstruction],
+    signals: &[RpnSignalFact],
+    now: u64,
+) -> std::result::Result<RpnEvalResult, RpnError> {
+    let root = decode_rpn_to_ast(instructions)?;
+    let fact_map = build_fact_map_with_seq(signals, now)?;
+
+    let mut event_key_set = BTreeSet::new();
+    collect_referenced_event_keys(&root, &fact_map, &mut event_key_set);
+    let event_keys: Vec<(u64, u32)> = event_key_set.into_iter().collect();
+
+    let mut ast: Option<EvaluatedAstNode> = None;
+    let mut next_delay_due: Option<u64> = None;
+    let mut current_key: (u64, u32) = (0, 0);
+    let mut has_evaluated = false;
+    let mut event_idx: usize = 0;
+    let max_steps = instructions.len() + 1;
+
+    for _ in 0..max_steps {
+        let mut next_key: Option<(u64, u32)> = event_keys.get(event_idx).copied();
+
+        if has_evaluated {
+            if let Some(due) = next_delay_due {
+                if due <= now {
+                    let delay_key = (due, 0);
+                    if delay_key > current_key && next_key.is_none_or(|k| delay_key < k) {
+                        next_key = Some(delay_key);
+                    }
+                }
+            }
+        }
+
+        let Some(eval_key) = next_key else {
+            break;
+        };
+
+        if event_keys.get(event_idx).copied() == Some(eval_key) {
+            event_idx += 1;
+        }
+
+        current_key = eval_key;
+        has_evaluated = true;
+        let evaluated = eval_node_at_key(&root, &fact_map, current_key)?;
+        next_delay_due = min_active_delay_due(&evaluated);
+        let terminal = matches!(evaluated.state(), EvalState::Impossible | EvalState::Ready);
+        ast = Some(evaluated);
+        if terminal {
+            break;
+        }
+    }
+
+    let now_key = (now, u32::MAX);
+    let final_ast = match ast {
+        Some(evaluated)
+            if matches!(evaluated.state(), EvalState::Impossible | EvalState::Ready)
+                || current_key >= now_key =>
+        {
+            evaluated
+        }
+        _ => eval_node_at_key(&root, &fact_map, now_key)?,
+    };
+
+    Ok(build_eval_result(final_ast))
+}
+
+pub fn evaluate_hook_request(
+    request: &RpnEvalRequest,
+) -> std::result::Result<RpnEvalResult, RpnError> {
+    evaluate_hook(&request.instructions, &request.signals, request.now)
+}
+
+pub fn evaluate_hook_wire_json(input_json: &str) -> std::result::Result<String, String> {
+    let result = serde_json::from_str::<RpnEvalRequest>(input_json)
+        .map_err(|err| RpnError::InvalidRequestJson(err.to_string()))
+        .and_then(|req| evaluate_hook_request(&req));
     encode_rpn_eval_wire_json(result)
 }
 
@@ -959,14 +1067,17 @@ pub fn evaluate_dock_window(
     let mut next_delay_due: Option<u64> = None;
     let mut current_time: u64 = 0;
     let mut ts_idx: usize = 0;
+    let mut last_was_delay = false;
     let max_steps = instructions.len() + 1;
 
     for _ in 0..max_steps {
         let mut next_time: Option<u64> = timestamps.get(ts_idx).copied();
+        let mut is_delay_step = false;
 
         if let Some(due) = next_delay_due {
-            if due > current_time && due <= now && next_time.is_none_or(|t| due < t) {
+            if due > current_time && due <= now && next_time.is_none_or(|t| due <= t) {
                 next_time = Some(due);
+                is_delay_step = true;
             }
         }
 
@@ -974,12 +1085,13 @@ pub fn evaluate_dock_window(
             break;
         };
 
-        if timestamps.get(ts_idx).copied() == Some(eval_time) {
+        if !is_delay_step && timestamps.get(ts_idx).copied() == Some(eval_time) {
             ts_idx += 1;
         }
 
         current_time = eval_time;
-        let evaluated = eval_node(&root, &fact_map, current_time)?;
+        last_was_delay = is_delay_step;
+        let evaluated = eval_node(&root, &fact_map, current_time, is_delay_step)?;
         next_delay_due = min_active_delay_due(&evaluated);
         let terminal = is_dock_window_terminal(&evaluated);
         ast = Some(evaluated);
@@ -989,8 +1101,12 @@ pub fn evaluate_dock_window(
     }
 
     let mut final_ast = match ast {
-        Some(evaluated) if is_dock_window_terminal(&evaluated) || current_time >= now => evaluated,
-        _ => eval_node(&root, &fact_map, now)?,
+        Some(evaluated)
+            if is_dock_window_terminal(&evaluated) || (current_time >= now && !last_was_delay) =>
+        {
+            evaluated
+        }
+        _ => eval_node(&root, &fact_map, now, false)?,
     };
 
     if final_ast.state() == EvalState::Ready && is_dock_window_terminal(&final_ast) {
@@ -1070,10 +1186,10 @@ fn normalized_key(source_id: &str, signal_id: &str) -> (String, String) {
     )
 }
 
-fn build_fact_map(
+fn build_fact_map_with_seq(
     signals: &[RpnSignalFact],
     now: u64,
-) -> std::result::Result<BTreeMap<(String, String), u64>, RpnError> {
+) -> std::result::Result<BTreeMap<(String, String), (u64, u32)>, RpnError> {
     let mut map = BTreeMap::new();
     for fact in signals {
         validate_signal_identity(&fact.source_id, &fact.signal_id)?;
@@ -1086,16 +1202,27 @@ fn build_fact_map(
         if fact.submitted_at > now {
             continue;
         }
+        let event_key = (fact.submitted_at, fact.signal_seq.unwrap_or(1));
         let key = normalized_key(&fact.source_id, &fact.signal_id);
         map.entry(key)
-            .and_modify(|existing: &mut u64| {
-                if fact.submitted_at < *existing {
-                    *existing = fact.submitted_at;
+            .and_modify(|existing: &mut (u64, u32)| {
+                if event_key < *existing {
+                    *existing = event_key;
                 }
             })
-            .or_insert(fact.submitted_at);
+            .or_insert(event_key);
     }
     Ok(map)
+}
+
+fn build_fact_map(
+    signals: &[RpnSignalFact],
+    now: u64,
+) -> std::result::Result<BTreeMap<(String, String), u64>, RpnError> {
+    Ok(build_fact_map_with_seq(signals, now)?
+        .into_iter()
+        .map(|(k, (ts, _))| (k, ts))
+        .collect())
 }
 
 fn decode_rpn_to_ast(instructions: &[RpnInstruction]) -> std::result::Result<RpnAstNode, RpnError> {
@@ -1277,7 +1404,51 @@ fn eval_node(
     node: &RpnAstNode,
     facts: &BTreeMap<(String, String), u64>,
     now: u64,
+    signal_exclusive: bool,
 ) -> std::result::Result<EvaluatedAstNode, RpnError> {
+    eval_node_with_lookup(
+        node,
+        &|source_id, signal_id| {
+            let key = normalized_key(source_id, signal_id);
+            facts.get(&key).copied().filter(|&ts| {
+                if signal_exclusive {
+                    ts < now
+                } else {
+                    ts <= now
+                }
+            })
+        },
+        now,
+    )
+}
+
+fn eval_node_at_key(
+    node: &RpnAstNode,
+    facts: &BTreeMap<(String, String), (u64, u32)>,
+    eval_key: (u64, u32),
+) -> std::result::Result<EvaluatedAstNode, RpnError> {
+    eval_node_with_lookup(
+        node,
+        &|source_id, signal_id| {
+            let key = normalized_key(source_id, signal_id);
+            facts
+                .get(&key)
+                .copied()
+                .filter(|&sig_key| sig_key <= eval_key)
+                .map(|(ts, _)| ts)
+        },
+        eval_key.0,
+    )
+}
+
+fn eval_node_with_lookup<F>(
+    node: &RpnAstNode,
+    lookup_signal: &F,
+    now: u64,
+) -> std::result::Result<EvaluatedAstNode, RpnError>
+where
+    F: Fn(&str, &str) -> Option<u64>,
+{
     match node {
         RpnAstNode::Signal {
             source_id,
@@ -1285,8 +1456,7 @@ fn eval_node(
             source,
             signal_name,
         } => {
-            let key = normalized_key(source_id, signal_id);
-            let submitted_at = facts.get(&key).copied().filter(|&ts| ts <= now);
+            let submitted_at = lookup_signal(source_id, signal_id);
             let val = eval_signal_value(submitted_at);
             Ok(EvaluatedAstNode::Signal {
                 source_id: source_id.clone(),
@@ -1301,7 +1471,7 @@ fn eval_node(
             })
         }
         RpnAstNode::Not(inner) => {
-            let evaluated = eval_node(inner, facts, now)?;
+            let evaluated = eval_node_with_lookup(inner, lookup_signal, now)?;
             let val = eval_not_value(evaluated.eval_value());
             Ok(EvaluatedAstNode::Not {
                 state: val.state,
@@ -1315,7 +1485,7 @@ fn eval_node(
             delay_seconds,
             expr,
         } => {
-            let evaluated = eval_node(expr, facts, now)?;
+            let evaluated = eval_node_with_lookup(expr, lookup_signal, now)?;
             let val =
                 eval_delay_value(evaluated.eval_value(), *delay_seconds, now).map_err(|err| {
                     match err {
@@ -1343,7 +1513,7 @@ fn eval_node(
         RpnAstNode::And(terms) => {
             let mut evaluated_terms = Vec::with_capacity(terms.len());
             for term in terms {
-                evaluated_terms.push(eval_node(term, facts, now)?);
+                evaluated_terms.push(eval_node_with_lookup(term, lookup_signal, now)?);
             }
             let term_values: Vec<RpnEvalValue<u64>> = evaluated_terms
                 .iter()
@@ -1361,7 +1531,7 @@ fn eval_node(
         RpnAstNode::Or(terms) => {
             let mut evaluated_terms = Vec::with_capacity(terms.len());
             for term in terms {
-                evaluated_terms.push(eval_node(term, facts, now)?);
+                evaluated_terms.push(eval_node_with_lookup(term, lookup_signal, now)?);
             }
             let term_values: Vec<RpnEvalValue<u64>> = evaluated_terms
                 .iter()

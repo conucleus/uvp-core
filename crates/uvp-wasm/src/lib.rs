@@ -12,6 +12,15 @@ pub fn evaluate_rpn_rule_json(input_json: &str) -> Result<String, JsValue> {
     evaluate_rpn_rule_wire(input_json).map_err(|err_json| JsValue::from_str(&err_json))
 }
 
+pub fn evaluate_hook_wire(input_json: &str) -> Result<String, String> {
+    uvp_hook_dsl::evaluate_hook_wire_json(input_json)
+}
+
+#[wasm_bindgen]
+pub fn evaluate_hook_json(input_json: &str) -> Result<String, JsValue> {
+    evaluate_hook_wire(input_json).map_err(|err_json| JsValue::from_str(&err_json))
+}
+
 pub fn evaluate_dock_window_wire(input_json: &str) -> Result<String, String> {
     uvp_hook_dsl::evaluate_dock_window_wire_json(input_json)
 }

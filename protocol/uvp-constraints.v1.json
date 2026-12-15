@@ -504,31 +504,7 @@
       "sources": {
         "ts": "packages/compiler/src/onchain/validate/hooks.ts validateOnchainCompiledHooks（对齐 UVPStateMachine._validateHook 的合法 op 集）"
       },
-      "ruling": "单线登记：op 闭集当前只有 TS artifact 边界与 Solidity 契约（uint8 op + _validateHook）持有；rust/go 不校验该层。"
-    },
-    {
-      "id": "plan-dependencies-max-count",
-      "area": "onchain-plan",
-      "target": "整计划去重后的 dependency key 总数",
-      "constraint": {
-        "type": "integer_range",
-        "params": {
-          "min": 1,
-          "max": 1024
-        }
-      },
-      "error": {
-        "rust": null,
-        "go": null,
-        "ts": "exceed the contract limit 1024 (commitPlan reverts TooManyDependencies)"
-      },
-      "applies": [
-        "ts"
-      ],
-      "sources": {
-        "ts": "packages/compiler/src/onchain/validate/limits.ts MAX_PLAN_DEPENDENCIES = 1024（镜像 UVPStateMachine.MAX_PLAN_DEPENDENCIES，reverts TooManyDependencies）"
-      },
-      "ruling": "单线登记：MAX_PLAN_DEPENDENCIES=1024 权威在 Solidity 契约 UVPStateMachine，TS preflight 同口径预检；rust/go 编译线无此上限。"
+      "ruling": "单线登记：op 闭集当前只有 TS artifact 边界与 Solidity 契约（uint8 op + UVPHookEvaluator）持有；rust/go 不校验该层。"
     },
     {
       "id": "stage-trigger-static-plain-executor",
@@ -618,7 +594,7 @@
         "params": {
           "min": 0,
           "max": 512,
-          "scope": "链上每 hook 注册进 plan.hookIds，512 恰为合约 MAX_PLAN_DEPENDENCIES=1024 的一半（每钩平均 ≥2 个依赖键的余量）"
+          "scope": "编译期按定义封顶全定义 receiveSignals 通道（hooks）总数，与链上单合约 Pull 模型的 Merkle 化 hooksRoot 互补"
         }
       },
       "error": {
@@ -632,7 +608,7 @@
       "sources": {
         "rust": "crates/uvp-compiler/src/validate/mod.rs MAX_HOOKS"
       },
-      "ruling": "单线登记（编译计数闸）：与合约侧每计划依赖键上限（TooManyDependencies，见 rule plan-dependencies-max-count）同族不同面——本闸在编译期按定义收口，不替代注册期计数。"
+      "ruling": "单线登记（编译计数闸）：在编译期按定义封顶 hooks 总数；链上单合约 Pull 模型仅存 hooksRoot，无整计划依赖键计数上限，单 Hook 求值上限见 UVPHookEvaluator。"
     }
   ],
   "rejectionSurfaces": [
@@ -648,7 +624,7 @@
     },
     {
       "id": "hook-delay-upper-bound",
-      "surface": "DELAY delaySeconds > MAX_HOOK_DELAY_SECONDS（1825d）revert HookDelayTooLong（UVPStateMachine._validateHook）",
+      "surface": "DELAY delaySeconds > MAX_HOOK_DELAY_SECONDS（1825d）revert InvalidInstruction（UVPHookEvaluator）",
       "mirrors": {
         "rust": "mirrored:rule hook-delay-seconds-range",
         "go": "mirrored:rule hook-delay-seconds-range",
@@ -657,20 +633,11 @@
     },
     {
       "id": "delay-positive-anchor-invariant",
-      "surface": "DELAY 操作数须含正向信号锚点（hasPosAnchor）；order-trigger hook 禁 DELAY——违者 revert InvalidInstruction（UVPStateMachine._validateHook）",
+      "surface": "DELAY 操作数须含正向信号锚点（hasPosAnchor）；order-trigger hook 禁 DELAY——违者 revert InvalidInstruction（UVPHookEvaluator）",
       "mirrors": {
         "rust": "mirrored（uvp-hook-dsl validate_anchors 编译期 + uvp-replay delay_value 求值期复验）",
         "go": "inherit-ffi（pkg/hookdsl 经 uvp-core FFI 继承）",
         "ts": "mirrored（onchain-hook-plan validateInstructions 栈机镜像：order-trigger×DELAY、DELAY 缺正锚）"
-      }
-    },
-    {
-      "id": "plan-dependency-count",
-      "surface": "整计划去重 dependency key 总数 > 1024 revert TooManyDependencies（UVPStateMachine）",
-      "mirrors": {
-        "rust": "none",
-        "go": "none",
-        "ts": "mirrored:rule plan-dependencies-max-count"
       }
     },
     {
