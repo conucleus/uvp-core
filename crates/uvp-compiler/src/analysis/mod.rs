@@ -1,6 +1,5 @@
 //! 轨中立 IR 编译入口：共享校验 + hook IR + trigger 集 + signal capabilities + admissions，
-//! 按 `Profile::{CloudCompat, EvmStrict}` 参数化（仅 `EvmStrict` 跑链上阶段激活门与
-//! `Compatibility::Portable` 门）。
+//! 按 `Profile::{CloudCompat, EvmStrict}` 参数化。
 
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,22 +8,12 @@ use uvp_model::ZhixuSendSignal;
 
 use crate::lower::{normalize_platform_value, parse_hook_for_profile, value_str, StageEntry};
 use crate::validate::{
-    valid_identifier_part, valid_signal_declaration, validate_onchain_stage_activation,
-    validate_shared_definition,
+    valid_identifier_part, valid_signal_declaration, validate_shared_definition,
 };
-use crate::{join_issues_bounded, CompilerError, Result};
+use crate::{CompilerError, Result};
 
 pub fn compile_zhixu(definition_value: &Value, profile: Profile) -> Result<Value> {
     let validated = validate_shared_definition(definition_value, profile)?;
-    if profile == Profile::EvmStrict {
-        let activation_issues =
-            validate_onchain_stage_activation(&validated.stage_entries);
-        if !activation_issues.is_empty() {
-            return Err(CompilerError::Issues(join_issues_bounded(
-                &activation_issues,
-            )));
-        }
-    }
 
     let platform = normalize_platform_value(&validated.definition.spec.platform)?;
 

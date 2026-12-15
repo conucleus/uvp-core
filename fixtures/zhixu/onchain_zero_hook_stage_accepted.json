@@ -1,5 +1,5 @@
 {
-  "name": "on-chain zero-hook stage is rejected even with a static executor",
+  "name": "on-chain zero-hook stage compiles without receiveSignals or trigger",
   "semanticVersion": "uvp.semantic.v1",
   "target": "analyze",
   "portable": true,
@@ -34,6 +34,7 @@
     }
   },
   "expect": {
-    "errorContains": "compiles to zero hooks"
+    "platform": "evm",
+    "hookIds": []
   }
 }

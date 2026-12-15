@@ -605,7 +605,7 @@ fn rejects_dynamic_stage_without_selected_stages_anchor() {
 }
 
 #[test]
-fn rejects_zero_hook_stage_on_chain_targets_but_not_cloud() {
+fn accepts_zero_hook_stage_on_both_chain_and_cloud() {
     let definition = json!({
         "apiVersion": "uvp/v0",
         "kind": "Zhixu",
@@ -622,13 +622,12 @@ fn rejects_zero_hook_stage_on_chain_targets_but_not_cloud() {
         }
     });
 
-    let error = compile_chain(&definition)
-        .expect_err("zero-hook stage must stay rejected on the chain targets");
-    assert!(
-        error.to_string().contains("compiles to zero hooks"),
-        "{error}"
-    );
-    compile_cloud(&definition).expect("cloud target has no on-chain materialization gate");
+    let chain = compile_chain(&definition)
+        .expect("chain target accepts zero-hook stage on parity with cloud");
+    let cloud = compile_cloud(&definition)
+        .expect("cloud target accepts zero-hook stage");
+    assert_eq!(chain["stages"][0]["hooks"], json!([]));
+    assert_eq!(cloud["stages"][0]["hooks"], json!([]));
 }
 
 #[test]
@@ -1276,7 +1275,7 @@ fn explicit_trigger_stages_analyze_without_implicit_entry() {
 }
 
 #[test]
-fn stage_without_receive_signals_or_trigger_is_rejected_even_if_first_with_str() {
+fn stage_with_str_does_not_synthesize_implicit_entry_trigger_or_hook() {
     let definition = json!({
         "apiVersion": "uvp/v0",
         "kind": "Zhixu",
@@ -1295,12 +1294,19 @@ fn stage_without_receive_signals_or_trigger_is_rejected_even_if_first_with_str()
             }]
         }
     });
-    let error = compile_chain(&definition)
-        .expect_err("a stage with no receiveSignals and no trigger must fail materialization");
-    assert!(
-        error
-            .to_string()
-            .contains("entry declares no receiveSignals and no trigger and compiles to zero hooks"),
-        "unexpected error: {error}"
-    );
+    for (label, analysis) in [
+        (
+            "chain",
+            compile_chain(&definition).expect("chain target accepts zero-hook stage"),
+        ),
+        (
+            "cloud",
+            compile_cloud(&definition).expect("cloud target accepts zero-hook stage"),
+        ),
+    ] {
+        assert!(analysis.get("implicitEntry").is_none(), "{label}");
+        assert!(analysis.get("entryHook").is_none(), "{label}");
+        assert_eq!(analysis["stages"][0]["triggers"], json!([]), "{label}");
+        assert_eq!(analysis["stages"][0]["hooks"], json!([]), "{label}");
+    }
 }

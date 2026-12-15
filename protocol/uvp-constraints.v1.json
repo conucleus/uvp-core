@@ -463,7 +463,7 @@
       "error": {
         "rust": "exceeds the maximum allowed delay of 157680000s；零延时文案 invalid duration",
         "go": "exceeds the maximum allowed delay of 157680000s（经 uvp-core FFI；本地常量 pkg/contractapi MaxDelaySeconds 同值）；零延时文案 invalid duration",
-        "ts": "delaySeconds must be a positive safe integer；上限文案 must not exceed 157680000 (contract MAX_HOOK_DELAY_SECONDS = 1825 days, reverts HookDelayTooLong)"
+        "ts": "delaySeconds must be a positive safe integer；上限文案 must not exceed 157680000 (contract MAX_HOOK_DELAY_SECONDS = 1825 days, reverts InvalidInstruction)"
       },
       "applies": [
         "rust",
@@ -473,9 +473,9 @@
       "sources": {
         "rust": "crates/uvp-hook-dsl/src/parser/mod.rs MAX_DELAY_SECONDS = 1825*24*60*60",
         "go": "pkg/contractapi/delay.go MaxDelaySeconds = 1825*24*60*60（判定在 uvp-core FFI）",
-        "ts": "packages/compiler/src/onchain/validate/limits.ts MAX_ONCHAIN_HOOK_DELAY_SECONDS = 157_680_000（镜像 UVPStateMachine.MAX_HOOK_DELAY_SECONDS，reverts HookDelayTooLong）"
+        "ts": "packages/compiler/src/onchain/validate/limits.ts MAX_ONCHAIN_HOOK_DELAY_SECONDS = 157_680_000（镜像 UVPStateMachine.MAX_HOOK_DELAY_SECONDS，reverts InvalidInstruction）"
       },
-      "ruling": "延时为正整数、上限 1825 天=157680000 秒；三线同值，链上以 HookDelayTooLong 回滚为准。"
+      "ruling": "延时为正整数、上限 1825 天=157680000 秒；三线同值，链上以 InvalidInstruction 回滚为准。"
     },
     {
       "id": "onchain-instruction-op-closed-enum",

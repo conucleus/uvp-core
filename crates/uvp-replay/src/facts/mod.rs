@@ -239,7 +239,7 @@ fn validate_admission_registration_shape(admission: &Value) -> Result<()> {
                 }
                 if delay_seconds > MAX_DELAY_SECONDS {
                     return Err(ReplayError::Message(format!(
-                        "malformed instruction plan: DELAY delaySeconds {delay_seconds} exceeds the maximum allowed delay of {MAX_DELAY_SECONDS}s (1825d) (contract commitPlan reverts HookDelayTooLong)"
+                        "malformed instruction plan: DELAY delaySeconds {delay_seconds} exceeds the maximum allowed delay of {MAX_DELAY_SECONDS}s (1825d) (contract UVPHookEvaluator reverts InvalidInstruction)"
                     )));
                 }
                 if !slot.has_pos_anchor || slot.unanchored_or_inside {
@@ -459,7 +459,7 @@ fn validate_hook_registration_shape(hook: &Value) -> Result<()> {
                 }
                 if delay_seconds > MAX_DELAY_SECONDS {
                     return Err(ReplayError::Message(format!(
-                        "malformed instruction plan: DELAY delaySeconds {delay_seconds} exceeds the maximum allowed delay of {MAX_DELAY_SECONDS}s (1825d) (contract commitPlan reverts HookDelayTooLong)"
+                        "malformed instruction plan: DELAY delaySeconds {delay_seconds} exceeds the maximum allowed delay of {MAX_DELAY_SECONDS}s (1825d) (contract UVPHookEvaluator reverts InvalidInstruction)"
                     )));
                 }
                 if order_trigger {

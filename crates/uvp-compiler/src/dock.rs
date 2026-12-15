@@ -1025,6 +1025,70 @@ mod tests {
     }
 
     #[test]
+    fn dynamic_target_without_receive_signals_compiles_on_both_cloud_and_chain() {
+        let from_def = source_zhixu();
+        let to_def = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Zhixu",
+            "metadata": { "name": "portable_dynamic_target" },
+            "spec": {
+                "platform": { "type": "blockchain" },
+                "stages": [
+                    {
+                        "name": "entry_stage",
+                        "source": "entry",
+                        "executor": { "supplierType": "organization", "supplierID": "sup-entry" },
+                        "selectedStages": ["work_stage"],
+                        "sendSignals": [{ "name": "start", "trigger": true }]
+                    },
+                    {
+                        "name": "work_stage",
+                        "source": "performer",
+                        "sendSignals": [{ "name": "submit" }]
+                    }
+                ]
+            }
+        });
+        crate::compile_zhixu(&to_def, Profile::CloudCompat)
+            .expect("cloud target must compile dynamic stage without receiveSignals");
+        crate::compile_zhixu(&to_def, Profile::EvmStrict)
+            .expect("chain target must compile dynamic stage without receiveSignals");
+
+        let from_uid = "33333333-3333-4333-8333-333333333333";
+        let to_uid = "44444444-4444-4444-8444-444444444444";
+        let published = json!([
+            { "uid": from_uid, "definition": from_def },
+            { "uid": to_uid, "definition": to_def }
+        ]);
+        let dock = json!({
+            "apiVersion": "uvp/v0",
+            "kind": "Dock",
+            "metadata": { "name": "portable-dynamic-dock" },
+            "spec": {
+                "from": { "zhixu": from_uid, "source": "ops" },
+                "to": { "zhixu": to_uid, "stage": "work_stage" },
+                "signalMap": {
+                    "submit": "release.cleared"
+                }
+            }
+        });
+
+        let cloud_artifact = compile_dock_artifact_for_target(&dock, &published, DockTarget::Cloud)
+            .expect("cloud target must compile dock targeting dynamic stage without receiveSignals");
+        let chain_artifact = compile_dock_artifact_for_target(&dock, &published, DockTarget::Chain)
+            .expect("chain target must compile dock targeting dynamic stage without receiveSignals");
+        assert_eq!(cloud_artifact["to"]["stage"], "work_stage");
+        assert_eq!(chain_artifact["to"]["stage"], "work_stage");
+        assert!(
+            cloud_artifact["signalMap"]
+                .as_array()
+                .is_some_and(|entries| !entries.is_empty()),
+            "signalMap must be a non-empty array"
+        );
+        assert_eq!(cloud_artifact["signalMap"], chain_artifact["signalMap"]);
+    }
+
+    #[test]
     fn accepts_same_dsl_published_under_distinct_uuids_and_rejects_duplicate_stage_in_published() {
         let def = target_zhixu();
         let instance_a = "55555555-5555-4555-8555-555555555555";
