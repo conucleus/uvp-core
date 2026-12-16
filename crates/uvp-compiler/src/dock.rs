@@ -1,8 +1,7 @@
 //! Dock（静态 A -> B 时间窗订阅）文档的编译校验与 `uvp.dock.v1` 产物。
-//! `signalMap` 值是 Hook DSL validWhen 表达式（Filter 语义，header source =
-//! from.source）；atoms 的 `targetOrderRelation` 取信号在其所属 plan 里的关系
-//! 值，当前编译器只有 0。目标 Zhixu 零感知 Dock，任何非 birth stage 均可作为
-//! `to.stage`。
+//! `signalMap` 值是 Hook DSL validWhen 表达式（Filter 语义）；atoms 的
+//! `targetOrderRelation` 取信号在其所属 plan 里的关系值，当前编译器只有 0。
+//! 目标 Zhixu 零感知 Dock，任何非 birth stage 均可作为 `to.stage`。
 
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -71,7 +70,6 @@ pub fn compile_dock_artifact_for_target(
 ) -> DockResult<Value> {
     let dock = parse_dock_document(dock_value)?;
     let published = parse_published(published_value)?;
-    let from_source = dock.spec.from.source.as_str();
     let from_zhixu_uid = dock.spec.from.zhixu.as_str();
     let to_zhixu_uid = dock.spec.to.zhixu.as_str();
 
@@ -93,19 +91,6 @@ pub fn compile_dock_artifact_for_target(
     let (Some(from_definition), Some(to_definition)) = (from_definition, to_definition) else {
         return Err(issues);
     };
-
-    if !from_definition
-        .spec
-        .stages
-        .iter()
-        .any(|stage| stage.source == from_source)
-    {
-        issues.push(DockIssue::new(
-            "DK005",
-            "spec.from.source",
-            format!("source {from_source:?} is not declared by any stage of {from_zhixu_uid}"),
-        ));
-    }
 
     let to_stage_name = dock.spec.to.stage.as_str();
     let Some(to_stage) = to_definition
@@ -148,7 +133,6 @@ pub fn compile_dock_artifact_for_target(
     let mut outputs = Vec::new();
     for (signal, expression) in &dock.spec.signal_map {
         match compile_output(
-            &dock,
             from_definition,
             to_stage,
             signal,
@@ -178,15 +162,11 @@ pub fn compile_dock_artifact_for_target(
         "docHash": identity.doc_hash,
         "from": {
             "zhixu": from_zhixu_uid,
-            "source": from_source,
-            "sourceId": uvp_ir::keccak256_utf8_hex(from_source),
         },
         "to": {
             "zhixu": to_zhixu_uid,
             "stage": to_stage.name,
             "stageId": uvp_ir::keccak256_utf8_hex(&to_stage.name),
-            "source": to_stage.source,
-            "sourceId": uvp_ir::keccak256_utf8_hex(&to_stage.source),
         },
         "signalMap": outputs,
     }))
@@ -226,19 +206,6 @@ fn parse_dock_document(value: &Value) -> DockResult<DockDefinition> {
             "DK001",
             "metadata.name",
             "metadata.name must start with an ASCII lowercase letter and contain only ASCII lowercase letters, digits, '_' or '-'",
-        ));
-    }
-    if dock.spec.from.source.trim().is_empty() {
-        issues.push(DockIssue::new(
-            "DK005",
-            "spec.from.source",
-            "from.source must be non-empty",
-        ));
-    } else if dock.spec.from.source != dock.spec.from.source.trim() {
-        issues.push(DockIssue::new(
-            "DK005",
-            "spec.from.source",
-            "from.source must not have surrounding whitespace",
         ));
     }
     if dock.spec.to.stage.trim().is_empty() {
@@ -427,7 +394,6 @@ fn resolve_published<'a>(
 }
 
 fn compile_output(
-    dock: &DockDefinition,
     from_definition: &ZhixuDefinition,
     to_stage: &ZhixuStage,
     signal: &str,
@@ -478,13 +444,11 @@ fn compile_output(
             "validWhen expression must not have surrounding whitespace",
         )]);
     }
-    let from_source = dock.spec.from.source.as_str();
-    let hook = format!("{from_source}::{raw_expression}");
     let parsed = match parse_hook(ParseHookRequest {
         profile: Profile::EvmStrict,
         gate: Gate::Filter,
         hook_name: "DOCK".to_string(),
-        hook,
+        hook: raw_expression.to_string(),
     }) {
         Ok(parsed) => parsed,
         Err(err) => {
@@ -575,17 +539,6 @@ fn compile_output(
             ));
             continue;
         };
-        if stage.source != from_source {
-            issues.push(DockIssue::new(
-                "DK015",
-                &base_path,
-                format!(
-                    "atom {atom:?} belongs to source {:?}, but from.source is {from_source:?}",
-                    stage.source
-                ),
-            ));
-            continue;
-        }
         if !crate::validate::declares_signal_expanding_to(&stage.send_signals, &stage.name, atom) {
             issues.push(DockIssue::new(
                 "DK016",
@@ -595,8 +548,6 @@ fn compile_output(
             continue;
         }
         atoms.push(json!({
-            "source": from_source,
-            "sourceId": uvp_ir::keccak256_utf8_hex(from_source),
             "stage": stage_name,
             "stageId": uvp_ir::keccak256_utf8_hex(stage_name),
             "signal": signal_name,
@@ -611,7 +562,6 @@ fn compile_output(
     Ok(json!({
         "signal": signal,
         "signalId": uvp_ir::keccak256_utf8_hex(&output_signal),
-        "sourceId": uvp_ir::keccak256_utf8_hex(&to_stage.source),
         "stageId": uvp_ir::keccak256_utf8_hex(&to_stage.name),
         "targetOrderRelation": 0,
         "rawExpression": raw_expression,
@@ -638,7 +588,6 @@ mod tests {
                 "stages": [
                     {
                         "name": "intake",
-                        "source": "ops",
                         "sendSignals": [
                             { "name": "started", "trigger": true },
                             { "name": "passed" },
@@ -647,14 +596,12 @@ mod tests {
                     },
                     {
                         "name": "release",
-                        "source": "ops",
                         "sendSignals": [
                             { "name": "cleared" }
                         ]
                     },
                     {
                         "name": "audit",
-                        "source": "auditor",
                         "sendSignals": [
                             { "name": "flagged" }
                         ]
@@ -675,14 +622,12 @@ mod tests {
                 "stages": [
                     {
                         "name": "birth_stage",
-                        "source": "initiator",
                         "sendSignals": [
                             { "name": "created", "trigger": true }
                         ]
                     },
                     {
                         "name": "work_stage",
-                        "source": "performer",
                         "executor": {
                             "supplierType": "organization"
                         },
@@ -717,7 +662,7 @@ mod tests {
             "kind": "Dock",
             "metadata": { "name": "source-to-target" },
             "spec": {
-                "from": { "zhixu": from_uid, "source": "ops" },
+                "from": { "zhixu": from_uid },
                 "to": { "zhixu": to_uid, "stage": "work_stage" },
                 "signalMap": {
                     "start": "intake.passed",
@@ -732,9 +677,10 @@ mod tests {
         let dkid = artifact["dkid"].as_str().unwrap();
         assert!(dkid.starts_with("zd-") && dkid.len() == 35, "{dkid}");
         assert!(artifact["docHash"].as_str().unwrap().starts_with("0x"));
-        assert_eq!(artifact["from"]["source"], "ops");
+        assert_eq!(artifact["from"]["zhixu"], from_uid);
+        assert_eq!(artifact["from"].get("source"), None);
         assert_eq!(artifact["to"]["stage"], "work_stage");
-        assert_eq!(artifact["to"]["source"], "performer");
+        assert_eq!(artifact["to"].get("source"), None);
 
         let outputs = artifact["signalMap"].as_array().unwrap();
         assert_eq!(outputs.len(), 3);
@@ -783,7 +729,7 @@ mod tests {
             "kind": "Dock",
             "metadata": { "name": "bad-birth-target" },
             "spec": {
-                "from": { "zhixu": from_uid, "source": "ops" },
+                "from": { "zhixu": from_uid },
                 "to": { "zhixu": to_uid, "stage": "birth_stage" },
                 "signalMap": {
                     "created": "intake.passed"
@@ -799,32 +745,14 @@ mod tests {
     }
 
     #[test]
-    fn rejects_missing_from_source_with_dk005_and_missing_to_stage_with_dk006() {
+    fn rejects_missing_to_stage_with_dk006() {
         let (from_uid, to_uid, published) = published_pair();
-        let missing_source = json!({
-            "apiVersion": "uvp/v0",
-            "kind": "Dock",
-            "metadata": { "name": "bad-source" },
-            "spec": {
-                "from": { "zhixu": from_uid, "source": "ghost_source" },
-                "to": { "zhixu": to_uid, "stage": "work_stage" },
-                "signalMap": {
-                    "start": "intake.passed"
-                }
-            }
-        });
-        let source_issues = compile_dock_artifact(&missing_source, &published).unwrap_err();
-        assert!(
-            source_issues.iter().any(|issue| issue.code == "DK005"),
-            "expected DK005, got {source_issues:?}"
-        );
-
         let missing_stage = json!({
             "apiVersion": "uvp/v0",
             "kind": "Dock",
             "metadata": { "name": "bad-stage" },
             "spec": {
-                "from": { "zhixu": from_uid, "source": "ops" },
+                "from": { "zhixu": from_uid },
                 "to": { "zhixu": to_uid, "stage": "ghost_stage" },
                 "signalMap": {
                     "start": "intake.passed"
@@ -839,7 +767,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_undeclared_or_misowned_atoms_with_exact_dk_codes() {
+    fn rejects_undeclared_or_unknown_stage_atoms_with_exact_dk_codes() {
         let (from_uid, to_uid, published) = published_pair();
 
         let undeclared_signal = json!({
@@ -847,7 +775,7 @@ mod tests {
             "kind": "Dock",
             "metadata": { "name": "undeclared-atom" },
             "spec": {
-                "from": { "zhixu": from_uid, "source": "ops" },
+                "from": { "zhixu": from_uid },
                 "to": { "zhixu": to_uid, "stage": "work_stage" },
                 "signalMap": {
                     "start": "intake.nonexistent"
@@ -860,30 +788,12 @@ mod tests {
             "expected DK016, got {issues_16:?}"
         );
 
-        let wrong_source_atom = json!({
-            "apiVersion": "uvp/v0",
-            "kind": "Dock",
-            "metadata": { "name": "wrong-source-atom" },
-            "spec": {
-                "from": { "zhixu": from_uid, "source": "ops" },
-                "to": { "zhixu": to_uid, "stage": "work_stage" },
-                "signalMap": {
-                    "start": "audit.flagged"
-                }
-            }
-        });
-        let issues_15 = compile_dock_artifact(&wrong_source_atom, &published).unwrap_err();
-        assert!(
-            issues_15.iter().any(|issue| issue.code == "DK015"),
-            "expected DK015, got {issues_15:?}"
-        );
-
         let unknown_stage_atom = json!({
             "apiVersion": "uvp/v0",
             "kind": "Dock",
             "metadata": { "name": "unknown-stage-atom" },
             "spec": {
-                "from": { "zhixu": from_uid, "source": "ops" },
+                "from": { "zhixu": from_uid },
                 "to": { "zhixu": to_uid, "stage": "work_stage" },
                 "signalMap": {
                     "start": "ghost.passed"
@@ -905,7 +815,7 @@ mod tests {
             "kind": "Dock",
             "metadata": { "name": "self-ref" },
             "spec": {
-                "from": { "zhixu": to_uid, "source": "performer" },
+                "from": { "zhixu": to_uid },
                 "to": { "zhixu": to_uid, "stage": "work_stage" },
                 "signalMap": {
                     "submit": "work_stage.submit"
@@ -958,7 +868,6 @@ mod tests {
             for (actual, exp) in actual_outputs.iter().zip(expected_outputs.iter()) {
                 assert_eq!(actual["signal"], exp["signal"], "{name}: signal");
                 assert_eq!(actual["signalId"], exp["signalId"], "{name}: signalId");
-                assert_eq!(actual["sourceId"], exp["sourceId"], "{name}: sourceId");
                 assert_eq!(actual["stageId"], exp["stageId"], "{name}: stageId");
                 assert_eq!(actual["atoms"], exp["atoms"], "{name}: atoms");
             }
@@ -977,15 +886,13 @@ mod tests {
                 "stages": [
                     {
                         "name": "entry_stage",
-                        "source": "entry",
                         "executor": { "supplierType": "organization", "supplierID": "sup-entry" },
                         "selectedStages": ["work_stage"],
                         "sendSignals": [{ "name": "start", "trigger": true }]
                     },
                     {
                         "name": "work_stage",
-                        "source": "performer",
-                        "receiveSignals": { "WATCH": "entry::entry_stage.start" },
+                        "receiveSignals": { "WATCH": "entry_stage.start" },
                         "sendSignals": [{ "name": "submit" }]
                     }
                 ]
@@ -1004,7 +911,7 @@ mod tests {
             "kind": "Dock",
             "metadata": { "name": "cross-track-dynamic-dock" },
             "spec": {
-                "from": { "zhixu": from_uid, "source": "ops" },
+                "from": { "zhixu": from_uid },
                 "to": { "zhixu": to_uid, "stage": "work_stage" },
                 "signalMap": {
                     "submit": "release.cleared"
@@ -1036,14 +943,12 @@ mod tests {
                 "stages": [
                     {
                         "name": "entry_stage",
-                        "source": "entry",
                         "executor": { "supplierType": "organization", "supplierID": "sup-entry" },
                         "selectedStages": ["work_stage"],
                         "sendSignals": [{ "name": "start", "trigger": true }]
                     },
                     {
                         "name": "work_stage",
-                        "source": "performer",
                         "sendSignals": [{ "name": "submit" }]
                     }
                 ]
@@ -1065,7 +970,7 @@ mod tests {
             "kind": "Dock",
             "metadata": { "name": "portable-dynamic-dock" },
             "spec": {
-                "from": { "zhixu": from_uid, "source": "ops" },
+                "from": { "zhixu": from_uid },
                 "to": { "zhixu": to_uid, "stage": "work_stage" },
                 "signalMap": {
                     "submit": "release.cleared"
@@ -1102,7 +1007,7 @@ mod tests {
             "kind": "Dock",
             "metadata": { "name": "same-dsl-two-instances" },
             "spec": {
-                "from": { "zhixu": instance_a, "source": "performer" },
+                "from": { "zhixu": instance_a },
                 "to": { "zhixu": instance_b, "stage": "work_stage" },
                 "signalMap": {
                     "submit": "work_stage.submit"
@@ -1121,8 +1026,8 @@ mod tests {
             "spec": {
                 "platform": { "type": "blockchain" },
                 "stages": [
-                    { "name": "work_stage", "source": "performer", "sendSignals": [{ "name": "start" }] },
-                    { "name": "work_stage", "source": "performer", "sendSignals": [{ "name": "submit" }] }
+                    { "name": "work_stage", "sendSignals": [{ "name": "start" }] },
+                    { "name": "work_stage", "sendSignals": [{ "name": "submit" }] }
                 ]
             }
         });
@@ -1140,10 +1045,6 @@ mod tests {
     #[test]
     fn enforces_96_instruction_limit_on_chain_and_allows_97_on_cloud() {
         let (from_uid, to_uid, published) = published_pair();
-        // 48 negated signals + 1 positive signal in an AND expression:
-        // 1 (AND) + 48 * 2 (NOT + SIGNAL) + 1 (SIGNAL) = 98? Wait:
-        // Let's make exact 97 instructions:
-        // 47 * 2 (~intake.rejected -> NOT + SIGNAL = 94) + 2 (intake.passed, release.cleared = 2) + 1 (AND) = 97 instructions!
         let mut terms = vec!["intake.passed", "release.cleared"];
         terms.extend(std::iter::repeat("~intake.rejected").take(47));
         let expr_97 = terms.join(" & ");
@@ -1152,7 +1053,7 @@ mod tests {
             "kind": "Dock",
             "metadata": { "name": "instr-97-boundary" },
             "spec": {
-                "from": { "zhixu": from_uid, "source": "ops" },
+                "from": { "zhixu": from_uid },
                 "to": { "zhixu": to_uid, "stage": "work_stage" },
                 "signalMap": {
                     "submit": expr_97

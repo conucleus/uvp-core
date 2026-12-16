@@ -43,21 +43,19 @@ struct EvalExpect {
     expires_at: Option<String>,
 }
 
-fn lower_expr_to_rpn(source: &str, expr: &Expr, out: &mut Vec<RpnInstruction>) {
+fn lower_expr_to_rpn(expr: &Expr, out: &mut Vec<RpnInstruction>) {
     match expr {
         Expr::Signal(signal_name) => out.push(RpnInstruction::Signal {
-            source_id: source.to_string(),
             signal_id: signal_name.clone(),
-            source: Some(source.to_string()),
             signal_name: Some(signal_name.clone()),
         }),
         Expr::Not(inner) => {
-            lower_expr_to_rpn(source, inner, out);
+            lower_expr_to_rpn(inner, out);
             out.push(RpnInstruction::Not);
         }
         Expr::And(terms) => {
             for term in terms {
-                lower_expr_to_rpn(source, term, out);
+                lower_expr_to_rpn(term, out);
             }
             out.push(RpnInstruction::And {
                 arity: u16::try_from(terms.len()).expect("test arity fits u16"),
@@ -65,7 +63,7 @@ fn lower_expr_to_rpn(source: &str, expr: &Expr, out: &mut Vec<RpnInstruction>) {
         }
         Expr::Or(terms) => {
             for term in terms {
-                lower_expr_to_rpn(source, term, out);
+                lower_expr_to_rpn(term, out);
             }
             out.push(RpnInstruction::Or {
                 arity: u16::try_from(terms.len()).expect("test arity fits u16"),
@@ -76,7 +74,7 @@ fn lower_expr_to_rpn(source: &str, expr: &Expr, out: &mut Vec<RpnInstruction>) {
             duration_seconds,
             ..
         } => {
-            lower_expr_to_rpn(source, expr, out);
+            lower_expr_to_rpn(expr, out);
             out.push(RpnInstruction::Delay {
                 delay_seconds: u64::try_from(*duration_seconds).expect("positive delay"),
             });
@@ -106,32 +104,23 @@ fn gate_from_str(value: &Option<String>) -> Gate {
     }
 }
 
-fn sig(source_id: &str, signal_id: &str) -> RpnInstruction {
+fn sig(signal_id: &str) -> RpnInstruction {
     RpnInstruction::Signal {
-        source_id: source_id.to_string(),
         signal_id: signal_id.to_string(),
-        source: Some(source_id.to_string()),
         signal_name: Some(signal_id.to_string()),
     }
 }
 
-fn fact(source_id: &str, signal_id: &str, submitted_at: u64) -> RpnSignalFact {
+fn fact(signal_id: &str, submitted_at: u64) -> RpnSignalFact {
     RpnSignalFact {
-        source_id: source_id.to_string(),
         signal_id: signal_id.to_string(),
         submitted_at,
         signal_seq: None,
     }
 }
 
-fn fact_with_seq(
-    source_id: &str,
-    signal_id: &str,
-    submitted_at: u64,
-    signal_seq: u32,
-) -> RpnSignalFact {
+fn fact_with_seq(signal_id: &str, submitted_at: u64, signal_seq: u32) -> RpnSignalFact {
     RpnSignalFact {
-        source_id: source_id.to_string(),
         signal_id: signal_id.to_string(),
         submitted_at,
         signal_seq: Some(signal_seq),
@@ -166,7 +155,6 @@ fn rpn_evaluator_matches_full_semantic_corpus_eval_cases() {
                 .signals
                 .iter()
                 .map(|s| SignalFact {
-                    source: s.source.clone(),
                     signal_name: s.signal_name.clone(),
                     received_at: s.received_at.clone(),
                 })
@@ -178,14 +166,12 @@ fn rpn_evaluator_matches_full_semantic_corpus_eval_cases() {
         let (hook_expr, _) = parse_hook_expr_with_spans(&case.hook)
             .unwrap_or_else(|err| panic!("{} failed to parse expr: {err}", case.name));
         let mut instructions = Vec::new();
-        lower_expr_to_rpn(&hook_expr.source, &hook_expr.condition, &mut instructions);
+        lower_expr_to_rpn(&hook_expr.condition, &mut instructions);
 
         let rpn_signals: Vec<RpnSignalFact> = case
             .signals
             .iter()
-            .filter(|s| !s.source.is_empty())
             .map(|s| RpnSignalFact {
-                source_id: s.source.clone(),
                 signal_id: s.signal_name.clone(),
                 submitted_at: iso_to_unix_seconds(&s.received_at),
                 signal_seq: None,
@@ -245,9 +231,6 @@ fn rpn_evaluator_matches_full_semantic_corpus_eval_cases() {
 
 #[test]
 fn lossless_ast_preserves_every_node_state_for_decaying_veto_and_nested_branches() {
-    let src_mixed = format!("0x{}", "AaBb".repeat(16));
-    let src_lower = format!("0x{}", "aabb".repeat(16));
-    let src_upper = format!("0X{}", "AABB".repeat(16));
     let sig1_mixed = format!("0x{}", "11Aa".repeat(16));
     let sig1_lower = format!("0x{}", "11aa".repeat(16));
     let sig2 = format!("0x{}", "2222".repeat(16));
@@ -255,23 +238,23 @@ fn lossless_ast_preserves_every_node_state_for_decaying_veto_and_nested_branches
     let sig4 = format!("0x{}", "4444".repeat(16));
 
     let instructions = vec![
-        sig(&src_mixed, &sig1_mixed),
-        sig(&src_mixed, &sig2),
+        sig(&sig1_mixed),
+        sig(&sig2),
         RpnInstruction::And { arity: 2 },
-        sig(&src_mixed, &sig3),
+        sig(&sig3),
         RpnInstruction::Or { arity: 2 },
         RpnInstruction::Delay { delay_seconds: 10 },
-        sig(&src_mixed, &sig4),
+        sig(&sig4),
         RpnInstruction::Delay { delay_seconds: 25 },
         RpnInstruction::Not,
         RpnInstruction::And { arity: 2 },
     ];
 
     let signals = vec![
-        fact(&src_lower, &sig1_lower, 100),
-        fact(&src_upper, &sig2, 135),
-        fact(&src_lower, &sig3, 120),
-        fact(&src_lower, &sig4, 125),
+        fact(&sig1_lower, 100),
+        fact(&sig2, 135),
+        fact(&sig3, 120),
+        fact(&sig4, 125),
     ];
 
     let result = evaluate_rpn_rule(&instructions, &signals, 140).expect("valid nested rule");
@@ -353,31 +336,29 @@ fn lossless_ast_preserves_every_node_state_for_decaying_veto_and_nested_branches
 
 #[test]
 fn multi_branch_or_and_duplicate_fact_reduction_follow_canonical_semantics() {
-    let src_mixed = format!("0x{}", "AaBb".repeat(16));
-    let src_lower = format!("0x{}", "aabb".repeat(16));
-    let src_upper = format!("0X{}", "AABB".repeat(16));
     let sig_a_mixed = format!("0x{}", "AaCc".repeat(16));
     let sig_a_lower = format!("0x{}", "aacc".repeat(16));
+    let sig_a_upper = format!("0X{}", "AACC".repeat(16));
 
     let or_two_vetoes = vec![
-        sig(&src_mixed, &sig_a_mixed),
-        sig("buyer", "v1.cmp"),
+        sig(&sig_a_mixed),
+        sig("v1.cmp"),
         RpnInstruction::Delay { delay_seconds: 5 },
         RpnInstruction::Not,
         RpnInstruction::And { arity: 2 },
-        sig("buyer", "b.cmp"),
-        sig("buyer", "v2.cmp"),
+        sig("b.cmp"),
+        sig("v2.cmp"),
         RpnInstruction::Delay { delay_seconds: 10 },
         RpnInstruction::Not,
         RpnInstruction::And { arity: 2 },
         RpnInstruction::Or { arity: 2 },
     ];
     let signals = vec![
-        fact(&src_upper, &sig_a_mixed, 200),
-        fact(&src_lower, &sig_a_lower, 100),
-        fact("buyer", "b.cmp", 101),
-        fact("buyer", "v1.cmp", 100),
-        fact("buyer", "v2.cmp", 100),
+        fact(&sig_a_upper, 200),
+        fact(&sig_a_lower, 100),
+        fact("b.cmp", 101),
+        fact("v1.cmp", 100),
+        fact("v2.cmp", 100),
     ];
     let res = evaluate_rpn_rule(&or_two_vetoes, &signals, 102).expect("valid OR");
     assert_eq!(res.state, EvalState::Ready);
@@ -386,31 +367,20 @@ fn multi_branch_or_and_duplicate_fact_reduction_follow_canonical_semantics() {
     assert_eq!(res.expires_at, Some(110));
 
     let plaintext_case_miss = evaluate_rpn_rule(
-        &[sig("StageA", "StageA.Done")],
-        &[
-            fact("stagea", "StageA.Done", 100),
-            fact("StageA", "stagea.done", 100),
-            fact("STAGEA", "STAGEA.DONE", 100),
-        ],
+        &[sig("StageA.Done")],
+        &[fact("stagea.done", 100), fact("STAGEA.DONE", 100)],
         120,
     )
     .expect("plaintext identifiers stay case-sensitive");
     assert_eq!(plaintext_case_miss.state, EvalState::NeedsMore);
 
-    let short_hex_case_miss = evaluate_rpn_rule(
-        &[sig("0xAaBb", "0x11Aa")],
-        &[fact("0xaabb", "0x11aa", 100)],
-        120,
-    )
-    .expect("non-bytes32 short hex strings stay case-sensitive");
+    let short_hex_case_miss = evaluate_rpn_rule(&[sig("0x11Aa")], &[fact("0x11aa", 100)], 120)
+        .expect("non-bytes32 short hex strings stay case-sensitive");
     assert_eq!(short_hex_case_miss.state, EvalState::NeedsMore);
 
     let plaintext_exact_hit = evaluate_rpn_rule(
-        &[sig("StageA", "StageA.Done")],
-        &[
-            fact("StageA", "StageA.Done", 200),
-            fact("StageA", "StageA.Done", 100),
-        ],
+        &[sig("StageA.Done")],
+        &[fact("StageA.Done", 200), fact("StageA.Done", 100)],
         120,
     )
     .expect("exact plaintext identifier matches and takes earliest timestamp");
@@ -418,17 +388,13 @@ fn multi_branch_or_and_duplicate_fact_reduction_follow_canonical_semantics() {
     assert_eq!(plaintext_exact_hit.ready_at, Some(100));
 
     let filter_unanchored_vs_anchored = vec![
-        sig("buyer", "x.cmp"),
+        sig("x.cmp"),
         RpnInstruction::Not,
-        sig("buyer", "b.cmp"),
+        sig("b.cmp"),
         RpnInstruction::Or { arity: 2 },
     ];
-    let res2 = evaluate_rpn_rule(
-        &filter_unanchored_vs_anchored,
-        &[fact("buyer", "b.cmp", 55)],
-        60,
-    )
-    .expect("valid filter OR");
+    let res2 = evaluate_rpn_rule(&filter_unanchored_vs_anchored, &[fact("b.cmp", 55)], 60)
+        .expect("valid filter OR");
     assert_eq!(res2.state, EvalState::Ready);
     assert_eq!(res2.anchor_at, Some(55));
     assert_eq!(res2.ready_at, Some(55));
@@ -437,14 +403,11 @@ fn multi_branch_or_and_duplicate_fact_reduction_follow_canonical_semantics() {
 
 #[test]
 fn u64_max_boundary_and_overflow_never_wrap_or_panic() {
-    let instructions = vec![
-        sig("buyer", "pay.cmp"),
-        RpnInstruction::Delay { delay_seconds: 5 },
-    ];
+    let instructions = vec![sig("pay.cmp"), RpnInstruction::Delay { delay_seconds: 5 }];
 
     let overflow_err = evaluate_rpn_rule(
         &instructions,
-        &[fact("buyer", "pay.cmp", u64::MAX - 4)],
+        &[fact("pay.cmp", u64::MAX - 4)],
         u64::MAX,
     )
     .expect_err("anchor + delay > u64::MAX must error");
@@ -459,7 +422,7 @@ fn u64_max_boundary_and_overflow_never_wrap_or_panic() {
 
     let max_wait = evaluate_rpn_rule(
         &instructions,
-        &[fact("buyer", "pay.cmp", u64::MAX - 5)],
+        &[fact("pay.cmp", u64::MAX - 5)],
         u64::MAX - 1,
     )
     .expect("exact u64::MAX dueAt must succeed");
@@ -469,11 +432,11 @@ fn u64_max_boundary_and_overflow_never_wrap_or_panic() {
 
     let wire_req = serde_json::json!({
         "instructions": [
-            { "op": "SIGNAL", "sourceId": "buyer", "signalId": "pay.cmp" },
+            { "op": "SIGNAL", "signalId": "pay.cmp" },
             { "op": "DELAY", "delaySeconds": "5" }
         ],
         "signals": [
-            { "sourceId": "buyer", "signalId": "pay.cmp", "submittedAt": (u64::MAX - 5).to_string() }
+            { "signalId": "pay.cmp", "submittedAt": (u64::MAX - 5).to_string() }
         ],
         "now": u64::MAX.to_string()
     })
@@ -504,13 +467,12 @@ fn rejects_malformed_rpn_and_invalid_inputs_with_exact_error_codes() {
     );
     assert_eq!(err.code(), "STACK_UNDERFLOW");
 
-    let err =
-        evaluate_rpn_rule(&[sig("buyer", "a.cmp"), sig("buyer", "b.cmp")], &[], 100).unwrap_err();
+    let err = evaluate_rpn_rule(&[sig("a.cmp"), sig("b.cmp")], &[], 100).unwrap_err();
     assert_eq!(err, RpnError::InvalidFinalStackDepth { depth: 2 });
     assert_eq!(err.code(), "INVALID_FINAL_STACK_DEPTH");
 
     let err = evaluate_rpn_rule(
-        &[sig("buyer", "a.cmp"), RpnInstruction::And { arity: 1 }],
+        &[sig("a.cmp"), RpnInstruction::And { arity: 1 }],
         &[],
         100,
     )
@@ -525,10 +487,7 @@ fn rejects_malformed_rpn_and_invalid_inputs_with_exact_error_codes() {
     assert_eq!(err.code(), "INVALID_ARITY");
 
     let err = evaluate_rpn_rule(
-        &[
-            sig("buyer", "a.cmp"),
-            RpnInstruction::Delay { delay_seconds: 0 },
-        ],
+        &[sig("a.cmp"), RpnInstruction::Delay { delay_seconds: 0 }],
         &[],
         100,
     )
@@ -538,7 +497,7 @@ fn rejects_malformed_rpn_and_invalid_inputs_with_exact_error_codes() {
 
     let err = evaluate_rpn_rule(
         &[
-            sig("buyer", "a.cmp"),
+            sig("a.cmp"),
             RpnInstruction::Delay {
                 delay_seconds: MAX_HOOK_DELAY_SECONDS + 1,
             },
@@ -558,7 +517,7 @@ fn rejects_malformed_rpn_and_invalid_inputs_with_exact_error_codes() {
 
     let err = evaluate_rpn_rule(
         &[
-            sig("buyer", "a.cmp"),
+            sig("a.cmp"),
             RpnInstruction::Delay { delay_seconds: 5 },
             RpnInstruction::Delay { delay_seconds: 10 },
         ],
@@ -571,8 +530,8 @@ fn rejects_malformed_rpn_and_invalid_inputs_with_exact_error_codes() {
 
     let err = evaluate_rpn_rule(
         &[
-            sig("buyer", "a.cmp"),
-            sig("buyer", "b.cmp"),
+            sig("a.cmp"),
+            sig("b.cmp"),
             RpnInstruction::Delay { delay_seconds: 5 },
             RpnInstruction::Not,
             RpnInstruction::And { arity: 2 },
@@ -586,11 +545,7 @@ fn rejects_malformed_rpn_and_invalid_inputs_with_exact_error_codes() {
     assert_eq!(err.code(), "NESTED_DELAY");
 
     let err = evaluate_rpn_rule(
-        &[
-            sig("buyer", "a.cmp"),
-            RpnInstruction::Not,
-            RpnInstruction::Not,
-        ],
+        &[sig("a.cmp"), RpnInstruction::Not, RpnInstruction::Not],
         &[],
         100,
     )
@@ -600,8 +555,8 @@ fn rejects_malformed_rpn_and_invalid_inputs_with_exact_error_codes() {
 
     let err = evaluate_rpn_rule(
         &[
-            sig("buyer", "a.cmp"),
-            sig("buyer", "b.cmp"),
+            sig("a.cmp"),
+            sig("b.cmp"),
             RpnInstruction::And { arity: 2 },
             RpnInstruction::Not,
         ],
@@ -613,8 +568,8 @@ fn rejects_malformed_rpn_and_invalid_inputs_with_exact_error_codes() {
 
     let err = evaluate_rpn_rule(
         &[
-            sig("buyer", "a.cmp"),
-            sig("buyer", "b.cmp"),
+            sig("a.cmp"),
+            sig("b.cmp"),
             RpnInstruction::Not,
             RpnInstruction::And { arity: 2 },
             RpnInstruction::Delay { delay_seconds: 5 },
@@ -629,7 +584,7 @@ fn rejects_malformed_rpn_and_invalid_inputs_with_exact_error_codes() {
 
     let err = evaluate_rpn_rule(
         &[
-            sig("buyer", "a.cmp"),
+            sig("a.cmp"),
             RpnInstruction::Not,
             RpnInstruction::Delay { delay_seconds: 5 },
         ],
@@ -642,9 +597,9 @@ fn rejects_malformed_rpn_and_invalid_inputs_with_exact_error_codes() {
 
     let err = evaluate_rpn_rule(
         &[
-            sig("buyer", "a.cmp"),
+            sig("a.cmp"),
             RpnInstruction::Not,
-            sig("buyer", "b.cmp"),
+            sig("b.cmp"),
             RpnInstruction::Or { arity: 2 },
             RpnInstruction::Delay { delay_seconds: 5 },
         ],
@@ -657,10 +612,10 @@ fn rejects_malformed_rpn_and_invalid_inputs_with_exact_error_codes() {
 
     let err = evaluate_rpn_rule(
         &[
-            sig("buyer", "c.cmp"),
-            sig("buyer", "a.cmp"),
+            sig("c.cmp"),
+            sig("a.cmp"),
             RpnInstruction::Not,
-            sig("buyer", "b.cmp"),
+            sig("b.cmp"),
             RpnInstruction::Or { arity: 2 },
             RpnInstruction::And { arity: 2 },
             RpnInstruction::Delay { delay_seconds: 5 },
@@ -671,9 +626,9 @@ fn rejects_malformed_rpn_and_invalid_inputs_with_exact_error_codes() {
     .unwrap_err();
     assert_eq!(err, RpnError::DelayUnanchoredOrBranch);
 
-    let mut deep = vec![sig("buyer", "a.cmp")];
+    let mut deep = vec![sig("a.cmp")];
     for i in 0..=MAX_INSTRUCTION_DEPTH {
-        deep.push(sig("buyer", &format!("s{i}.cmp")));
+        deep.push(sig(&format!("s{i}.cmp")));
         deep.push(RpnInstruction::And { arity: 2 });
     }
     let err = evaluate_rpn_rule(&deep, &[], 100).unwrap_err();
@@ -687,16 +642,11 @@ fn rejects_malformed_rpn_and_invalid_inputs_with_exact_error_codes() {
     assert_eq!(err.code(), "MAX_DEPTH_EXCEEDED");
 
     let zero32 = format!("0x{}", "0".repeat(64));
-    let err = evaluate_rpn_rule(&[sig(&zero32, "a.cmp")], &[], 100).unwrap_err();
-    assert_eq!(err, RpnError::ZeroSourceId);
-    assert_eq!(err.code(), "ZERO_SOURCE_ID");
-
-    let err = evaluate_rpn_rule(&[sig("buyer", &zero32)], &[], 100).unwrap_err();
+    let err = evaluate_rpn_rule(&[sig(&zero32)], &[], 100).unwrap_err();
     assert_eq!(err, RpnError::ZeroSignalId);
     assert_eq!(err.code(), "ZERO_SIGNAL_ID");
 
-    let err =
-        evaluate_rpn_rule(&[sig("buyer", "a.cmp")], &[fact("buyer", "a.cmp", 0)], 100).unwrap_err();
+    let err = evaluate_rpn_rule(&[sig("a.cmp")], &[fact("a.cmp", 0)], 100).unwrap_err();
     assert_eq!(err.code(), "ZERO_SIGNAL_TIMESTAMP");
 
     let bad_wire = evaluate_rpn_rule_wire_json("{\"instructions\":[],\"now\":100}").unwrap_err();
@@ -707,14 +657,14 @@ fn rejects_malformed_rpn_and_invalid_inputs_with_exact_error_codes() {
 #[test]
 fn evaluate_hook_latches_on_signal_delay_and_same_second_seq_order() {
     let a_and_not_b = vec![
-        sig("buyer", "a.cmp"),
-        sig("buyer", "b.cmp"),
+        sig("a.cmp"),
+        sig("b.cmp"),
         RpnInstruction::Not,
         RpnInstruction::And { arity: 2 },
     ];
     let latched_signal = evaluate_hook(
         &a_and_not_b,
-        &[fact("buyer", "a.cmp", 10), fact("buyer", "b.cmp", 20)],
+        &[fact("a.cmp", 10), fact("b.cmp", 20)],
         30,
     )
     .expect("A@10, B@20 should latch Ready at (10, 1)");
@@ -723,15 +673,15 @@ fn evaluate_hook_latches_on_signal_delay_and_same_second_seq_order() {
     assert_eq!(latched_signal.anchor_at, Some(10));
 
     let delay_and_not_s2 = vec![
-        sig("buyer", "s1.cmp"),
+        sig("s1.cmp"),
         RpnInstruction::Delay { delay_seconds: 10 },
-        sig("buyer", "s2.cmp"),
+        sig("s2.cmp"),
         RpnInstruction::Not,
         RpnInstruction::And { arity: 2 },
     ];
     let latched_delay = evaluate_hook(
         &delay_and_not_s2,
-        &[fact("buyer", "s1.cmp", 10), fact("buyer", "s2.cmp", 25)],
+        &[fact("s1.cmp", 10), fact("s2.cmp", 25)],
         30,
     )
     .expect("delay(s1, 10s) && !s2 with s1@10, s2@25 should latch Ready at (20, 0)");
@@ -741,10 +691,7 @@ fn evaluate_hook_latches_on_signal_delay_and_same_second_seq_order() {
 
     let same_second_a_first = evaluate_hook(
         &a_and_not_b,
-        &[
-            fact_with_seq("buyer", "a.cmp", 10, 1),
-            fact_with_seq("buyer", "b.cmp", 10, 2),
-        ],
+        &[fact_with_seq("a.cmp", 10, 1), fact_with_seq("b.cmp", 10, 2)],
         10,
     )
     .expect("same-second A(seq=1) before B(seq=2) should latch Ready");
@@ -753,10 +700,7 @@ fn evaluate_hook_latches_on_signal_delay_and_same_second_seq_order() {
 
     let same_second_b_first = evaluate_hook(
         &a_and_not_b,
-        &[
-            fact_with_seq("buyer", "b.cmp", 10, 1),
-            fact_with_seq("buyer", "a.cmp", 10, 2),
-        ],
+        &[fact_with_seq("b.cmp", 10, 1), fact_with_seq("a.cmp", 10, 2)],
         10,
     )
     .expect("same-second B(seq=1) before A(seq=2) should latch Impossible");
@@ -766,15 +710,15 @@ fn evaluate_hook_latches_on_signal_delay_and_same_second_seq_order() {
 #[test]
 fn evaluate_dock_window_prioritizes_delay_expiry_over_same_second_veto() {
     let delay_and_not_s2 = vec![
-        sig("buyer", "s1.cmp"),
+        sig("s1.cmp"),
         RpnInstruction::Delay { delay_seconds: 10 },
-        sig("buyer", "s2.cmp"),
+        sig("s2.cmp"),
         RpnInstruction::Not,
         RpnInstruction::And { arity: 2 },
     ];
     let res = evaluate_dock_window(
         &delay_and_not_s2,
-        &[fact("buyer", "s1.cmp", 100), fact("buyer", "s2.cmp", 110)],
+        &[fact("s1.cmp", 100), fact("s2.cmp", 110)],
         110,
     )
     .expect("delay expiry at T+D precedes veto submitted at T+D");
@@ -785,24 +729,21 @@ fn evaluate_dock_window_prioritizes_delay_expiry_over_same_second_veto() {
 
     let vetoed_before_due = evaluate_dock_window(
         &delay_and_not_s2,
-        &[fact("buyer", "s1.cmp", 100), fact("buyer", "s2.cmp", 105)],
+        &[fact("s1.cmp", 100), fact("s2.cmp", 105)],
         110,
     )
     .expect("veto before T+D should latch Impossible");
     assert_eq!(vetoed_before_due.state, EvalState::Impossible);
 
     let a_and_not_v = vec![
-        sig("buyer", "a.cmp"),
-        sig("buyer", "v.cmp"),
+        sig("a.cmp"),
+        sig("v.cmp"),
         RpnInstruction::Not,
         RpnInstruction::And { arity: 2 },
     ];
     let same_second_a_first = evaluate_dock_window(
         &a_and_not_v,
-        &[
-            fact_with_seq("buyer", "a.cmp", 100, 1),
-            fact_with_seq("buyer", "v.cmp", 100, 2),
-        ],
+        &[fact_with_seq("a.cmp", 100, 1), fact_with_seq("v.cmp", 100, 2)],
         100,
     )
     .expect("same-second A(seq=1) before V(seq=2) should latch Ready");
@@ -812,10 +753,7 @@ fn evaluate_dock_window_prioritizes_delay_expiry_over_same_second_veto() {
 
     let same_second_v_first = evaluate_dock_window(
         &a_and_not_v,
-        &[
-            fact_with_seq("buyer", "v.cmp", 100, 1),
-            fact_with_seq("buyer", "a.cmp", 100, 2),
-        ],
+        &[fact_with_seq("v.cmp", 100, 1), fact_with_seq("a.cmp", 100, 2)],
         100,
     )
     .expect("same-second V(seq=1) before A(seq=2) should latch Impossible");
@@ -825,11 +763,11 @@ fn evaluate_dock_window_prioritizes_delay_expiry_over_same_second_veto() {
 #[test]
 fn evaluate_hook_rejects_root_decaying_veto() {
     let root_veto = vec![
-        sig("buyer", "a.cmp"),
+        sig("a.cmp"),
         RpnInstruction::Delay { delay_seconds: 5 },
         RpnInstruction::Not,
     ];
-    let err = evaluate_hook(&root_veto, &[fact("buyer", "a.cmp", 100)], 200)
+    let err = evaluate_hook(&root_veto, &[fact("a.cmp", 100)], 200)
         .expect_err("root decaying veto must be rejected by Hook validation");
     assert_eq!(err, RpnError::VetoAtRoot);
     assert_eq!(err.code(), "VETO_AT_ROOT");

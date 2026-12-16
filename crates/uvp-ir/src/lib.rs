@@ -99,18 +99,26 @@ fn normalize_stage_defaults(stage: &mut Map<String, Value>) {
     {
         for signal in send_signals {
             if let Some(signal_obj) = signal.as_object_mut() {
-                if let (Some(stage_name), Some(raw_name)) = (
-                    stage_name.as_deref(),
-                    signal_obj.get("name").and_then(Value::as_str),
-                ) {
+                if let Some(raw_name) = signal_obj.get("name").and_then(Value::as_str) {
                     let trimmed = raw_name.trim();
-                    if let Some(rest) = trimmed
-                        .strip_prefix(stage_name)
-                        .and_then(|suffix| suffix.strip_prefix('.'))
-                    {
-                        if !rest.is_empty() && !rest.contains('.') {
-                            signal_obj.insert("name".to_string(), Value::String(rest.to_string()));
+                    let normalized = if let Some(stage_name) = stage_name.as_deref() {
+                        if let Some(rest) = trimmed
+                            .strip_prefix(stage_name)
+                            .and_then(|suffix| suffix.strip_prefix('.'))
+                        {
+                            if !rest.is_empty() && !rest.contains('.') {
+                                rest
+                            } else {
+                                trimmed
+                            }
+                        } else {
+                            trimmed
                         }
+                    } else {
+                        trimmed
+                    };
+                    if normalized != raw_name {
+                        signal_obj.insert("name".to_string(), Value::String(normalized.to_string()));
                     }
                 }
                 if signal_obj
@@ -246,7 +254,7 @@ mod tests {
             "spec": {
                 "platform": {"type": "cloud"},
                 "nucleation": {"id": "n1"},
-                "stages": [{"name": "main", "source": "buyer"}]
+                "stages": [{"name": "main"}]
             }
         });
         let fp = derive_definition_fingerprint(&base).unwrap();
@@ -264,7 +272,7 @@ mod tests {
             "spec": {
                 "platform": {"type": "blockchain", "provider": "eth", "network": "base"},
                 "nucleation": {"id": "n2"},
-                "stages": [{"name": "main", "source": "buyer"}]
+                "stages": [{"name": "main"}]
             }
         });
         assert_eq!(fp, derive_definition_fingerprint(&changed_metadata).unwrap());
@@ -272,7 +280,7 @@ mod tests {
         let stripped_shell = json!({
             "apiVersion": "uvp/v0", "kind": "Zhixu",
             "metadata": {},
-            "spec": {"stages": [{"name": "main", "source": "buyer"}]}
+            "spec": {"stages": [{"name": "main"}]}
         });
         assert_eq!(fp, derive_definition_fingerprint(&stripped_shell).unwrap());
 
@@ -282,13 +290,13 @@ mod tests {
             "spec": {
                 "platform": {"type": "cloud"},
                 "nucleation": {"id": "n1"},
-                "stages": [{"name": "main", "source": "seller"}]
+                "stages": [{"name": "other"}]
             }
         });
         assert_ne!(fp, derive_definition_fingerprint(&changed_logic).unwrap());
 
         let reordered = serde_json::from_str::<Value>(
-            r#"{"spec":{"stages":[{"source":"buyer","name":"main"}],"nucleation":{"id":"n1"},"platform":{"type":"cloud"}},"metadata":{"labels":{"domain":"demo"},"annotations":{"origin":"console"},"name":"weaving_order"},"kind":"Zhixu","apiVersion":"uvp/v0"}"#,
+            r#"{"spec":{"stages":[{"name":"main"}],"nucleation":{"id":"n1"},"platform":{"type":"cloud"}},"metadata":{"labels":{"domain":"demo"},"annotations":{"origin":"console"},"name":"weaving_order"},"kind":"Zhixu","apiVersion":"uvp/v0"}"#,
         )
         .unwrap();
         assert_eq!(fp, derive_definition_fingerprint(&reordered).unwrap());
@@ -305,7 +313,6 @@ mod tests {
                 "nucleation": {"id": "n1"},
                 "stages": [{
                     "name": "main",
-                    "source": "buyer",
                     "sendSignals": [
                         {"name": "str"},
                         {"name": "cmp"}
@@ -322,7 +329,6 @@ mod tests {
                 "nucleation": {"id": "n2"},
                 "stages": [{
                     "name": "main",
-                    "source": "buyer",
                     "selectedStages": [],
                     "fileWriteTargets": [],
                     "receiveSignals": {},
@@ -341,7 +347,6 @@ mod tests {
             "spec": {
                 "stages": [{
                     "name": "main",
-                    "source": "buyer",
                     "fileResources": {},
                     "sendSignals": [
                         {"name": "str"},
@@ -364,7 +369,6 @@ mod tests {
             "spec": {
                 "stages": [{
                     "name": "main",
-                    "source": "buyer",
                     "sendSignals": [
                         {"name": "str", "trigger": true},
                         {"name": "cmp"}
@@ -384,7 +388,6 @@ mod tests {
             "spec": {
                 "stages": [{
                     "name": "main",
-                    "source": "buyer",
                     "sendSignals": [{"name": "str"}]
                 }]
             }
@@ -396,7 +399,6 @@ mod tests {
             "spec": {
                 "stages": [{
                     "name": "main",
-                    "source": "buyer",
                     "executor": null,
                     "fileResources": null,
                     "sendSignals": [{"name": "str", "validWhen": null, "trigger": null}]
@@ -413,7 +415,6 @@ mod tests {
             "spec": {
                 "stages": [{
                     "name": "main",
-                    "source": "buyer",
                     "fileResources": {"spec": {"version": 1}},
                     "sendSignals": [{"name": "str"}]
                 }]
@@ -426,7 +427,6 @@ mod tests {
             "spec": {
                 "stages": [{
                     "name": "main",
-                    "source": "buyer",
                     "fileResources": {"spec": {"version": 2}},
                     "sendSignals": [{"name": "str"}]
                 }]
@@ -447,7 +447,6 @@ mod tests {
             "spec": {
                 "stages": [{
                     "name": "main",
-                    "source": "buyer",
                     "fileResources": {"big": 9007199254740993_u64}
                 }]
             }
@@ -465,25 +464,25 @@ mod tests {
             "apiVersion": "uvp/v0",
             "kind": "Dock",
             "metadata": {"name": "a_to_b", "annotations": {"note": "v1"}, "labels": {"domain": "demo"}},
-            "spec": {"from": {"zhixu": "zx-a", "source": "a"}}
+            "spec": {"from": {"zhixu": "zx-a"}}
         });
         let renamed = json!({
             "apiVersion": "uvp/v0",
             "kind": "Dock",
             "metadata": {"name": "renamed", "annotations": {"note": "v2"}, "labels": {"domain": "other"}},
-            "spec": {"from": {"zhixu": "zx-a", "source": "a"}}
+            "spec": {"from": {"zhixu": "zx-a"}}
         });
         let empty_labels = json!({
             "apiVersion": "uvp/v0",
             "kind": "Dock",
             "metadata": {"name": "a_to_b", "labels": {}},
-            "spec": {"from": {"zhixu": "zx-a", "source": "a"}}
+            "spec": {"from": {"zhixu": "zx-a"}}
         });
         let changed_spec = json!({
             "apiVersion": "uvp/v0",
             "kind": "Dock",
             "metadata": {"name": "a_to_b"},
-            "spec": {"from": {"zhixu": "zx-a", "source": "b"}}
+            "spec": {"from": {"zhixu": "zx-b"}}
         });
         let base = derive_dock_identity(&dock).unwrap();
         let same = derive_dock_identity(&renamed).unwrap();

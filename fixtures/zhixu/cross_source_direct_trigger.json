@@ -1,5 +1,5 @@
 {
-  "name": "cross-source direct trigger consumes another source's signal",
+  "name": "cross-stage direct trigger consumes another stage's signal",
   "semanticVersion": "uvp.semantic.v1",
   "target": "analyze",
   "portable": true,
@@ -19,9 +19,8 @@
       "stages": [
         {
           "name": "listing",
-          "source": "seller",
           "receiveSignals": {
-            "PUBLISH": "seller::listing.seed"
+            "PUBLISH": "listing.seed"
           },
           "sendSignals": [
             {
@@ -38,9 +37,8 @@
         },
         {
           "name": "watch",
-          "source": "buyer",
           "receiveSignals": {
-            "WATCH": "seller::listing.listing_ready"
+            "WATCH": "listing.listing_ready"
           },
           "sendSignals": [
             {

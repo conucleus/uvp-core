@@ -12,7 +12,6 @@ use crate::lower::{
 };
 use crate::{join_issues_bounded, CompilerError, Result};
 
-const MAX_STAGE_SOURCE_BYTES: usize = 36;
 const MAX_SUPPLIER_ID_BYTES: usize = 36;
 const MAX_IDENTIFIER_BYTES: usize = 100;
 const MAX_SIGNAL_NAME_BYTES: usize = 100;
@@ -208,24 +207,6 @@ pub(crate) fn validate_zhixu_shape(definition: &ZhixuDefinition) -> Vec<String> 
             }
         }
         issues.extend(validate_file_write_targets(stage, &stage_names));
-        if stage.source.trim().is_empty() {
-            issues.push(format!(
-                "spec.stages[{stage_index}].source must be non-empty"
-            ));
-        } else {
-            if !is_plain_source_identifier(&stage.source) {
-                issues.push(format!(
-                    "spec.stages[{stage_index}].source must be a plain identifier (ASCII letters, digits, '_' or '-'): {}",
-                    stage.source
-                ));
-            }
-            if stage.source.len() > MAX_STAGE_SOURCE_BYTES {
-                issues.push(format!(
-                    "spec.stages[{stage_index}].source {:?} exceeds {MAX_STAGE_SOURCE_BYTES} bytes",
-                    stage.source
-                ));
-            }
-        }
         if stage.name.len() > MAX_IDENTIFIER_BYTES {
             issues.push(format!(
                 "spec.stages[{stage_index}] identifier {:?} exceeds {MAX_IDENTIFIER_BYTES} bytes (global_stage.stage_identifier)",
@@ -247,13 +228,6 @@ pub(crate) fn validate_zhixu_shape(definition: &ZhixuDefinition) -> Vec<String> 
         }
     }
     issues
-}
-
-fn is_plain_source_identifier(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
 }
 
 fn validate_file_write_targets(stage: &ZhixuStage, stage_names: &BTreeSet<&str>) -> Vec<String> {
@@ -549,17 +523,12 @@ pub(crate) fn validate_receive_signal_keys(
 }
 
 struct SignalReferenceCatalog {
-    local_sources: BTreeSet<String>,
     stages_by_identifier: BTreeMap<String, StageEntry>,
 }
 
 impl SignalReferenceCatalog {
     fn new(entries: &[StageEntry]) -> Self {
         Self {
-            local_sources: entries
-                .iter()
-                .map(|entry| entry.stage.source.clone())
-                .collect(),
             stages_by_identifier: entries
                 .iter()
                 .map(|entry| (entry.stage_identifier.clone(), entry.clone()))
@@ -576,15 +545,7 @@ fn validate_hook_dependency_references(
     let mut issues = Vec::new();
     let mut seen = BTreeSet::new();
     for dependency in &hook.dependencies {
-        let key = format!("{}::{}", dependency.source, dependency.signal_name);
-        if !seen.insert(key) {
-            continue;
-        }
-        if !catalog.local_sources.contains(&dependency.source) {
-            issues.push(format!(
-                "{path} references source {} that is not a declared source in this zhixu",
-                dependency.source
-            ));
+        if !seen.insert(dependency.signal_name.clone()) {
             continue;
         }
         let Some((stage_identifier, signal_name)) = parse_signal_reference(&dependency.signal_name)
@@ -597,13 +558,6 @@ fn validate_hook_dependency_references(
             ));
             continue;
         };
-        if referenced_stage.stage.source != dependency.source {
-            issues.push(format!(
-                "{path} references {stage_identifier} under source {}, but stage source is {}",
-                dependency.source, referenced_stage.stage.source
-            ));
-            continue;
-        }
         if !declares_signal_expanding_to(
             &referenced_stage.stage.send_signals,
             &referenced_stage.stage_identifier,

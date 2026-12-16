@@ -19,12 +19,11 @@
       "stages": [
         {
           "name": "assign",
-          "source": "buyer",
           "selectedStages": [
             "main"
           ],
           "receiveSignals": {
-            "BEGIN": "buyer::assign.self_ready"
+            "BEGIN": "assign.self_ready"
           },
           "sendSignals": [
             {
@@ -41,9 +40,8 @@
         },
         {
           "name": "main",
-          "source": "buyer",
           "receiveSignals": {
-            "GO": "buyer::assign.executor_selected"
+            "GO": "assign.executor_selected"
           },
           "sendSignals": [
             {

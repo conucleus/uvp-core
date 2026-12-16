@@ -34,7 +34,6 @@ struct ParseCase {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ParseExpect {
-    source: String,
     runtime_condition: String,
     normalized_expression: String,
     dependencies: Vec<Value>,
@@ -141,7 +140,6 @@ fn parses_semantic_corpus() {
         .unwrap_or_else(|err| panic!("{} failed to parse: {err}", case.name));
         let output_value = serde_json::to_value(&output).expect("parse output should serialize");
 
-        assert_eq!(output.source, case.expect.source, "{}", case.name);
         assert_eq!(
             output.runtime_condition, case.expect.runtime_condition,
             "{}",
@@ -245,7 +243,7 @@ fn parses_delay_literal_corpus() {
             profile: Profile::CloudCompat,
             gate: Gate::Hook,
             hook_name: "TIMEOUT".to_string(),
-            hook: format!("buyer::(a.cmp + {})", case.literal),
+            hook: format!("(a.cmp + {})", case.literal),
         });
         match case.seconds {
             Some(expected) => {

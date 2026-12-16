@@ -19,9 +19,8 @@
       "stages": [
         {
           "name": "one",
-          "source": "buyer",
           "receiveSignals": {
-            "RUN": "buyer::one.seed"
+            "RUN": "one.seed"
           },
           "sendSignals": [
             {
@@ -38,9 +37,8 @@
         },
         {
           "name": "two",
-          "source": "buyer",
           "receiveSignals": {
-            "RUN": "buyer::two.seed"
+            "RUN": "two.seed"
           },
           "sendSignals": [
             {
@@ -57,9 +55,8 @@
         },
         {
           "name": "three",
-          "source": "buyer",
           "receiveSignals": {
-            "FINISH": "buyer::(one.done & two.done)"
+            "FINISH": "(one.done & two.done)"
           },
           "sendSignals": [
             {

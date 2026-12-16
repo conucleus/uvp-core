@@ -19,13 +19,11 @@ pub(crate) struct OracleState {
 pub(crate) struct OrderTriggerRecord {
     pub(crate) transaction_hash: String,
     pub(crate) trigger_hook_id: Option<String>,
-    pub(crate) source_id: Option<String>,
     pub(crate) signal_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct BirthSignalRecord {
-    pub(crate) source_id: String,
     pub(crate) signal_id: String,
     pub(crate) trigger_hook_ids: Vec<String>,
 }
@@ -147,19 +145,17 @@ fn validate_admission_registration_shape(admission: &Value) -> Result<()> {
                     .unwrap_or("<unknown-signal>")
             )
         });
-    for field in ["sourceId", "signalId"] {
-        match admission.get(field).and_then(Value::as_str) {
-            Some(raw) if !raw.is_empty() && raw == raw.trim() => {}
-            Some(raw) if !raw.trim().is_empty() => {
-                return Err(ReplayError::Message(format!(
-                    "chain oracle admission {label} has leading or trailing whitespace in {field}"
-                )));
-            }
-            _ => {
-                return Err(ReplayError::Message(format!(
-                    "chain oracle admission {label} missing non-empty {field}"
-                )));
-            }
+    match admission.get("signalId").and_then(Value::as_str) {
+        Some(raw) if !raw.is_empty() && raw == raw.trim() => {}
+        Some(raw) if !raw.trim().is_empty() => {
+            return Err(ReplayError::Message(format!(
+                "chain oracle admission {label} has leading or trailing whitespace in signalId"
+            )));
+        }
+        _ => {
+            return Err(ReplayError::Message(format!(
+                "chain oracle admission {label} missing non-empty signalId"
+            )));
         }
     }
     let instructions = admission
@@ -187,7 +183,16 @@ pub(crate) fn parse_chain_instructions(instructions: &[Value]) -> Result<Vec<Cha
     let mut parsed = Vec::with_capacity(instructions.len());
     for instruction in instructions {
         let item = match value_str(instruction, "op")? {
-            "SIGNAL" => ChainInstruction::Signal(instruction),
+            "SIGNAL" => {
+                let signal_key = value_str(instruction, "signalKey")?;
+                if signal_key.trim().is_empty() {
+                    return Err(ReplayError::Message(
+                        "malformed instruction plan: SIGNAL instruction requires non-empty signalKey"
+                            .to_string(),
+                    ));
+                }
+                ChainInstruction::Signal(instruction)
+            }
             "NOT" => ChainInstruction::Not,
             "DELAY" => ChainInstruction::Delay {
                 delay_seconds: value_i64(instruction, "delaySeconds")?,

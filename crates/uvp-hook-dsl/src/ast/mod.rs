@@ -22,7 +22,6 @@ pub enum Expr {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HookExpr {
     pub raw: String,
-    pub source: String,
     pub condition: Expr,
 }
 
@@ -62,15 +61,6 @@ pub(crate) fn validate_hook(expr: &Expr) -> Result<()> {
         return Err(HookError::Message(
             "hook condition must contain at least one positive signal anchor".to_string(),
         ));
-    }
-    if let Expr::Or(terms) = expr {
-        for term in terms {
-            if !has_positive_anchor(term) {
-                return Err(HookError::Message(
-                    "each OR branch must contain a positive signal anchor".to_string(),
-                ));
-            }
-        }
     }
     Ok(())
 }
@@ -218,15 +208,6 @@ fn validate_anchors(expr: &Expr, veto_slot: bool, inside_delay_operand: bool) ->
     }
 }
 
-fn has_positive_anchor(expr: &Expr) -> bool {
-    match expr {
-        Expr::Signal(_) => true,
-        Expr::Not(_) => false,
-        Expr::Delay { expr, .. } => has_positive_anchor(expr),
-        Expr::And(terms) | Expr::Or(terms) => terms.iter().any(has_positive_anchor),
-    }
-}
-
 fn contains_not(expr: &Expr) -> bool {
     match expr {
         Expr::Signal(_) => false,
@@ -354,7 +335,6 @@ pub(crate) fn compatibility_for(_hook: &HookExpr, profile: Profile) -> Compatibi
 pub(crate) fn hook_to_value(hook: &HookExpr) -> Value {
     json!({
         "raw": hook.raw,
-        "source": hook.source,
         "condition": expr_to_value(&hook.condition),
     })
 }

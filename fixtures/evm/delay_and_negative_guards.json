@@ -21,9 +21,8 @@
       "stages": [
         {
           "name": "pay",
-          "source": "buyer",
           "receiveSignals": {
-            "PAY": "buyer::(pay.done +5s) & ~pay.refunded"
+            "PAY": "(pay.done +5s) & ~pay.refunded"
           },
           "sendSignals": [
             {

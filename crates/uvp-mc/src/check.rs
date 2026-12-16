@@ -133,7 +133,7 @@ fn predicate_atoms(vocab: &Vocabulary, raw: &str) -> Vec<usize> {
     vocab
         .predicates
         .get(raw)
-        .map(|decoded| signal_atoms(&decoded.expr, &decoded.source))
+        .map(|decoded| signal_atoms(&decoded.expr))
         .unwrap_or_default()
         .iter()
         .filter_map(|atom| vocab.fact_index.get(atom).copied())
@@ -156,7 +156,7 @@ fn bad_state(vocab: &Vocabulary, max_states: u64, check: &Check) -> Result<Check
     let must: Vec<usize> = vocab
         .predicates
         .get(predicate)
-        .map(|decoded| conjunctive_positive_atoms(&decoded.expr, &decoded.source))
+        .map(|decoded| conjunctive_positive_atoms(&decoded.expr))
         .unwrap_or_default()
         .iter()
         .filter_map(|atom| vocab.fact_index.get(atom).copied())

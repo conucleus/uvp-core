@@ -125,9 +125,7 @@ flowchart LR
 
 补充一个很容易被误解但非常关键的边界：`Zhixu -> Zhixu` 默认不应理解为“父秩序调用子秩序”。更准确的理解是：可以通过静态 Dock 声明单向 `A → B` 的发射条件映射，并在运行期以订单级绑定连接两张既有订单；Dock 只作用于既有订单、不铸单。它们可以共享上下文，也可以隔离上下文；可以相互协同，但不存在天然从属关系。
 
-### 2.2 Source（源）与四类原型形态
-`Source` 是订单因果链的锚点。它决定当前信号和阶段推进属于哪条主线，也决定一次执行通道中的信号归属边界。
-
+### 2.2 四类原型形态
 分馏、撮合、委托、收购是四类跨行业原型形态，统一表达为「同单事实连接 + 出生信号建单 + 静态 Dock 跨秩序订阅」（字段与语法裁决见语言层正本 `uvp-core/docs/zhixu-dsl-grammar.md`）：
 - **石油分馏**：原油进入分馏塔后按沸点切分为汽油、柴油、沥青等产物流，属于“同源分叉”的典型。判定谓词是恒等——“这一桶满了”就是全部判定，不需要等第二路、不需要配对。落地形态 = 出生信号建单：每条进入的出生事实在对应阶段声明为出生信号，以空订单号提交即派生一单并按出生事实幂等登记。分馏因此是撮合的**极限特例**。
 - **交易撮合**：买卖双方订单持续更新，订单簿每次接收到任一侧新报价就重新撮合，属于“并行输入驱动汇聚判断”。撮合语义有一条明文哲学：**配对归执行器**——哪些买方事件与哪些卖方事件属于同一笔成交，只有撮合执行器自己知道。落地形态 = 执行器在自身订单上下文里消费多条事实做配对（引擎不做配对裁决），判定成交后以出生信号创建独立因果链的新订单，或在同一订单内写入结算事实驱动后续阶段。
@@ -136,10 +134,10 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  S["Source: 主源"] --> A["子源 A"]
-  S --> B["子源 B"]
-  S --> C["子源 C"]
-  A --> M["汇聚阶段"]
+  S["主订单（拆单并行）"] --> A["协作订单 A"]
+  S --> B["协作订单 B"]
+  S --> C["协作订单 C"]
+  A --> M["主单汇聚阶段"]
   B --> M
   C --> M
   M --> N["下一主线阶段"]
@@ -180,7 +178,6 @@ flowchart TD
 为避免“术语理解正确但落地口径不一致”，白皮书层面给出统一的概念映射：
 - `Zhixu` -> 可复用的秩序定义对象（静态关系与约束）。
 - `Order` -> 一次运行实例（动态上下文与执行轨迹）。
-- `Source` -> 因果锚点（决定信号归属与汇聚路径）。
 - `Signal` -> 可验证事件（驱动阶段推进的最小触发单元）。
 - `Supplier` -> 可被引用的能力主体身份。
 - `Executor` -> 阶段在订单运行态绑定到的执行角色（指向具体的 `Supplier`，非独立实体）。
@@ -234,8 +231,7 @@ flowchart TD
 本章只给出 DSL 的概念入口与最小示例，帮助读者快速理解“静态关系定义 + 动态订单运行”的核心思路。字段级语法、编译校验、信号契约与表达式求值请见语言层正本 `uvp-core/docs/zhixu-dsl-grammar.md`。
 
 ### 4.1 DSL 概述
-`Zhixu` 用于声明“可复用的静态生产关系”，`Order` 用于承载“单次运行的动态轨迹”。一个阶段的核心构成围绕五个问题展开：
-- 归属哪条因果主线（`source`）；
+`Zhixu` 用于声明“可复用的静态生产关系”，`Order` 用于承载“单次运行的动态轨迹”。一个阶段的核心构成围绕四个问题展开：
 - 由谁执行，以及是否为其他阶段拥有指派权（`executor`、`selectedStages`）；
 - 对外发出哪些标准信号、哪些信号具备建单资格（`sendSignals` 及其出生标记 `trigger`）；
 - 订阅哪些同单信号组合条件（`receiveSignals`）；
@@ -244,7 +240,7 @@ flowchart TD
 其中，阶段是否拥有“为其他阶段指定执行者”的权限，不由静态类型枚举决定，而由 `selectedStages` 显式声明。执行器自发信号即入口，除出生信号外不存在额外的外部直连入口；出生信号以空订单号提交时先过空订单上下文适格检查，再由引擎在运行期生成订单号并按幂等键登记；带订单号提交的出生信号则按普通事实处理。
 
 最小闭环是：
-1. 用 DSL 定义秩序（阶段、信号、执行者边界、source 与选择权关系）。
+1. 用 DSL 定义秩序（阶段、信号、执行者边界与选择权关系）。
 2. 编译器做静态校验并产出对应轨道的可执行注册产物。
 3. 秩序完成注册定稿后，授权执行者提交出生信号创建订单，并在后续阶段按权限持续提交标准信号。
 4. 状态机记录事实、按规则求值条件，并向执行者或下游读面输出可回放状态。
@@ -263,26 +259,23 @@ spec:
   stages:
     # 出生阶段：以空订单号提交 on_deal.closed（trigger: true）即出生一张协调单。
     - name: on_deal
-      source: settlement
       sendSignals: [{name: closed, trigger: true}, {name: str}, {name: cmp}, {name: err}]
       executor:
         supplierType: organization
         supplierID: coordination-executor-001
     # 选择域：协调单就绪后，选择者为下游阶段指派实际执行者。
     - name: assign_executor
-      source: buyer
       selectedStages: ["step1"]
       receiveSignals:
-        PLACE: "settlement::on_deal.str"
+        PLACE: "on_deal.str"
       sendSignals: [{name: str}, {name: executor_selected}, {name: err}]
       executor:
         supplierType: organization
         supplierID: selector-org-001
     # 执行域：被选择的目标阶段（省略 executor 作为运行期动态指派阶段，两轨同构可执行）。
     - name: step1
-      source: buyer
       receiveSignals:
-        GO: "buyer::assign_executor.executor_selected"
+        GO: "assign_executor.executor_selected"
       sendSignals: [{name: str}, {name: validating}, {name: approved}, {name: rejected}, {name: err}]
 ```
 
@@ -515,7 +508,7 @@ UVP 不是“空系统”。一个 UVP 实例要想真正启动并进入可运�
 完整的秩序商店至少应分为四层：
 1. **数据层**：承接 `Zhixu`、`Supplier`、展示元数据、标签、审查状态与引用关系。
 2. **分发层**：提供搜索、筛选、排序、分层展示、版本分发与入口组织能力。
-3. **观察层**：提供 `Zhixu` 视图、`Order` 视图、回放、审计、source 展开与跨秩序观察能力。
+3. **观察层**：提供 `Zhixu` 视图、`Order` 视图、回放、审计与跨秩序观察能力。
 4. **试配层**：在不改动真实 UVP 定义的前提下，让凝结核临时试拼跨秩序静态 Dock 声明草案并校验对齐条件。
 
 ### 9.5 商店与 UVP 的边界

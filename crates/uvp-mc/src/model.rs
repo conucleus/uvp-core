@@ -64,25 +64,13 @@ impl McState {
     }
 }
 
-fn scoped_times(times: &SignalTimes, source: &str) -> SignalTimes {
-    let prefix = format!("{source}::");
-    times
-        .iter()
-        .filter_map(|(fact, dt)| {
-            fact.strip_prefix(&prefix)
-                .map(|signal| (signal.to_string(), *dt))
-        })
-        .collect()
-}
-
 pub fn eval_state(
     decoded: &DecodedCompiledHook,
     times: &SignalTimes,
     now: i64,
 ) -> Result<EvalState> {
-    let scoped = scoped_times(times, &decoded.source);
     decoded
-        .eval(&scoped, epoch_to_dt(now))
+        .eval(times, epoch_to_dt(now))
         .map(|outcome| outcome.state)
         .map_err(|err| McError::Message(format!("evaluate {err}")))
 }
@@ -124,12 +112,10 @@ fn delay_deadlines(
     let now_dt = epoch_to_dt(now);
     for site in delay_sites {
         let operand = DecodedCompiledHook {
-            source: site.source.clone(),
             expr: site.operand.clone(),
         };
-        let scoped = scoped_times(times, &site.source);
         let outcome = operand
-            .eval(&scoped, now_dt)
+            .eval(times, now_dt)
             .map_err(|err| McError::Message(format!("evaluate delay operand: {err}")))?;
         if outcome.state != EvalState::Ready {
             let dur_ms = site.duration_seconds.saturating_mul(MS_PER_SEC);

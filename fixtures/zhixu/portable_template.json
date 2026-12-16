@@ -19,9 +19,8 @@
       "stages": [
         {
           "name": "pay",
-          "source": "buyer",
           "receiveSignals": {
-            "SETTLE": "buyer::pay.done"
+            "SETTLE": "pay.done"
           },
           "sendSignals": [
             {

@@ -19,9 +19,8 @@
       "stages": [
         {
           "name": "loose",
-          "source": "buyer",
           "receiveSignals": {
-            "MATCH": "buyer::loose.ack"
+            "MATCH": "loose.ack"
           },
           "sendSignals": [
             {

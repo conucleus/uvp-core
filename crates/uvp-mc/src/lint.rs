@@ -67,7 +67,7 @@ pub fn lint(vocab: &Vocabulary, checks: &[Check]) -> Result<LintReport> {
             let Some(raw) = raw else { continue };
             match vocab.predicates.get(raw) {
                 Some(decoded) => {
-                    for atom in signal_atoms(&decoded.expr, &decoded.source) {
+                    for atom in signal_atoms(&decoded.expr) {
                         if !vocab.declared.contains(&atom) {
                             findings.push(LintFinding {
                                 severity: Severity::Error,

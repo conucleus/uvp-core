@@ -21,9 +21,8 @@
       "stages": [
         {
           "name": "hold",
-          "source": "buyer",
           "receiveSignals": {
-            "LOCK": "buyer::hold.locked"
+            "LOCK": "hold.locked"
           },
           "sendSignals": [
             {

@@ -319,8 +319,8 @@ mod tests {
         })
     }
 
-    const READY_FIRST: &str = "src::b.ready & ~b.rejected";
-    const HOLD: &str = "src::b.approved + 1h & ~b.rejected";
+    const READY_FIRST: &str = "b.ready & ~b.rejected";
+    const HOLD: &str = "b.approved + 1h & ~b.rejected";
 
     #[test]
     fn terminal_ready_absorbs_late_negative_dependency() {
@@ -369,7 +369,7 @@ mod tests {
     #[test]
     fn unexpired_wait_closes_as_wait_at_now() {
         let outcome = walk(
-            "src::b.approved + 1h",
+            "b.approved + 1h",
             &[("b.approved", "2026-04-27T00:00:00.000Z".to_string())],
             "2026-04-27T00:30:00.000Z",
         )
@@ -381,7 +381,7 @@ mod tests {
     #[test]
     fn matured_wait_without_poke_closes_terminal_at_now() {
         let outcome = walk(
-            "src::b.approved + 1h",
+            "b.approved + 1h",
             &[("b.approved", iso(3 * 3600))],
             &iso(0),
         )
@@ -410,7 +410,7 @@ mod tests {
 
     #[test]
     fn out_of_order_facts_are_normalized_into_the_same_walk() {
-        let hook = "src::b.approved + 2h";
+        let hook = "b.approved + 2h";
         let ordered = walk(
             hook,
             &[("b.approved", iso(10000)), ("b.approved", iso(5000))],
@@ -433,7 +433,7 @@ mod tests {
     #[test]
     fn or_delay_shortening_refreshes_decision_at() {
         let outcome = walk(
-            "src::(a.start + 4h | b.fast + 1h) & ~c.cancel",
+            "(a.start + 4h | b.fast + 1h) & ~c.cancel",
             &[
                 ("a.start", iso(10800)),
                 ("b.fast", iso(7200)),
@@ -448,7 +448,7 @@ mod tests {
     #[test]
     fn negative_after_exact_due_does_not_cancel_matured_delay() {
         let outcome = walk(
-            "src::b.approved + 5s & ~b.rejected",
+            "b.approved + 5s & ~b.rejected",
             &[
                 ("b.approved", "2026-04-27T00:00:00.000Z".to_string()),
                 ("b.rejected", "2026-04-27T00:00:05.001Z".to_string()),
@@ -466,7 +466,7 @@ mod tests {
             ("b.rejected", "2026-04-27T00:00:05.000Z".to_string()),
         ];
         let at_due = walk(
-            "src::b.approved + 5s & ~b.rejected",
+            "b.approved + 5s & ~b.rejected",
             &facts,
             "2026-04-27T00:00:05.000Z",
         )
@@ -474,7 +474,7 @@ mod tests {
         assert_eq!(at_due.status, STATUS_READY);
 
         let after_due = walk(
-            "src::b.approved + 5s & ~b.rejected",
+            "b.approved + 5s & ~b.rejected",
             &facts,
             "2026-04-27T00:00:10.000Z",
         )
@@ -482,7 +482,7 @@ mod tests {
         assert_eq!(after_due.status, STATUS_READY);
 
         let positive_at_due = walk(
-            "src::b.approved + 5s & b.confirmed",
+            "b.approved + 5s & b.confirmed",
             &[
                 ("b.approved", "2026-04-27T00:00:00.000Z".to_string()),
                 ("b.confirmed", "2026-04-27T00:00:05.000Z".to_string()),
@@ -496,7 +496,7 @@ mod tests {
     #[test]
     fn unrelated_fact_before_due_with_negative_keeps_cxl() {
         let outcome = walk(
-            "src::b.approved + 5s & ~b.rejected",
+            "b.approved + 5s & ~b.rejected",
             &[
                 ("b.approved", "2026-04-27T00:00:00.000Z".to_string()),
                 ("b.unrelated", "2026-04-27T00:00:04.999Z".to_string()),
@@ -510,7 +510,7 @@ mod tests {
 
     #[test]
     fn replay_adjudicates_at_exact_due_without_maturity_slack() {
-        let hook = "src::(a.start + 5s) & ~(c.veto + 5s)";
+        let hook = "(a.start + 5s) & ~(c.veto + 5s)";
         let facts = [
             ("a.start", "2026-04-27T00:00:00.000Z".to_string()),
             ("c.veto", "2026-04-27T00:00:00.0005Z".to_string()),
@@ -536,7 +536,7 @@ mod tests {
     #[test]
     fn wait_shifting_to_later_deadline_replaces_stale_due_at() {
         let outcome = walk(
-            "src::((a.start + 10s) & ~a.cancel) | (b.fast & ~b.veto) | (c.slow + 60s)",
+            "((a.start + 10s) & ~a.cancel) | (b.fast & ~b.veto) | (c.slow + 60s)",
             &[
                 ("a.start", "2026-04-27T00:00:00.000Z".to_string()),
                 ("c.slow", "2026-04-27T00:00:00.000Z".to_string()),
@@ -553,14 +553,14 @@ mod tests {
     #[test]
     fn malformed_ast_fails_loudly() {
         let err = replay_compiled_hook(CloudReplayRequest {
-            ast: json!({"condition": {"kind": "signal", "signalName": "a.b"}}),
+            ast: json!({"bogus": 1, "condition": {"kind": "signal", "signalName": "a.b"}}),
             gate: None,
             facts: vec![],
             now: iso(0),
         })
         .unwrap_err();
         assert!(
-            err.to_string().contains("missing field") || err.to_string().contains("source"),
+            err.to_string().contains("unsupported field"),
             "unexpected error: {err}"
         );
     }
@@ -585,7 +585,7 @@ mod tests {
             profile: Profile::CloudCompat,
             gate: Gate::Filter,
             hook_name: "DOCK".to_string(),
-            hook: "src::~(b.cancel + 5s)".to_string(),
+            hook: "~(b.cancel + 5s)".to_string(),
         })
         .expect("filter expression must compile")
         .ast;
@@ -627,7 +627,7 @@ mod tests {
 
     #[test]
     fn nested_and_wait_does_not_wake_early_for_decaying_veto_expiry() {
-        let hook = "src::(a.s + 10s) & ~(v.s + 15s) & (c.s + 20s)";
+        let hook = "(a.s + 10s) & ~(v.s + 15s) & (c.s + 20s)";
         let t0 = "2026-04-27T00:00:00.000Z".to_string();
         let facts = [("a.s", t0.clone()), ("v.s", t0.clone()), ("c.s", t0)];
 

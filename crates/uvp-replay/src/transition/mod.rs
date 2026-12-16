@@ -21,19 +21,15 @@ pub(crate) fn verify_order_trigger_consistency(
     birth: &BirthSignalRecord,
     mismatches: &mut Vec<Value>,
 ) {
-    let source_mismatch = trigger
-        .source_id
-        .as_deref()
-        .is_some_and(|expected| expected != birth.source_id);
     let signal_mismatch = trigger
         .signal_id
         .as_deref()
-        .is_some_and(|expected| expected != birth.signal_id);
+        .is_some_and(|expected| !expected.eq_ignore_ascii_case(&birth.signal_id));
     let hook_mismatch = trigger
         .trigger_hook_id
         .as_deref()
         .is_some_and(|expected| !birth.trigger_hook_ids.iter().any(|id| id == expected));
-    if source_mismatch || signal_mismatch || hook_mismatch {
+    if signal_mismatch || hook_mismatch {
         mismatches.push(json!({
             "hook": format!(
                 "{plan_id}::{order_id}::{}",
@@ -43,9 +39,7 @@ pub(crate) fn verify_order_trigger_consistency(
             "reason": "order-trigger-mismatch",
             "eventName": "OrderTriggered",
             "triggerHookId": trigger.trigger_hook_id,
-            "triggerSourceId": trigger.source_id,
             "triggerSignalId": trigger.signal_id,
-            "birthSourceId": birth.source_id,
             "birthSignalId": birth.signal_id,
             "birthTriggerHookIds": birth.trigger_hook_ids,
         }));
@@ -75,15 +69,15 @@ pub(crate) fn record_signal_submitted(
     if order.signals.contains_key(&signal_key) {
         return Ok(());
     }
-    let source_id = value_str(event, "sourceId")?;
     let signal_id = value_str(event, "signalId")?;
     let submitted_at = value_str(event, "submittedAt")?;
 
     if let Some(admissions) = plan.get("admissions").and_then(Value::as_array) {
         for admission in admissions {
-            let matches_signal = admission.get("sourceId").and_then(Value::as_str)
-                == Some(source_id)
-                && admission.get("signalId").and_then(Value::as_str) == Some(signal_id);
+            let matches_signal = admission
+                .get("signalId")
+                .and_then(Value::as_str)
+                .is_some_and(|expected| expected.eq_ignore_ascii_case(signal_id));
             if !matches_signal {
                 continue;
             }
@@ -92,7 +86,7 @@ pub(crate) fn record_signal_submitted(
                 .and_then(Value::as_array)
                 .ok_or_else(|| {
                     ReplayError::Message(format!(
-                        "chain oracle admission for ({source_id}, {signal_id}) missing instructions"
+                        "chain oracle admission for {signal_id} missing instructions"
                     ))
                 })?;
             let evaluated = evaluate_instructions(order, instructions, submitted_at)?;
@@ -106,7 +100,6 @@ pub(crate) fn record_signal_submitted(
                     "occurrence": 0,
                     "reason": "admission-rejected",
                     "eventName": "SignalSubmitted",
-                    "sourceId": source_id,
                     "signalId": signal_id,
                     "signalKey": signal_key,
                     "evaluatedState": evaluated.state,
@@ -120,7 +113,6 @@ pub(crate) fn record_signal_submitted(
     let birth_channel = order.signals.is_empty();
     let mut signal_record = json!({
         "eventId": chain_event_id(event)?,
-        "sourceId": source_id,
         "signalId": signal_id,
         "signalKey": signal_key,
         "senderId": value_str(event, "senderId")?,
@@ -146,10 +138,8 @@ pub(crate) fn record_signal_submitted(
     order.signals.insert(signal_key.clone(), signal_record);
 
     if birth_channel {
-        let trigger_hook_ids =
-            collect_trigger_hook_ids(&plan, &signal_key, source_id, signal_id)?;
+        let trigger_hook_ids = collect_trigger_hook_ids(&plan, &signal_key, signal_id)?;
         let birth = BirthSignalRecord {
-            source_id: source_id.to_string(),
             signal_id: signal_id.to_string(),
             trigger_hook_ids,
         };
@@ -280,7 +270,7 @@ fn parse_optional_signal_seq(event: &Value) -> Result<Option<u32>> {
     }
 }
 
-fn hook_matches_signal(hook: &Value, signal_key: &str, source_id: &str, signal_id: &str) -> bool {
+fn hook_matches_signal(hook: &Value, signal_key: &str, signal_id: &str) -> bool {
     let Some(instructions) = hook.get("instructions").and_then(Value::as_array) else {
         return false;
     };
@@ -295,24 +285,14 @@ fn hook_matches_signal(hook: &Value, signal_key: &str, source_id: &str, signal_i
         {
             return true;
         }
-        let same_source = instruction
-            .get("sourceId")
-            .and_then(Value::as_str)
-            .is_some_and(|candidate| candidate.eq_ignore_ascii_case(source_id));
-        let same_signal = instruction
+        instruction
             .get("signalId")
             .and_then(Value::as_str)
-            .is_some_and(|candidate| candidate.eq_ignore_ascii_case(signal_id));
-        same_source && same_signal
+            .is_some_and(|candidate| candidate.eq_ignore_ascii_case(signal_id))
     })
 }
 
-fn collect_trigger_hook_ids(
-    plan: &Value,
-    signal_key: &str,
-    source_id: &str,
-    signal_id: &str,
-) -> Result<Vec<String>> {
+fn collect_trigger_hook_ids(plan: &Value, signal_key: &str, signal_id: &str) -> Result<Vec<String>> {
     let hooks = plan
         .get("compiledHooks")
         .and_then(Value::as_array)
@@ -321,9 +301,7 @@ fn collect_trigger_hook_ids(
         })?;
     let mut trigger_hook_ids = Vec::new();
     for hook in hooks {
-        if hook_is_order_trigger(hook)?
-            && hook_matches_signal(hook, signal_key, source_id, signal_id)
-        {
+        if hook_is_order_trigger(hook)? && hook_matches_signal(hook, signal_key, signal_id) {
             if let Some(hook_id) = hook.get("hookId").and_then(Value::as_str) {
                 trigger_hook_ids.push(hook_id.to_string());
             }
@@ -338,13 +316,6 @@ fn build_rpn_instructions(hook_id: &str, instructions: &[Value]) -> Result<Vec<R
     for instruction in parsed {
         let item = match instruction {
             ChainInstruction::Signal(raw) => RpnInstruction::Signal {
-                source_id: value_str(raw, "sourceId")
-                    .map_err(|_| {
-                        ReplayError::Message(format!(
-                            "hook {hook_id} SIGNAL instruction missing sourceId"
-                        ))
-                    })?
-                    .to_string(),
                 signal_id: value_str(raw, "signalId")
                     .map_err(|_| {
                         ReplayError::Message(format!(
@@ -352,7 +323,6 @@ fn build_rpn_instructions(hook_id: &str, instructions: &[Value]) -> Result<Vec<R
                         ))
                     })?
                     .to_string(),
-                source: raw.get("source").and_then(Value::as_str).map(str::to_string),
                 signal_name: raw
                     .get("signalName")
                     .and_then(Value::as_str)
@@ -415,7 +385,6 @@ pub(crate) fn evaluate_orders(
             let signal_seq = parse_optional_signal_seq(signal)?
                 .or_else(|| order.signal_arrival_seq.get(signal_key).copied());
             signal_facts.push(RpnSignalFact {
-                source_id: value_str(signal, "sourceId")?.to_string(),
                 signal_id: value_str(signal, "signalId")?.to_string(),
                 submitted_at,
                 signal_seq,

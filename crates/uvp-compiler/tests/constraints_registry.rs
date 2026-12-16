@@ -137,8 +137,7 @@ fn base_definition() -> Value {
                 "nucleation": { "id": "constraints-core" },
                 "stages": [{
                             "name": "work",
-                            "source": "buyer",
-                            "receiveSignals": { "START": "buyer::work.cmp" },
+                            "receiveSignals": { "START": "work.cmp" },
                             "sendSignals": [
     { "name": "str" },
     { "name": "cmp" }
@@ -218,7 +217,7 @@ fn rust_probes() -> Vec<(String, Probe)> {
                     let mut d = base_definition();
                     let stages: Vec<Value> = (0..257)
                         .map(|i| {
-                            json!({ "name": format!("s{i}"), "source": "buyer", "executor":
+                            json!({ "name": format!("s{i}"), "executor":
                                 { "supplierType": "organization", "supplierID": format!("org{i}") } })
                         })
                         .collect();
@@ -238,9 +237,9 @@ fn rust_probes() -> Vec<(String, Probe)> {
                     let mut d = base_definition();
                     let stages: Vec<Value> = (0..513)
                         .map(|i| {
-                            json!({ "name": format!("s{i}"), "source": "buyer",
+                            json!({ "name": format!("s{i}"),
                                 "sendSignals": [{ "name": "str" }],
-                                "receiveSignals": { "GO": format!("buyer::s{i}.str") },
+                                "receiveSignals": { "GO": format!("s{i}.str") },
                                 "executor": { "supplierType": "organization", "supplierID": format!("org{i}") } })
                         })
                         .collect();
@@ -364,48 +363,6 @@ fn rust_probes() -> Vec<(String, Probe)> {
         ),
     ));
     probes.push((
-        "stage-source-max-length".into(),
-        (
-            || probe_compile(base_definition()),
-            || {
-                probe_compile({
-                    let mut d = base_definition();
-                    stage_mut(&mut d)["source"] = json!(oversize_ascii(37, b'b'));
-                    d
-                })
-            },
-            "exceeds 36 bytes",
-        ),
-    ));
-    probes.push((
-        "stage-source-required".into(),
-        (
-            || probe_compile(base_definition()),
-            || {
-                probe_compile({
-                    let mut d = base_definition();
-                    stage_mut(&mut d)["source"] = json!("  ");
-                    d
-                })
-            },
-            "source must be non-empty",
-        ),
-    ));
-    probes.push((
-        "stage-source-charset".into(),
-        (
-            || probe_compile(base_definition()),
-            || {
-                probe_compile({
-                    let mut d = base_definition();
-                    stage_mut(&mut d)["source"] = json!("buy er");
-                    d
-                })
-            },
-            "must be a plain identifier (ASCII letters, digits, '_' or '-')",
-        ),
-    ));
-    probes.push((
         "stage-name-charset".into(),
         (
             || probe_compile(base_definition()),
@@ -473,38 +430,16 @@ fn rust_probes() -> Vec<(String, Probe)> {
     probes.push((
         "receive-signals-key-max-length".into(),
         (
-            || probe_hook("evm_strict", "S", "buyer::main.cmp"),
-            || probe_hook("evm_strict", &oversize_ascii(37, b'H'), "buyer::main.cmp"),
+            || probe_hook("evm_strict", "S", "main.cmp"),
+            || probe_hook("evm_strict", &oversize_ascii(37, b'H'), "main.cmp"),
             "hook_name must be 1-36 characters",
-        ),
-    ));
-    probes.push((
-        "hook-source-class-max-length".into(),
-        (
-            || probe_hook("evm_strict", "HOOK", "buyer::main.cmp"),
-            || {
-                probe_hook(
-                    "evm_strict",
-                    "HOOK",
-                    &format!("{}::main.cmp", oversize_ascii(37, b'b')),
-                )
-            },
-            "hook source class exceeds the maximum length of 36",
-        ),
-    ));
-    probes.push((
-        "hook-source-class-charset".into(),
-        (
-            || probe_hook("evm_strict", "HOOK", "buyer::main.cmp"),
-            || probe_hook("evm_strict", "HOOK", "buy er::main.cmp"),
-            "hook source must be a plain identifier",
         ),
     ));
     probes.push((
         "hook-delay-seconds-range".into(),
         (
-            || probe_hook("evm_strict", "TIMEOUT", "buyer::(pay.cmp +157680000s)"),
-            || probe_hook("evm_strict", "TIMEOUT", "buyer::(pay.cmp +157680001s)"),
+            || probe_hook("evm_strict", "TIMEOUT", "(pay.cmp +157680000s)"),
+            || probe_hook("evm_strict", "TIMEOUT", "(pay.cmp +157680001s)"),
             "exceeds the maximum allowed delay of 157680000s",
         ),
     ));

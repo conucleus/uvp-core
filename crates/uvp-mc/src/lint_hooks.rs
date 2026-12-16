@@ -42,25 +42,20 @@ struct Branch {
     negatives: Vec<usize>,
 }
 
-fn branches_of_expr(
-    expr: &Expr,
-    source: &str,
-    resolve: &BTreeMap<String, usize>,
-) -> (Vec<Branch>, bool) {
+fn branches_of_expr(expr: &Expr, resolve: &BTreeMap<String, usize>) -> (Vec<Branch>, bool) {
     let mut exhausted = false;
-    let branches = collect(expr, source, resolve, &mut exhausted);
+    let branches = collect(expr, resolve, &mut exhausted);
     let branches = dedupe(branches);
     (branches, exhausted)
 }
 
 fn collect(
     expr: &Expr,
-    source: &str,
     resolve: &BTreeMap<String, usize>,
     exhausted: &mut bool,
 ) -> Vec<Branch> {
     match expr {
-        Expr::Signal(name) => match resolve.get(&format!("{source}::{name}")) {
+        Expr::Signal(name) => match resolve.get(name) {
             Some(&fact) => vec![Branch {
                 positives: vec![fact],
                 negatives: Vec::new(),
@@ -68,7 +63,7 @@ fn collect(
             None => vec![Branch::default()],
         },
         Expr::Not(inner) => match inner.as_ref() {
-            Expr::Signal(name) => match resolve.get(&format!("{source}::{name}")) {
+            Expr::Signal(name) => match resolve.get(name) {
                 Some(&fact) => vec![Branch {
                     positives: Vec::new(),
                     negatives: vec![fact],
@@ -77,11 +72,11 @@ fn collect(
             },
             _ => vec![Branch::default()],
         },
-        Expr::Delay { expr, .. } => collect(expr, source, resolve, exhausted),
+        Expr::Delay { expr, .. } => collect(expr, resolve, exhausted),
         Expr::And(terms) => {
             let mut out = vec![Branch::default()];
             for term in terms {
-                let options = collect(term, source, resolve, exhausted);
+                let options = collect(term, resolve, exhausted);
                 let mut next = Vec::with_capacity(out.len() * options.len());
                 for base in &out {
                     for option in &options {
@@ -126,7 +121,7 @@ fn collect(
         Expr::Or(terms) => {
             let mut out = Vec::new();
             for term in terms {
-                out.extend(collect(term, source, resolve, exhausted));
+                out.extend(collect(term, resolve, exhausted));
                 if out.len() > BRANCH_CAP {
                     *exhausted = true;
                     return out;
@@ -357,7 +352,7 @@ pub fn lint_hooks(definition_value: &Value, profile: Profile) -> Result<LintHook
                     "decode compiled AST for hook {stage_id}#{hook_name}: {err}"
                 ))
             })?;
-            for atom in signal_atoms(&decoded.expr, &decoded.source) {
+            for atom in signal_atoms(&decoded.expr) {
                 atoms.insert(atom, ());
             }
             guards.push(Guard {
@@ -378,8 +373,7 @@ pub fn lint_hooks(definition_value: &Value, profile: Profile) -> Result<LintHook
         let Some(&fact) = resolve.get(&intent.fact) else {
             continue;
         };
-        let (branches, exhausted) =
-            branches_of_expr(&intent.decoded.expr, &intent.decoded.source, &resolve);
+        let (branches, exhausted) = branches_of_expr(&intent.decoded.expr, &resolve);
         if exhausted {
             admissions.insert(fact, vec![Branch::default()]);
         } else {
@@ -411,7 +405,6 @@ pub fn lint_hooks(definition_value: &Value, profile: Profile) -> Result<LintHook
             match conjunct_verdict(
                 &rest_expr,
                 terms[index],
-                &guard.decoded.source,
                 &resolve,
                 &admissions,
                 facts.len(),
@@ -444,20 +437,19 @@ enum Verdict {
 fn conjunct_verdict(
     rest: &Expr,
     conjunct: &Expr,
-    source: &str,
     resolve: &BTreeMap<String, usize>,
     admissions: &BTreeMap<usize, Vec<Branch>>,
     fact_count: usize,
 ) -> Verdict {
     let conjunct_fact = match conjunct {
-        Expr::Signal(name) => resolve.get(&format!("{source}::{name}")).copied(),
+        Expr::Signal(name) => resolve.get(name).copied(),
         Expr::Not(inner) => match inner.as_ref() {
-            Expr::Signal(name) => resolve.get(&format!("{source}::{name}")).copied(),
+            Expr::Signal(name) => resolve.get(name).copied(),
             _ => None,
         },
         _ => None,
     };
-    let (branches, exhausted) = branches_of_expr(rest, source, resolve);
+    let (branches, exhausted) = branches_of_expr(rest, resolve);
     if exhausted {
         return Verdict::Unknown;
     }
@@ -579,13 +571,12 @@ mod tests {
                 "stages": [
                     {
                         "name": "s",
-                        "source": "s",
                         "executor": { "supplierType": "individual", "supplierID": "s" },
                         "sendSignals": [
                             { "name": "done" }
                         ],
                         "receiveSignals": {
-                            "g": "s::s.done & (s.done + 1h)"
+                            "g": "s.done & (s.done + 1h)"
                         }
                     }
                 ]
@@ -612,17 +603,16 @@ mod tests {
                 "stages": [
                     {
                         "name": "s",
-                        "source": "s",
                         "executor": { "supplierType": "individual", "supplierID": "s" },
                         "sendSignals": [
                             { "name": "a" },
                             { "name": "b" },
-                            { "name": "x", "validWhen": ["s::s.a | s.b"] },
-                            { "name": "y", "validWhen": ["s::~s.a"] },
+                            { "name": "x", "validWhen": ["s.a | s.b"] },
+                            { "name": "y", "validWhen": ["~s.a"] },
                             { "name": "z" }
                         ],
                         "receiveSignals": {
-                            "g": "s::s.x & s.y & ~s.z"
+                            "g": "s.x & s.y & ~s.z"
                         }
                     }
                 ]
@@ -649,17 +639,16 @@ mod tests {
                 "stages": [
                     {
                         "name": "s",
-                        "source": "s",
                         "executor": { "supplierType": "individual", "supplierID": "s" },
                         "sendSignals": [
                             { "name": "k" },
                             { "name": "j" },
-                            { "name": "m", "validWhen": ["s::s.k | s.j"] },
-                            { "name": "x", "validWhen": ["s::s.m & ~s.k"] },
+                            { "name": "m", "validWhen": ["s.k | s.j"] },
+                            { "name": "x", "validWhen": ["s.m & ~s.k"] },
                             { "name": "z" }
                         ],
                         "receiveSignals": {
-                            "g": "s::s.x & ~s.z"
+                            "g": "s.x & ~s.z"
                         }
                     }
                 ]

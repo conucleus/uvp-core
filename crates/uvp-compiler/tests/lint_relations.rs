@@ -16,7 +16,6 @@ fn definition_with_hooks(hooks: Value) -> ZhixuDefinition {
             "nucleation": { "id": "core" },
             "stages": [{
                             "name": "main",
-                            "source": "buyer",
                             "receiveSignals": hooks,
                             "executor": {
                                 "supplierType": "organization",
@@ -55,8 +54,8 @@ fn find_diagnostic(hooks: Value, code: &str) -> uvp_hook_dsl::LintDiagnostic {
 fn duplicate_hook_conditions_are_reported() {
     let diagnostic = find_diagnostic(
         json!({
-            "A_READY": "buyer::a.cmp & b.cmp",
-            "ALSO_READY": "buyer::a.cmp & b.cmp"
+            "A_READY": "a.cmp & b.cmp",
+            "ALSO_READY": "a.cmp & b.cmp"
         }),
         "UVP-L020",
     );
@@ -81,8 +80,8 @@ fn duplicate_hook_conditions_are_reported() {
 #[test]
 fn provable_equivalence_beyond_identical_text_is_reported() {
     let codes = lint_codes(json!({
-        "SLOW_A": "buyer::(a.cmp +60s)",
-        "SLOW_B": "buyer::(a.cmp +1m)"
+        "SLOW_A": "(a.cmp +60s)",
+        "SLOW_B": "(a.cmp +1m)"
     }));
     assert_eq!(codes, vec!["UVP-L020"]);
 }
@@ -91,8 +90,8 @@ fn provable_equivalence_beyond_identical_text_is_reported() {
 fn implied_hook_is_reported() {
     let diagnostic = find_diagnostic(
         json!({
-            "STRONG": "buyer::a.cmp & b.cmp",
-            "WEAK": "buyer::a.cmp"
+            "STRONG": "a.cmp & b.cmp",
+            "WEAK": "a.cmp"
         }),
         "UVP-L021",
     );
@@ -112,8 +111,8 @@ fn implied_hook_is_reported() {
 #[test]
 fn pointwise_opposite_polarity_hooks_do_not_emit_false_positive_l022() {
     let codes = lint_codes(json!({
-        "WANT_A": "buyer::a.cmp",
-        "FORBID_A": "buyer::b.cmp & ~a.cmp"
+        "WANT_A": "a.cmp",
+        "FORBID_A": "b.cmp & ~a.cmp"
     }));
     assert!(
         !codes.iter().any(|code| code == "UVP-L022"),
@@ -122,32 +121,18 @@ fn pointwise_opposite_polarity_hooks_do_not_emit_false_positive_l022() {
 }
 
 #[test]
-fn different_sources_produce_no_relation() {
-    let codes = lint_codes(json!({
-        "FROM_BUYER": "buyer::a.cmp",
-        "FROM_SELLER": "seller::a.cmp"
-    }));
-    assert_eq!(
-        codes,
-        vec!["UVP-L023"],
-        "cross-source hooks produce no relation codes; the header-source advisory is the only \
-         diagnostic: {codes:?}"
-    );
-}
-
-#[test]
 fn unprovable_relations_stay_silent() {
     let codes = lint_codes(json!({
-        "A_ONLY": "buyer::a.cmp",
-        "B_ONLY": "buyer::b.cmp",
-        "A_DELAYED": "buyer::(a.cmp +5s) & b.cmp"
+        "A_ONLY": "a.cmp",
+        "B_ONLY": "b.cmp",
+        "A_DELAYED": "(a.cmp +5s) & b.cmp"
     }));
     assert_eq!(codes, vec!["UVP-L021"]);
 }
 
 #[test]
 fn layer_one_diagnostics_carry_hook_ids() {
-    let diagnostic = find_diagnostic(json!({ "DUP": "buyer::a.cmp & a.cmp" }), "UVP-L001");
+    let diagnostic = find_diagnostic(json!({ "DUP": "a.cmp & a.cmp" }), "UVP-L001");
     assert_eq!(diagnostic.hook_name.as_deref(), Some("main#DUP"));
     assert!(diagnostic.primary_span.is_some());
 }
@@ -156,7 +141,7 @@ fn layer_one_diagnostics_carry_hook_ids() {
 fn semantic_validation_failure_is_an_error_not_a_diagnostic() {
     let err = lint_zhixu(
         &definition_with_hooks(json!({
-            "TAUT": "buyer::a.cmp | ~a.cmp"
+            "TAUT": "a.cmp | ~a.cmp"
         })),
         Profile::CloudCompat,
     )
@@ -176,10 +161,9 @@ fn lint_zhixu_json_envelope() {
                 "nucleation": { "id": "core" },
                 "stages": [{
                         "name": "main",
-                        "source": "buyer",
                         "receiveSignals": {
-                            "A_READY": "buyer::a.cmp & b.cmp",
-                            "ALSO_READY": "buyer::a.cmp & b.cmp"
+                            "A_READY": "a.cmp & b.cmp",
+                            "ALSO_READY": "a.cmp & b.cmp"
                         },
                         "executor": {
                             "supplierType": "organization",
@@ -215,14 +199,13 @@ fn lint_zhixu_does_not_change_compile_artifacts() {
                 "nucleation": { "id": "core" },
                 "stages": [{
                         "name": "main",
-                        "source": "buyer",
                         "sendSignals": [
     { "name": "a" },
     { "name": "b" }
     ],
                         "receiveSignals": {
-                            "A_READY": "buyer::main.a & main.b",
-                            "ALSO_READY": "buyer::main.a & main.b"
+                            "A_READY": "main.a & main.b",
+                            "ALSO_READY": "main.a & main.b"
                         },
                         "executor": {
                             "supplierType": "organization",

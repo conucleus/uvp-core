@@ -20,16 +20,14 @@
       "name": "single positive signal",
       "profile": "evm_strict",
       "hookName": "START",
-      "hook": "buyer::main.cmp",
+      "hook": "main.cmp",
       "expect": {
-        "source": "buyer",
         "mode": "normal",
         "runtimeCondition": "main.cmp",
-        "normalizedExpression": "buyer::main.cmp",
+        "normalizedExpression": "main.cmp",
         "dependencies": [
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "main.cmp"
           }
         ]
@@ -39,26 +37,22 @@
       "name": "delay with monotonic negative guard",
       "profile": "evm_strict",
       "hookName": "TIMEOUT",
-      "hook": "buyer::(pay.cmp +5s) & ~refund.cmp",
+      "hook": "(pay.cmp +5s) & ~refund.cmp",
       "expect": {
-        "source": "buyer",
         "mode": "normal",
         "runtimeCondition": "pay.cmp+5s&~refund.cmp",
-        "normalizedExpression": "buyer::pay.cmp+5s&~refund.cmp",
+        "normalizedExpression": "pay.cmp+5s&~refund.cmp",
         "dependencies": [
           {
             "kind": "negative",
-            "source": "buyer",
             "signalName": "refund.cmp"
           },
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "pay.cmp"
           },
           {
             "kind": "timer",
-            "source": "buyer",
             "signalName": "pay.cmp",
             "delaySeconds": 5
           }
@@ -69,32 +63,27 @@
       "name": "cloud delay over grouped operands keeps single parentheses",
       "profile": "cloud_compat",
       "hookName": "TIMEOUT",
-      "hook": "buyer::(pay.cmp & ship.cmp)+5s",
+      "hook": "(pay.cmp & ship.cmp)+5s",
       "expect": {
-        "source": "buyer",
         "mode": "normal",
         "runtimeCondition": "(pay.cmp & ship.cmp) + 5s",
-        "normalizedExpression": "buyer::(pay.cmp&ship.cmp)+5s",
+        "normalizedExpression": "(pay.cmp&ship.cmp)+5s",
         "dependencies": [
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "pay.cmp"
           },
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "ship.cmp"
           },
           {
             "kind": "timer",
-            "source": "buyer",
             "signalName": "pay.cmp",
             "delaySeconds": 5
           },
           {
             "kind": "timer",
-            "source": "buyer",
             "signalName": "ship.cmp",
             "delaySeconds": 5
           }
@@ -105,26 +94,22 @@
       "name": "and binds tighter than or without parentheses",
       "profile": "evm_strict",
       "hookName": "HOOK",
-      "hook": "buyer::a.cmp & b.cmp | c.cmp",
+      "hook": "a.cmp & b.cmp | c.cmp",
       "expect": {
-        "source": "buyer",
         "mode": "normal",
         "runtimeCondition": "(a.cmp&b.cmp)|c.cmp",
-        "normalizedExpression": "buyer::(a.cmp&b.cmp)|c.cmp",
+        "normalizedExpression": "(a.cmp&b.cmp)|c.cmp",
         "dependencies": [
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "a.cmp"
           },
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "b.cmp"
           },
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "c.cmp"
           }
         ]
@@ -134,26 +119,22 @@
       "name": "or right operand binds and first without parentheses",
       "profile": "evm_strict",
       "hookName": "HOOK",
-      "hook": "buyer::a.cmp | b.cmp & c.cmp",
+      "hook": "a.cmp | b.cmp & c.cmp",
       "expect": {
-        "source": "buyer",
         "mode": "normal",
         "runtimeCondition": "a.cmp|(b.cmp&c.cmp)",
-        "normalizedExpression": "buyer::a.cmp|(b.cmp&c.cmp)",
+        "normalizedExpression": "a.cmp|(b.cmp&c.cmp)",
         "dependencies": [
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "a.cmp"
           },
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "b.cmp"
           },
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "c.cmp"
           }
         ]
@@ -163,21 +144,18 @@
       "name": "not binds tighter than and without parentheses",
       "profile": "evm_strict",
       "hookName": "HOOK",
-      "hook": "buyer::~a.cmp & b.cmp",
+      "hook": "~a.cmp & b.cmp",
       "expect": {
-        "source": "buyer",
         "mode": "normal",
         "runtimeCondition": "~a.cmp&b.cmp",
-        "normalizedExpression": "buyer::~a.cmp&b.cmp",
+        "normalizedExpression": "~a.cmp&b.cmp",
         "dependencies": [
           {
             "kind": "negative",
-            "source": "buyer",
             "signalName": "a.cmp"
           },
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "b.cmp"
           }
         ]
@@ -187,26 +165,22 @@
       "name": "postfix delay binds tighter than and without parentheses",
       "profile": "evm_strict",
       "hookName": "HOOK",
-      "hook": "buyer::a.cmp +5s & b.cmp",
+      "hook": "a.cmp +5s & b.cmp",
       "expect": {
-        "source": "buyer",
         "mode": "normal",
         "runtimeCondition": "a.cmp+5s&b.cmp",
-        "normalizedExpression": "buyer::a.cmp+5s&b.cmp",
+        "normalizedExpression": "a.cmp+5s&b.cmp",
         "dependencies": [
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "a.cmp"
           },
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "b.cmp"
           },
           {
             "kind": "timer",
-            "source": "buyer",
             "signalName": "a.cmp",
             "delaySeconds": 5
           }
@@ -217,26 +191,22 @@
       "name": "postfix delay binds tighter than or under cloud rendering",
       "profile": "cloud_compat",
       "hookName": "HOOK",
-      "hook": "buyer::a.cmp +5s | b.cmp",
+      "hook": "a.cmp +5s | b.cmp",
       "expect": {
-        "source": "buyer",
         "mode": "normal",
         "runtimeCondition": "(a.cmp + 5s) | b.cmp",
-        "normalizedExpression": "buyer::a.cmp+5s|b.cmp",
+        "normalizedExpression": "a.cmp+5s|b.cmp",
         "dependencies": [
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "a.cmp"
           },
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "b.cmp"
           },
           {
             "kind": "timer",
-            "source": "buyer",
             "signalName": "a.cmp",
             "delaySeconds": 5
           }
@@ -247,26 +217,22 @@
       "name": "n-ary and of three operands stays one flat join",
       "profile": "evm_strict",
       "hookName": "HOOK",
-      "hook": "buyer::a.cmp & b.cmp & c.cmp",
+      "hook": "a.cmp & b.cmp & c.cmp",
       "expect": {
-        "source": "buyer",
         "mode": "normal",
         "runtimeCondition": "a.cmp&b.cmp&c.cmp",
-        "normalizedExpression": "buyer::a.cmp&b.cmp&c.cmp",
+        "normalizedExpression": "a.cmp&b.cmp&c.cmp",
         "dependencies": [
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "a.cmp"
           },
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "b.cmp"
           },
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "c.cmp"
           }
         ]
@@ -276,26 +242,22 @@
       "name": "n-ary or of three operands stays one flat join",
       "profile": "evm_strict",
       "hookName": "HOOK",
-      "hook": "buyer::a.cmp | b.cmp | c.cmp",
+      "hook": "a.cmp | b.cmp | c.cmp",
       "expect": {
-        "source": "buyer",
         "mode": "normal",
         "runtimeCondition": "a.cmp|b.cmp|c.cmp",
-        "normalizedExpression": "buyer::a.cmp|b.cmp|c.cmp",
+        "normalizedExpression": "a.cmp|b.cmp|c.cmp",
         "dependencies": [
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "a.cmp"
           },
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "b.cmp"
           },
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "c.cmp"
           }
         ]
@@ -305,21 +267,18 @@
       "name": "decaying veto as a direct conjunction operand",
       "profile": "evm_strict",
       "hookName": "WINDOW",
-      "hook": "buyer::ship.cmp & ~(cancel.cmp +14d)",
+      "hook": "ship.cmp & ~(cancel.cmp +14d)",
       "expect": {
-        "source": "buyer",
         "mode": "normal",
         "runtimeCondition": "ship.cmp&~(cancel.cmp+14d)",
-        "normalizedExpression": "buyer::ship.cmp&~(cancel.cmp+14d)",
+        "normalizedExpression": "ship.cmp&~(cancel.cmp+14d)",
         "dependencies": [
           {
             "kind": "negative",
-            "source": "buyer",
             "signalName": "cancel.cmp"
           },
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "ship.cmp"
           }
         ]
@@ -329,21 +288,18 @@
       "name": "cloud rendering of the decaying veto keeps grouped delay parentheses",
       "profile": "cloud_compat",
       "hookName": "WINDOW",
-      "hook": "buyer::ship.cmp & ~(cancel.cmp +14d)",
+      "hook": "ship.cmp & ~(cancel.cmp +14d)",
       "expect": {
-        "source": "buyer",
         "mode": "normal",
         "runtimeCondition": "ship.cmp & ~(cancel.cmp + 14d)",
-        "normalizedExpression": "buyer::ship.cmp&~(cancel.cmp+14d)",
+        "normalizedExpression": "ship.cmp&~(cancel.cmp+14d)",
         "dependencies": [
           {
             "kind": "negative",
-            "source": "buyer",
             "signalName": "cancel.cmp"
           },
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "ship.cmp"
           }
         ]
@@ -354,16 +310,14 @@
       "profile": "evm_strict",
       "gate": "filter",
       "hookName": "ADMIT",
-      "hook": "buyer::~(cancel.cmp +14d)",
+      "hook": "~(cancel.cmp +14d)",
       "expect": {
-        "source": "buyer",
         "mode": "normal",
         "runtimeCondition": "~(cancel.cmp+14d)",
-        "normalizedExpression": "buyer::~(cancel.cmp+14d)",
+        "normalizedExpression": "~(cancel.cmp+14d)",
         "dependencies": [
           {
             "kind": "negative",
-            "source": "buyer",
             "signalName": "cancel.cmp"
           }
         ]
@@ -374,21 +328,18 @@
       "profile": "evm_strict",
       "gate": "filter",
       "hookName": "ADMIT",
-      "hook": "buyer::ship.cmp | ~(cancel.cmp +14d)",
+      "hook": "ship.cmp | ~(cancel.cmp +14d)",
       "expect": {
-        "source": "buyer",
         "mode": "normal",
         "runtimeCondition": "ship.cmp|~(cancel.cmp+14d)",
-        "normalizedExpression": "buyer::ship.cmp|~(cancel.cmp+14d)",
+        "normalizedExpression": "ship.cmp|~(cancel.cmp+14d)",
         "dependencies": [
           {
             "kind": "negative",
-            "source": "buyer",
             "signalName": "cancel.cmp"
           },
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "ship.cmp"
           }
         ]
@@ -399,16 +350,14 @@
       "profile": "evm_strict",
       "gate": "filter",
       "hookName": "ADMIT",
-      "hook": "buyer::~pay.cmp",
+      "hook": "~pay.cmp",
       "expect": {
-        "source": "buyer",
         "mode": "normal",
         "runtimeCondition": "~pay.cmp",
-        "normalizedExpression": "buyer::~pay.cmp",
+        "normalizedExpression": "~pay.cmp",
         "dependencies": [
           {
             "kind": "negative",
-            "source": "buyer",
             "signalName": "pay.cmp"
           }
         ]
@@ -418,21 +367,18 @@
       "name": "whitespace between + and the duration literal is tolerated",
       "profile": "evm_strict",
       "hookName": "TIMEOUT",
-      "hook": "buyer::(pay.cmp + 5s)",
+      "hook": "(pay.cmp + 5s)",
       "expect": {
-        "source": "buyer",
         "mode": "normal",
         "runtimeCondition": "pay.cmp+5s",
-        "normalizedExpression": "buyer::pay.cmp+5s",
+        "normalizedExpression": "pay.cmp+5s",
         "dependencies": [
           {
             "kind": "positive",
-            "source": "buyer",
             "signalName": "pay.cmp"
           },
           {
             "kind": "timer",
-            "source": "buyer",
             "signalName": "pay.cmp",
             "delaySeconds": 5
           }
@@ -445,7 +391,7 @@
       "name": "missing signal needs more",
       "profile": "evm_strict",
       "hookName": "START",
-      "hook": "buyer::main.cmp",
+      "hook": "main.cmp",
       "now": "2026-04-27T00:00:00.000Z",
       "signals": [],
       "expect": {
@@ -456,11 +402,10 @@
       "name": "single positive signal ready",
       "profile": "evm_strict",
       "hookName": "START",
-      "hook": "buyer::main.cmp",
+      "hook": "main.cmp",
       "now": "2026-04-27T00:00:00.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "main.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         }
@@ -471,65 +416,13 @@
       }
     },
     {
-      "name": "same signal name under another source does not satisfy evm hook",
-      "profile": "evm_strict",
-      "hookName": "START",
-      "hook": "buyer::main.cmp",
-      "now": "2026-04-27T00:00:00.000Z",
-      "signals": [
-        {
-          "source": "seller",
-          "signalName": "main.cmp",
-          "receivedAt": "2026-04-27T00:00:00.000Z"
-        }
-      ],
-      "expect": {
-        "state": "needs_more"
-      }
-    },
-    {
-      "name": "same signal name under another source does not satisfy cloud hook",
-      "profile": "cloud_compat",
-      "hookName": "START",
-      "hook": "buyer::main.cmp",
-      "now": "2026-04-27T00:00:00.000Z",
-      "signals": [
-        {
-          "source": "seller",
-          "signalName": "main.cmp",
-          "receivedAt": "2026-04-27T00:00:00.000Z"
-        }
-      ],
-      "expect": {
-        "state": "needs_more"
-      }
-    },
-    {
-      "name": "source-less signal does not satisfy sourced cloud hook",
-      "profile": "cloud_compat",
-      "hookName": "START",
-      "hook": "buyer::main.cmp",
-      "now": "2026-04-27T00:00:00.000Z",
-      "signals": [
-        {
-          "source": "",
-          "signalName": "main.cmp",
-          "receivedAt": "2026-04-27T00:00:00.000Z"
-        }
-      ],
-      "expect": {
-        "state": "needs_more"
-      }
-    },
-    {
       "name": "evm delay waits at chain second precision",
       "profile": "evm_strict",
       "hookName": "TIMEOUT",
-      "hook": "buyer::pay.cmp +5s",
+      "hook": "pay.cmp +5s",
       "now": "2026-04-27T00:00:04.999Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "pay.cmp",
           "receivedAt": "2026-04-27T00:00:00.900Z"
         }
@@ -543,11 +436,10 @@
       "name": "cloud delay preserves subsecond timestamp",
       "profile": "cloud_compat",
       "hookName": "TIMEOUT",
-      "hook": "buyer::pay.cmp +5s",
+      "hook": "pay.cmp +5s",
       "now": "2026-04-27T00:00:05.899Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "pay.cmp",
           "receivedAt": "2026-04-27T00:00:00.900Z"
         }
@@ -561,11 +453,10 @@
       "name": "delay ready after due time",
       "profile": "evm_strict",
       "hookName": "TIMEOUT",
-      "hook": "buyer::pay.cmp +5s",
+      "hook": "pay.cmp +5s",
       "now": "2026-04-27T00:00:05.001Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "pay.cmp",
           "receivedAt": "2026-04-27T00:00:00.900Z"
         }
@@ -579,16 +470,14 @@
       "name": "negative guard cancels monotonically",
       "profile": "evm_strict",
       "hookName": "PAY",
-      "hook": "buyer::pay.cmp & ~refund.cmp",
+      "hook": "pay.cmp & ~refund.cmp",
       "now": "2026-04-27T00:00:06.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "pay.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "refund.cmp",
           "receivedAt": "2026-04-27T00:00:03.000Z"
         }
@@ -602,16 +491,14 @@
       "name": "and waits on latest delayed branch",
       "profile": "evm_strict",
       "hookName": "BOTH",
-      "hook": "buyer::(a.cmp +5s) & (b.cmp +10s)",
+      "hook": "(a.cmp +5s) & (b.cmp +10s)",
       "now": "2026-04-27T00:00:00.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "a.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "b.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         }
@@ -625,16 +512,14 @@
       "name": "or waits on earliest live delayed branch",
       "profile": "evm_strict",
       "hookName": "ANY",
-      "hook": "buyer::(a.cmp +5s) | (b.cmp +10s)",
+      "hook": "(a.cmp +5s) | (b.cmp +10s)",
       "now": "2026-04-27T00:00:00.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "a.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "b.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         }
@@ -648,16 +533,14 @@
       "name": "all or branches cancelled",
       "profile": "evm_strict",
       "hookName": "ANY",
-      "hook": "buyer::(a.cmp & ~cancel.cmp) | (b.cmp & ~fail.cmp)",
+      "hook": "(a.cmp & ~cancel.cmp) | (b.cmp & ~fail.cmp)",
       "now": "2026-04-27T00:00:00.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "cancel.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "fail.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         }
@@ -671,21 +554,18 @@
       "name": "or composite delay anchors on earliest maturing branch (waiting)",
       "profile": "evm_strict",
       "hookName": "TRIGGER",
-      "hook": "buyer::((a.cmp & b.cmp) | c.cmp) +10s",
+      "hook": "((a.cmp & b.cmp) | c.cmp) +10s",
       "now": "2026-04-27T00:00:45.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "a.cmp",
           "receivedAt": "2026-04-27T00:00:10.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "b.cmp",
           "receivedAt": "2026-04-27T00:01:00.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "c.cmp",
           "receivedAt": "2026-04-27T00:00:40.000Z"
         }
@@ -699,21 +579,18 @@
       "name": "or composite delay anchors on earliest maturing branch (ready)",
       "profile": "evm_strict",
       "hookName": "TRIGGER",
-      "hook": "buyer::((a.cmp & b.cmp) | c.cmp) +10s",
+      "hook": "((a.cmp & b.cmp) | c.cmp) +10s",
       "now": "2026-04-27T00:00:55.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "a.cmp",
           "receivedAt": "2026-04-27T00:00:10.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "b.cmp",
           "receivedAt": "2026-04-27T00:01:00.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "c.cmp",
           "receivedAt": "2026-04-27T00:00:40.000Z"
         }
@@ -727,11 +604,10 @@
       "name": "or readies on a single live branch",
       "profile": "evm_strict",
       "hookName": "ANY",
-      "hook": "buyer::a.cmp | b.cmp",
+      "hook": "a.cmp | b.cmp",
       "now": "2026-04-27T00:00:03.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "b.cmp",
           "receivedAt": "2026-04-27T00:00:02.000Z"
         }
@@ -745,16 +621,14 @@
       "name": "or survives a cancelled branch via the other live branch",
       "profile": "evm_strict",
       "hookName": "ANY",
-      "hook": "buyer::(a.cmp & ~cancel.cmp) | (b.cmp & ~fail.cmp)",
+      "hook": "(a.cmp & ~cancel.cmp) | (b.cmp & ~fail.cmp)",
       "now": "2026-04-27T00:00:05.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "cancel.cmp",
           "receivedAt": "2026-04-27T00:00:01.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "b.cmp",
           "receivedAt": "2026-04-27T00:00:03.000Z"
         }
@@ -768,16 +642,14 @@
       "name": "n-ary and of three needs every operand",
       "profile": "evm_strict",
       "hookName": "BOTH",
-      "hook": "buyer::a.cmp & b.cmp & c.cmp",
+      "hook": "a.cmp & b.cmp & c.cmp",
       "now": "2026-04-27T00:00:05.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "a.cmp",
           "receivedAt": "2026-04-27T00:00:01.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "c.cmp",
           "receivedAt": "2026-04-27T00:00:02.000Z"
         }
@@ -790,21 +662,18 @@
       "name": "n-ary and of three readies at the latest anchor",
       "profile": "evm_strict",
       "hookName": "BOTH",
-      "hook": "buyer::a.cmp & b.cmp & c.cmp",
+      "hook": "a.cmp & b.cmp & c.cmp",
       "now": "2026-04-27T00:00:05.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "a.cmp",
           "receivedAt": "2026-04-27T00:00:01.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "b.cmp",
           "receivedAt": "2026-04-27T00:00:03.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "c.cmp",
           "receivedAt": "2026-04-27T00:00:02.000Z"
         }
@@ -818,11 +687,10 @@
       "name": "n-ary or of three readies on its single live branch",
       "profile": "evm_strict",
       "hookName": "ANY",
-      "hook": "buyer::a.cmp | b.cmp | c.cmp",
+      "hook": "a.cmp | b.cmp | c.cmp",
       "now": "2026-04-27T00:00:05.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "c.cmp",
           "receivedAt": "2026-04-27T00:00:04.000Z"
         }
@@ -836,21 +704,18 @@
       "name": "n-ary and waits on the max due while a ready operand contributes its anchor",
       "profile": "cloud_compat",
       "hookName": "BOTH",
-      "hook": "buyer::(a.cmp +5s) & (b.cmp +10s) & c.cmp",
+      "hook": "(a.cmp +5s) & (b.cmp +10s) & c.cmp",
       "now": "2026-04-27T00:00:00.900Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "a.cmp",
           "receivedAt": "2026-04-27T00:00:00.900Z"
         },
         {
-          "source": "buyer",
           "signalName": "b.cmp",
           "receivedAt": "2026-04-27T00:00:00.900Z"
         },
         {
-          "source": "buyer",
           "signalName": "c.cmp",
           "receivedAt": "2026-04-27T00:00:00.900Z"
         }
@@ -864,16 +729,14 @@
       "name": "duplicate fact key reduces to the earliest receivedAt regardless of array order",
       "profile": "cloud_compat",
       "hookName": "TIMEOUT",
-      "hook": "buyer::pay.cmp +5s",
+      "hook": "pay.cmp +5s",
       "now": "2026-04-27T00:00:06.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "pay.cmp",
           "receivedAt": "2026-04-27T00:00:01.500Z"
         },
         {
-          "source": "buyer",
           "signalName": "pay.cmp",
           "receivedAt": "2026-04-27T00:00:01.000Z"
         }
@@ -887,11 +750,10 @@
       "name": "decaying veto passes while the negated signal is absent",
       "profile": "evm_strict",
       "hookName": "WINDOW",
-      "hook": "buyer::ship.cmp & ~(cancel.cmp +14d)",
+      "hook": "ship.cmp & ~(cancel.cmp +14d)",
       "now": "2026-04-27T00:00:10.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "ship.cmp",
           "receivedAt": "2026-04-27T00:00:05.000Z"
         }
@@ -905,16 +767,14 @@
       "name": "decaying veto passes until the negated delay matures",
       "profile": "evm_strict",
       "hookName": "WINDOW",
-      "hook": "buyer::ship.cmp & ~(cancel.cmp +14d)",
+      "hook": "ship.cmp & ~(cancel.cmp +14d)",
       "now": "2026-04-27T00:00:10.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "ship.cmp",
           "receivedAt": "2026-04-27T00:00:05.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "cancel.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         }
@@ -929,16 +789,14 @@
       "name": "decaying veto still passes one millisecond before the negated delay matures",
       "profile": "cloud_compat",
       "hookName": "WINDOW",
-      "hook": "buyer::ship.cmp & ~(cancel.cmp +14d)",
+      "hook": "ship.cmp & ~(cancel.cmp +14d)",
       "now": "2026-05-10T23:59:59.999Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "ship.cmp",
           "receivedAt": "2026-04-27T00:00:05.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "cancel.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         }
@@ -953,16 +811,14 @@
       "name": "decaying veto cancels exactly at the negated delay maturity",
       "profile": "evm_strict",
       "hookName": "WINDOW",
-      "hook": "buyer::ship.cmp & ~(cancel.cmp +14d)",
+      "hook": "ship.cmp & ~(cancel.cmp +14d)",
       "now": "2026-05-11T00:00:00.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "ship.cmp",
           "receivedAt": "2026-04-27T00:00:05.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "cancel.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         }
@@ -976,16 +832,14 @@
       "name": "and with a live veto still waits only on its positive branch",
       "profile": "evm_strict",
       "hookName": "WINDOW",
-      "hook": "buyer::(ship.cmp +5s) & ~(cancel.cmp +10s)",
+      "hook": "(ship.cmp +5s) & ~(cancel.cmp +10s)",
       "now": "2026-04-27T00:00:02.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "ship.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "cancel.cmp",
           "receivedAt": "2026-04-27T00:00:01.000Z"
         }
@@ -1000,11 +854,10 @@
       "profile": "evm_strict",
       "gate": "filter",
       "hookName": "ADMIT",
-      "hook": "buyer::execute.locked & ~(execute.approved +5s) & ~execute.confirm_transfer",
+      "hook": "execute.locked & ~(execute.approved +5s) & ~execute.confirm_transfer",
       "now": "2026-04-27T00:00:10.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "execute.locked",
           "receivedAt": "2026-04-27T00:00:02.000Z"
         }
@@ -1020,11 +873,10 @@
       "profile": "evm_strict",
       "gate": "filter",
       "hookName": "ADMIT",
-      "hook": "buyer::execute.locked & ~(execute.approved +5s) & ~execute.confirm_transfer",
+      "hook": "execute.locked & ~(execute.approved +5s) & ~execute.confirm_transfer",
       "now": "2026-04-27T00:00:10.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "execute.approved",
           "receivedAt": "2026-04-27T00:00:08.000Z"
         }
@@ -1039,16 +891,14 @@
       "profile": "evm_strict",
       "gate": "filter",
       "hookName": "ADMIT",
-      "hook": "buyer::execute.locked & ~(execute.approved +5s) & ~execute.confirm_transfer",
+      "hook": "execute.locked & ~(execute.approved +5s) & ~execute.confirm_transfer",
       "now": "2026-04-27T00:00:04.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "execute.locked",
           "receivedAt": "2026-04-27T00:00:02.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "execute.approved",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         }
@@ -1064,16 +914,14 @@
       "profile": "evm_strict",
       "gate": "filter",
       "hookName": "ADMIT",
-      "hook": "buyer::execute.locked & ~(execute.approved +5s) & ~execute.confirm_transfer",
+      "hook": "execute.locked & ~(execute.approved +5s) & ~execute.confirm_transfer",
       "now": "2026-04-27T00:00:05.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "execute.locked",
           "receivedAt": "2026-04-27T00:00:02.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "execute.approved",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         }
@@ -1087,7 +935,7 @@
       "name": "or with every branch absent stays needs_more",
       "profile": "evm_strict",
       "hookName": "ANY",
-      "hook": "buyer::a.cmp | b.cmp",
+      "hook": "a.cmp | b.cmp",
       "now": "2026-04-27T00:00:00.000Z",
       "signals": [],
       "expect": {
@@ -1098,7 +946,7 @@
       "name": "delay passes an absent operand through as needs_more",
       "profile": "evm_strict",
       "hookName": "TIMEOUT",
-      "hook": "buyer::a.cmp +5s",
+      "hook": "a.cmp +5s",
       "now": "2026-04-27T00:00:00.000Z",
       "signals": [],
       "expect": {
@@ -1109,7 +957,7 @@
       "name": "and with every operand absent stays needs_more",
       "profile": "evm_strict",
       "hookName": "ALL",
-      "hook": "buyer::a.cmp & b.cmp",
+      "hook": "a.cmp & b.cmp",
       "now": "2026-04-27T00:00:00.000Z",
       "signals": [],
       "expect": {
@@ -1121,21 +969,18 @@
       "profile": "evm_strict",
       "gate": "filter",
       "hookName": "ADMIT",
-      "hook": "buyer::execute.locked & ~(execute.approved +5s) & ~(execute.reviewed +10s)",
+      "hook": "execute.locked & ~(execute.approved +5s) & ~(execute.reviewed +10s)",
       "now": "2026-04-27T00:00:04.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "execute.locked",
           "receivedAt": "2026-04-27T00:00:02.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "execute.approved",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "execute.reviewed",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         }
@@ -1150,26 +995,22 @@
       "name": "or of two ready decaying-veto branches keeps earliest anchor and latest expiresAt",
       "profile": "evm_strict",
       "hookName": "OR_VETO_MAX",
-      "hook": "buyer::(a.cmp & ~(v1.cmp +5s)) | (b.cmp & ~(v2.cmp +10s))",
+      "hook": "(a.cmp & ~(v1.cmp +5s)) | (b.cmp & ~(v2.cmp +10s))",
       "now": "2026-04-27T00:00:02.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "a.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "b.cmp",
           "receivedAt": "2026-04-27T00:00:01.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "v1.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "v2.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         }
@@ -1184,21 +1025,18 @@
       "name": "or of a decaying-veto branch and an unbounded ready branch has no expiresAt",
       "profile": "evm_strict",
       "hookName": "OR_VETO_UNBOUNDED",
-      "hook": "buyer::(a.cmp & ~(v1.cmp +5s)) | b.cmp",
+      "hook": "(a.cmp & ~(v1.cmp +5s)) | b.cmp",
       "now": "2026-04-27T00:00:02.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "a.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "b.cmp",
           "receivedAt": "2026-04-27T00:00:01.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "v1.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         }
@@ -1213,11 +1051,10 @@
       "name": "future positive fact is ignored as needs_more",
       "profile": "evm_strict",
       "hookName": "FUTURE_POS",
-      "hook": "buyer::pay.cmp",
+      "hook": "pay.cmp",
       "now": "2026-04-27T00:00:05.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "pay.cmp",
           "receivedAt": "2026-04-27T00:00:10.000Z"
         }
@@ -1232,16 +1069,14 @@
       "name": "future negative fact is ignored so positive guard stays ready",
       "profile": "evm_strict",
       "hookName": "FUTURE_NEG",
-      "hook": "buyer::pay.cmp & ~refund.cmp",
+      "hook": "pay.cmp & ~refund.cmp",
       "now": "2026-04-27T00:00:05.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "pay.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "refund.cmp",
           "receivedAt": "2026-04-27T00:00:10.000Z"
         }
@@ -1256,11 +1091,10 @@
       "name": "delay matures at exact now == due under evm_strict",
       "profile": "evm_strict",
       "hookName": "EXACT_DUE_EVM",
-      "hook": "buyer::pay.cmp +5s",
+      "hook": "pay.cmp +5s",
       "now": "2026-04-27T00:00:05.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "pay.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         }
@@ -1275,11 +1109,10 @@
       "name": "delay matures at exact now == due under cloud_compat sub-second precision",
       "profile": "cloud_compat",
       "hookName": "EXACT_DUE_CLOUD",
-      "hook": "buyer::pay.cmp +5s",
+      "hook": "pay.cmp +5s",
       "now": "2026-04-27T00:00:05.250Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "pay.cmp",
           "receivedAt": "2026-04-27T00:00:00.250Z"
         }
@@ -1294,16 +1127,14 @@
       "name": "positive delay longer than decaying veto stays wait before veto expires",
       "profile": "evm_strict",
       "hookName": "DUE_GT_EXPIRES_WAIT",
-      "hook": "buyer::(a.cmp +10s) & ~(v.cmp +5s)",
+      "hook": "(a.cmp +10s) & ~(v.cmp +5s)",
       "now": "2026-04-27T00:00:03.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "a.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "v.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         }
@@ -1318,16 +1149,14 @@
       "name": "positive delay longer than decaying veto becomes impossible at veto expiry",
       "profile": "evm_strict",
       "hookName": "DUE_GT_EXPIRES_CXL",
-      "hook": "buyer::(a.cmp +10s) & ~(v.cmp +5s)",
+      "hook": "(a.cmp +10s) & ~(v.cmp +5s)",
       "now": "2026-04-27T00:00:05.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "a.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "v.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         }
@@ -1342,16 +1171,14 @@
       "name": "positive delay tied with decaying veto expiry resolves impossible at exact boundary",
       "profile": "evm_strict",
       "hookName": "DUE_EQ_EXPIRES_CXL",
-      "hook": "buyer::(a.cmp +5s) & ~(v.cmp +5s)",
+      "hook": "(a.cmp +5s) & ~(v.cmp +5s)",
       "now": "2026-04-27T00:00:05.000Z",
       "signals": [
         {
-          "source": "buyer",
           "signalName": "a.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "source": "buyer",
           "signalName": "v.cmp",
           "receivedAt": "2026-04-27T00:00:00.000Z"
         }
@@ -1365,101 +1192,101 @@
   ],
   "invalidCases": [
     {
-      "name": "missing source separator",
+      "name": "legacy source prefix is rejected",
       "profile": "evm_strict",
       "hookName": "HOOK",
-      "hook": "main.cmp",
-      "messageContains": "must contain"
+      "hook": "buyer::main.cmp",
+      "messageContains": "must not contain \"::\""
     },
     {
-      "name": "empty source only allowed for external hooks",
+      "name": "empty source prefix is rejected",
       "profile": "cloud_compat",
       "hookName": "HOOK",
       "hook": "::main.cmp",
-      "messageContains": "hook source must not be empty"
+      "messageContains": "must not contain \"::\""
     },
     {
       "name": "single segment short name",
       "profile": "cloud_compat",
       "hookName": "HOOK",
-      "hook": "buyer::cmp",
+      "hook": "cmp",
       "messageContains": "stage.signal"
     },
     {
       "name": "three segment signal name",
       "profile": "evm_strict",
       "hookName": "HOOK",
-      "hook": "buyer::main.cmp.extra",
+      "hook": "main.cmp.extra",
       "messageContains": "stage.signal"
     },
     {
       "name": "four segment signal name",
       "profile": "evm_strict",
       "hookName": "HOOK",
-      "hook": "buyer::a.b.c.d",
+      "hook": "a.b.c.d",
       "messageContains": "stage.signal"
     },
     {
       "name": "empty signal segment",
       "profile": "evm_strict",
       "hookName": "HOOK",
-      "hook": "buyer::main.",
+      "hook": "main.",
       "messageContains": "stage.signal"
     },
     {
       "name": "zero delay is rejected",
       "profile": "evm_strict",
       "hookName": "HOOK",
-      "hook": "buyer::pay.cmp +0s",
+      "hook": "pay.cmp +0s",
       "messageContains": "invalid duration"
     },
     {
       "name": "unparenthesized chained delay is rejected",
       "profile": "evm_strict",
       "hookName": "HOOK",
-      "hook": "buyer::a.cmp +5s +10s",
+      "hook": "a.cmp +5s +10s",
       "messageContains": "unexpected token"
     },
     {
       "name": "decaying veto at the root is rejected",
       "profile": "evm_strict",
       "hookName": "WINDOW",
-      "hook": "buyer::~(cancel.cmp +14d)",
+      "hook": "~(cancel.cmp +14d)",
       "messageContains": "only allowed as a direct operand of a conjunction"
     },
     {
       "name": "decaying veto under an OR branch is rejected",
       "profile": "evm_strict",
       "hookName": "WINDOW",
-      "hook": "buyer::a.cmp | ~(cancel.cmp +14d)",
+      "hook": "a.cmp | ~(cancel.cmp +14d)",
       "messageContains": "only allowed as a direct operand of a conjunction"
     },
     {
       "name": "doubly negated decaying veto is rejected",
       "profile": "evm_strict",
       "hookName": "WINDOW",
-      "hook": "buyer::a.cmp & ~(~(cancel.cmp +14d))",
+      "hook": "a.cmp & ~(~(cancel.cmp +14d))",
       "messageContains": "negation only supports direct signal references"
     },
     {
       "name": "decaying veto inside a delay operand is rejected",
       "profile": "evm_strict",
       "hookName": "WINDOW",
-      "hook": "buyer::(a.cmp & ~(cancel.cmp +14d)) +5s",
+      "hook": "(a.cmp & ~(cancel.cmp +14d)) +5s",
       "messageContains": "no nested delays"
     },
     {
       "name": "channel name containing the signal separator dot is rejected",
       "profile": "evm_strict",
       "hookName": "BAD.KEY",
-      "hook": "buyer::main.cmp",
+      "hook": "main.cmp",
       "messageContains": "must not contain '.' or '#'"
     },
     {
       "name": "channel name containing the hookId separator hash is rejected",
       "profile": "cloud_compat",
       "hookName": "BAD#KEY",
-      "hook": "buyer::main.cmp",
+      "hook": "main.cmp",
       "messageContains": "must not contain '.' or '#'"
     },
     {
@@ -1467,7 +1294,7 @@
       "profile": "evm_strict",
       "gate": "filter",
       "hookName": "ADMIT",
-      "hook": "buyer::~(a.cmp & b.cmp)",
+      "hook": "~(a.cmp & b.cmp)",
       "messageContains": "negation only supports direct signal references"
     },
     {
@@ -1475,28 +1302,28 @@
       "profile": "evm_strict",
       "gate": "filter",
       "hookName": "ADMIT",
-      "hook": "buyer::~(a.cmp +1826d)",
+      "hook": "~(a.cmp +1826d)",
       "messageContains": "exceeds the maximum allowed delay"
     },
     {
       "name": "double ampersand operator rejected with precise error",
       "profile": "cloud_compat",
       "hookName": "HOOK",
-      "hook": "buyer::main.cmp && main.cmp",
+      "hook": "main.cmp && main.cmp",
       "messageContains": "unsupported operator"
     },
     {
       "name": "double percent operator rejected with precise error",
       "profile": "cloud_compat",
       "hookName": "HOOK",
-      "hook": "buyer::main.cmp %% main.cmp",
+      "hook": "main.cmp %% main.cmp",
       "messageContains": "unsupported operator"
     },
     {
       "name": "veto operand must contain no nested delays (hook gate)",
       "profile": "cloud_compat",
       "hookName": "HOOK",
-      "hook": "buyer::b.cmp & ~((a.cmp +5s) +10s)",
+      "hook": "b.cmp & ~((a.cmp +5s) +10s)",
       "messageContains": "nested delay"
     },
     {
@@ -1504,56 +1331,56 @@
       "profile": "cloud_compat",
       "gate": "filter",
       "hookName": "ADMIT",
-      "hook": "buyer::~((a.cmp +5s) +10s)",
+      "hook": "~((a.cmp +5s) +10s)",
       "messageContains": "nested delay"
     },
     {
       "name": "nested delay passes inner wait through before inner due (now rejected: nested delay)",
       "profile": "cloud_compat",
       "hookName": "NESTED",
-      "hook": "buyer::(a.cmp +5s) +10s",
+      "hook": "(a.cmp +5s) +10s",
       "messageContains": "no nested delays"
     },
     {
       "name": "nested delay waits on the chained outer due after inner due poke (now rejected: nested delay)",
       "profile": "cloud_compat",
       "hookName": "NESTED",
-      "hook": "buyer::(a.cmp +5s) +10s",
+      "hook": "(a.cmp +5s) +10s",
       "messageContains": "no nested delays"
     },
     {
       "name": "nested delay readies at the chained outer due (now rejected: nested delay)",
       "profile": "cloud_compat",
       "hookName": "NESTED",
-      "hook": "buyer::(a.cmp +5s) +10s",
+      "hook": "(a.cmp +5s) +10s",
       "messageContains": "no nested delays"
     },
     {
       "name": "nested delay still chained when outer window not reached (now rejected: nested delay)",
       "profile": "cloud_compat",
       "hookName": "NESTED",
-      "hook": "buyer::(a.cmp +5s) +10s",
+      "hook": "(a.cmp +5s) +10s",
       "messageContains": "no nested delays"
     },
     {
       "name": "evm nested delay waits on the chained outer due after the inner due (now rejected: nested delay)",
       "profile": "evm_strict",
       "hookName": "NESTED",
-      "hook": "buyer::(a.cmp +5s) +10s",
+      "hook": "(a.cmp +5s) +10s",
       "messageContains": "no nested delays"
     },
     {
       "name": "evm nested delay readies at the chained outer due on chain second precision (now rejected: nested delay)",
       "profile": "evm_strict",
       "hookName": "NESTED",
-      "hook": "buyer::(a.cmp +5s) +10s",
+      "hook": "(a.cmp +5s) +10s",
       "messageContains": "no nested delays"
     },
     {
       "name": "outer delay over an and operand accumulates per-fact offsets (now rejected: nested delay)",
       "profile": "evm_strict",
       "hookName": "NESTED",
-      "hook": "buyer::((a.cmp +5s) & b.cmp) +10s",
+      "hook": "((a.cmp +5s) & b.cmp) +10s",
       "messageContains": "no nested delays"
     },
     {
@@ -1561,14 +1388,14 @@
       "profile": "evm_strict",
       "gate": "filter",
       "hookName": "ADMIT",
-      "hook": "buyer::(ship.cmp & ~(cancel.cmp +14d)) +5s",
+      "hook": "(ship.cmp & ~(cancel.cmp +14d)) +5s",
       "messageContains": "no nested delays"
     },
     {
       "name": "channel name containing whitespace is rejected",
       "profile": "evm_strict",
       "hookName": "hook name",
-      "hook": "buyer::main.cmp",
+      "hook": "main.cmp",
       "messageContains": "hook_name must not contain whitespace"
     },
     {
@@ -1576,7 +1403,7 @@
       "profile": "evm_strict",
       "gate": "filter",
       "hookName": "ADMIT",
-      "hook": "buyer::(~a.cmp)+5s",
+      "hook": "(~a.cmp)+5s",
       "messageContains": "delay requires a positive signal anchor"
     },
     {
@@ -1584,7 +1411,7 @@
       "profile": "evm_strict",
       "gate": "filter",
       "hookName": "ADMIT",
-      "hook": "buyer::(~a.cmp | b.cmp)+5s",
+      "hook": "(~a.cmp | b.cmp)+5s",
       "messageContains": "each OR branch must contain a positive signal anchor"
     },
     {
@@ -1592,7 +1419,7 @@
       "profile": "evm_strict",
       "gate": "filter",
       "hookName": "ADMIT",
-      "hook": "buyer::(~a.cmp | ~b.cmp)+5s",
+      "hook": "(~a.cmp | ~b.cmp)+5s",
       "messageContains": "each OR branch must contain a positive signal anchor"
     }
   ],
@@ -1740,7 +1567,6 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d01",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e01",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f01"
                   }
@@ -1774,7 +1600,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a01",
           "zhixuId": "corpus-replay",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d01",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e01",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f01",
           "senderId": "first-writer",
@@ -1788,7 +1613,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a01",
           "zhixuId": "corpus-replay",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d01",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e01",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f01",
           "senderId": "second-writer",
@@ -1827,7 +1651,6 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d02",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e02",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f02"
                   },
@@ -1865,7 +1688,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a02",
           "zhixuId": "corpus-replay-timer",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d02",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e02",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f02",
           "senderId": "pay-executor",
@@ -1914,7 +1736,6 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d02",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e02",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f02"
                   },
@@ -1952,7 +1773,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a02",
           "zhixuId": "corpus-replay-timer",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d02",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e02",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f02",
           "senderId": "pay-executor",
@@ -1993,13 +1813,11 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d03",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e03",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f03"
                   },
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d04",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e04",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f04"
                   },
@@ -2043,7 +1861,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a03",
           "zhixuId": "corpus-replay-negative",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d04",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e04",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f04",
           "senderId": "refund-sender",
@@ -2057,7 +1874,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a03",
           "zhixuId": "corpus-replay-negative",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d03",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e03",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f03",
           "senderId": "pay-executor",
@@ -2098,7 +1914,6 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d05",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e05",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f05"
                   },
@@ -2108,7 +1923,6 @@
                   },
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d06",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e06",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f06"
                   },
@@ -2152,7 +1966,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a04",
           "zhixuId": "corpus-replay-delay-cancel",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d05",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e05",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f05",
           "senderId": "pay-executor",
@@ -2166,7 +1979,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a04",
           "zhixuId": "corpus-replay-delay-cancel",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d06",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e06",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f06",
           "senderId": "refund-sender",
@@ -2209,7 +2021,6 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x000000000000000000000000000000000000000000000000000000000000d008",
                     "signalId": "0x000000000000000000000000000000000000000000000000000000000000e008",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f08"
                   }
@@ -2241,7 +2052,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a08",
           "orderId": "born-1",
           "triggerStageId": "0x0000000000000000000000000000000000000000000000000000000000000c08",
-          "sourceId": "0x000000000000000000000000000000000000000000000000000000000000d008",
           "signalId": "0x000000000000000000000000000000000000000000000000000000000000e008",
           "submitter": "birth-submitter"
         },
@@ -2253,7 +2063,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a08",
           "zhixuId": "corpus-replay",
           "orderId": "born-1",
-          "sourceId": "0x000000000000000000000000000000000000000000000000000000000000d008",
           "signalId": "0x000000000000000000000000000000000000000000000000000000000000e008",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f08",
           "senderId": "birth-submitter",
@@ -2287,7 +2096,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a12",
           "zhixuId": "corpus-replay-reorder",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d12",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e12",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f12",
           "senderId": "pay-executor",
@@ -2312,7 +2120,6 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d12",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e12",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f12"
                   },
@@ -2375,13 +2182,11 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d21",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e21",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f21"
                   },
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d22",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e22",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f22"
                   },
@@ -2422,7 +2227,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a21",
           "zhixuId": "corpus-replay-or",
           "orderId": "or-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d21",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e21",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f21",
           "senderId": "or-branch-a",
@@ -2463,13 +2267,11 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d26",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e26",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f26"
                   },
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d27",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e27",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f27"
                   },
@@ -2482,7 +2284,6 @@
                   },
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d28",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e28",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f28"
                   },
@@ -2526,7 +2327,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a26",
           "zhixuId": "corpus-replay-or-shortcircuit",
           "orderId": "or-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d27",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e27",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f27",
           "senderId": "canceller",
@@ -2540,7 +2340,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a26",
           "zhixuId": "corpus-replay-or-shortcircuit",
           "orderId": "or-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d28",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e28",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f28",
           "senderId": "fallback-executor",
@@ -2581,13 +2380,11 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d29",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e29",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f29"
                   },
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d2a",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e2a",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f2a"
                   },
@@ -2600,13 +2397,11 @@
                   },
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d2b",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e2b",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f2b"
                   },
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d2c",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e2c",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f2c"
                   },
@@ -2660,7 +2455,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a27",
           "zhixuId": "corpus-replay-or-cancelled",
           "orderId": "or-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d2a",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e2a",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f2a",
           "senderId": "first-canceller",
@@ -2674,7 +2468,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a27",
           "zhixuId": "corpus-replay-or-cancelled",
           "orderId": "or-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d2c",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e2c",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f2c",
           "senderId": "second-canceller",
@@ -2718,7 +2511,6 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d2d",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e2d",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f2d"
                   },
@@ -2728,7 +2520,6 @@
                   },
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d2e",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e2e",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f2e"
                   },
@@ -2738,7 +2529,6 @@
                   },
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d2f",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e2f",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f2f"
                   },
@@ -2782,7 +2572,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a28",
           "zhixuId": "corpus-replay-and3",
           "orderId": "and3-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d2d",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e2d",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f2d",
           "senderId": "branch-a",
@@ -2796,7 +2585,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a28",
           "zhixuId": "corpus-replay-and3",
           "orderId": "and3-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d2e",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e2e",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f2e",
           "senderId": "branch-b",
@@ -2810,7 +2598,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a28",
           "zhixuId": "corpus-replay-and3",
           "orderId": "and3-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d2f",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e2f",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f2f",
           "senderId": "branch-c",
@@ -2851,7 +2638,6 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d30",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e30",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f30"
                   }
@@ -2885,7 +2671,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a29",
           "zhixuId": "corpus-replay-dup",
           "orderId": "dup-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d30",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e30",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f30",
           "senderId": "late-in-array",
@@ -2899,7 +2684,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a29",
           "zhixuId": "corpus-replay-dup",
           "orderId": "dup-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d30",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e30",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f30",
           "senderId": "early-writer",
@@ -2940,13 +2724,11 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d33",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e33",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f33"
                   },
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d34",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e34",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f34"
                   },
@@ -2994,7 +2776,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a32",
           "zhixuId": "corpus-replay-decay-absent",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d33",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e33",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f33",
           "senderId": "ship-executor",
@@ -3035,13 +2816,11 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d35",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e35",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f35"
                   },
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d36",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e36",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f36"
                   },
@@ -3089,7 +2868,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a33",
           "zhixuId": "corpus-replay-decay-ready",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d36",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e36",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f36",
           "senderId": "cancel-sender",
@@ -3103,7 +2881,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a33",
           "zhixuId": "corpus-replay-decay-ready",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d35",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e35",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f35",
           "senderId": "ship-executor",
@@ -3144,13 +2921,11 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d37",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e37",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f37"
                   },
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d38",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e38",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f38"
                   },
@@ -3198,7 +2973,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a34",
           "zhixuId": "corpus-replay-decay-cancel",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d38",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e38",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f38",
           "senderId": "cancel-sender",
@@ -3212,7 +2986,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a34",
           "zhixuId": "corpus-replay-decay-cancel",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d37",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e37",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f37",
           "senderId": "ship-executor",
@@ -3256,7 +3029,6 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d39",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e39",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f39"
                   },
@@ -3266,7 +3038,6 @@
                   },
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d3a",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e3a",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f3a"
                   },
@@ -3314,7 +3085,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a35",
           "zhixuId": "corpus-replay-decay-wait",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d39",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e39",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f39",
           "senderId": "ship-executor",
@@ -3328,7 +3098,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a35",
           "zhixuId": "corpus-replay-decay-wait",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d3a",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e3a",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f3a",
           "senderId": "cancel-sender",
@@ -3369,7 +3138,6 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d06",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e06",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f06"
                   }
@@ -3388,7 +3156,6 @@
                 "admissionId": "0x0000000000000000000000000000000000000000000000000000000000000a61",
                 "stageIdentifier": "execute",
                 "signalName": "launch",
-                "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d06",
                 "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e07",
                 "instructions": [
                   {
@@ -3425,7 +3192,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a06",
           "zhixuId": "corpus-replay-admission",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d06",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e06",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f06",
           "senderId": "executor",
@@ -3464,7 +3230,6 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d40",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e40",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f40"
                   },
@@ -3474,7 +3239,6 @@
                   },
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d41",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e41",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f41"
                   },
@@ -3519,7 +3283,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a40",
           "zhixuId": "corpus-replay-or-tie",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d40",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e40",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f40",
           "senderId": "first-arm-executor",
@@ -3533,7 +3296,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a40",
           "zhixuId": "corpus-replay-or-tie",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d41",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e41",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f41",
           "senderId": "second-arm-executor",
@@ -3579,13 +3341,11 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d42",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e42",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f42"
                   },
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d43",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e43",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f43"
                   },
@@ -3629,7 +3389,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a41",
           "zhixuId": "corpus-replay-latch",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d42",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e42",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f42",
           "senderId": "positive-executor",
@@ -3643,7 +3402,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a41",
           "zhixuId": "corpus-replay-latch",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d43",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e43",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f43",
           "senderId": "late-negative-executor",
@@ -3685,13 +3443,11 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d50",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e50",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f50"
                   },
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d50",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e51",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f51"
                   },
@@ -3725,7 +3481,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a50",
           "zhixuId": "seq-demo",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d50",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e50",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f50",
           "senderId": "pos-sender",
@@ -3740,7 +3495,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a50",
           "zhixuId": "seq-demo",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d50",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e51",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f51",
           "senderId": "neg-sender",
@@ -3779,13 +3533,11 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d50",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e50",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f50"
                   },
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d50",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e51",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f51"
                   },
@@ -3819,7 +3571,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a51",
           "zhixuId": "seq-demo",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d50",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e50",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f50",
           "senderId": "pos-sender",
@@ -3834,7 +3585,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a51",
           "zhixuId": "seq-demo",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d50",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e51",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f51",
           "senderId": "neg-sender",
@@ -3873,7 +3623,6 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d52",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e53",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f53"
                   }
@@ -3885,12 +3634,10 @@
                 "admissionId": "adm-b",
                 "stageIdentifier": "entry",
                 "signalName": "B",
-                "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d52",
                 "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e53",
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d52",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e52",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f52"
                   }
@@ -3917,7 +3664,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a52",
           "zhixuId": "adm-demo",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d52",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e53",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f53",
           "senderId": "executor",
@@ -3962,7 +3708,6 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d53",
                     "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e54",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f54"
                   }
@@ -3989,7 +3734,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a53",
           "orderId": "order-1",
           "triggerHookId": "entry#WRONG",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d53",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e54"
         },
         {
@@ -4000,7 +3744,6 @@
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a53",
           "zhixuId": "trg-demo",
           "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d53",
           "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e54",
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f54",
           "senderId": "birth-submitter",

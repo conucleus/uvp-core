@@ -20,22 +20,19 @@ fn target_payment_definition() -> Value {
             "stages": [
                 {
                     "name": "init",
-                    "source": "payment",
-                    "receiveSignals": { "START": "payment::init.str" },
+                    "receiveSignals": { "START": "init.str" },
                     "sendSignals": [{ "name": "str" }, { "name": "execute" }],
                     "executor": { "supplierType": "organization", "supplierID": "payment-gateway" }
                 },
                 {
                     "name": "control",
-                    "source": "payment",
-                    "receiveSignals": { "CANCEL": "payment::init.str" },
+                    "receiveSignals": { "CANCEL": "init.str" },
                     "sendSignals": [{ "name": "cxl" }],
                     "executor": { "supplierType": "organization", "supplierID": "control-org" }
                 },
                 {
                     "name": "settle",
-                    "source": "payment",
-                    "receiveSignals": { "SETTLE": "payment::init.str" },
+                    "receiveSignals": { "SETTLE": "init.str" },
                     "sendSignals": [{ "name": "cmp" }],
                     "executor": { "supplierType": "organization", "supplierID": "settlement-org" }
                 }
@@ -84,8 +81,7 @@ fn send_signals_total_is_uncapped() {
                 "nucleation": { "id": "cap-core" },
                 "stages": [{
                             "name": "work",
-                            "source": "buyer",
-                            "receiveSignals": { "START": "buyer::work.sig000" },
+                            "receiveSignals": { "START": "work.sig000" },
                             "sendSignals": signals,
                             "executor": { "supplierType": "organization", "supplierID": "buyer-app" }
                         }]
@@ -421,14 +417,13 @@ fn canonical_send_signals_are_explicit_self_references() {
         .find(|capability| capability["declaredSignal"] == json!("init.str"))
         .expect("capability carries the canonical declaration");
     assert_eq!(capability["targetSignalName"], json!("init.str"));
-    assert_eq!(capability["targetSource"], json!("payment"));
+    assert_eq!(capability.get("targetSource"), None);
     assert_eq!(capability["targetOrderRelation"], json!("current"));
 
     let mut dual = target_payment_definition();
     dual["spec"]["stages"].as_array_mut().unwrap().push(json!({
         "name": "echo",
-        "source": "payment",
-        "receiveSignals": { "GO": "payment::init.str" },
+        "receiveSignals": { "GO": "init.str" },
         "sendSignals": [{ "name": "init.str" }],
         "executor": { "supplierType": "organization", "supplierID": "payment-gateway" }
     }));
@@ -483,16 +478,14 @@ fn rejects_executor_without_supplier_id_even_when_selected_stages_anchored() {
                 "nucleation": { "id": "core" },
                 "stages": [{
                             "name": "assign",
-                            "source": "buyer",
                             "selectedStages": ["main"],
                             "sendSignals": [{ "name": "executor_selected" }],
                             "executor": { "supplierType": "organization", "supplierID": "selector-org" }
                         },
     {
                             "name": "main",
-                            "source": "buyer",
                             "receiveSignals": {
-                                "GO": "buyer::assign.executor_selected"
+                                "GO": "assign.executor_selected"
                             },
                             "executor": { "supplierType": "organization" }
                         }]
@@ -523,16 +516,14 @@ fn accepts_dynamic_stage_with_selected_stages_anchor() {
             "stages": [
                 {
                     "name": "assign",
-                    "source": "buyer",
                     "selectedStages": ["main"],
-                    "receiveSignals": { "BEGIN": "buyer::assign.self_ready" },
+                    "receiveSignals": { "BEGIN": "assign.self_ready" },
                     "sendSignals": [{ "name": "executor_selected" }, { "name": "self_ready" }],
                     "executor": { "supplierType": "organization", "supplierID": "selector-org" }
                 },
                 {
                     "name": "main",
-                    "source": "buyer",
-                    "receiveSignals": { "GO": "buyer::assign.executor_selected" },
+                    "receiveSignals": { "GO": "assign.executor_selected" },
                     "sendSignals": [{ "name": "cmp" }]
                 }
             ]
@@ -587,8 +578,7 @@ fn rejects_dynamic_stage_without_selected_stages_anchor() {
             "nucleation": { "id": "core" },
             "stages": [{
                 "name": "loose",
-                "source": "buyer",
-                "receiveSignals": { "MATCH": "buyer::loose.ack" },
+                "receiveSignals": { "MATCH": "loose.ack" },
                 "sendSignals": [{ "name": "ack" }]
             }]
         }
@@ -615,7 +605,6 @@ fn accepts_zero_hook_stage_on_both_chain_and_cloud() {
             "nucleation": { "id": "core" },
             "stages": [{
                 "name": "start",
-                "source": "buyer",
                 "sendSignals": [{ "name": "step_done" }],
                 "executor": { "supplierType": "organization", "supplierID": "org-a" }
             }]
@@ -642,15 +631,13 @@ fn rejects_order_trigger_on_executor_less_stage() {
             "stages": [
                 {
                     "name": "anchor",
-                    "source": "buyer",
                     "selectedStages": ["entry"],
-                    "receiveSignals": { "BEGIN": "buyer::anchor.self_ready" },
+                    "receiveSignals": { "BEGIN": "anchor.self_ready" },
                     "sendSignals": [{ "name": "self_ready" }, { "name": "go" }],
                     "executor": { "supplierType": "organization", "supplierID": "org-a" }
                 },
                 {
                     "name": "entry",
-                    "source": "buyer",
                     "sendSignals": [{ "name": "born", "trigger": true }]
                 }
             ]
@@ -670,7 +657,7 @@ fn rejects_order_trigger_on_executor_less_stage() {
 #[test]
 fn rejects_receive_signal_keys_with_separators() {
     let mut definition = target_payment_definition();
-    definition["spec"]["stages"][0]["receiveSignals"]["BAD.KEY"] = json!("payment::init.execute");
+    definition["spec"]["stages"][0]["receiveSignals"]["BAD.KEY"] = json!("init.execute");
     let error =
         compile_chain(&definition).expect_err("receiveSignals key containing '.' must fail");
     let message = error.to_string();
@@ -681,7 +668,7 @@ fn rejects_receive_signal_keys_with_separators() {
     );
 
     let mut definition = target_payment_definition();
-    definition["spec"]["stages"][0]["receiveSignals"]["BAD#KEY"] = json!("payment::init.execute");
+    definition["spec"]["stages"][0]["receiveSignals"]["BAD#KEY"] = json!("init.execute");
     let error =
         compile_chain(&definition).expect_err("receiveSignals key containing '#' must fail");
     assert!(
@@ -692,7 +679,7 @@ fn rejects_receive_signal_keys_with_separators() {
     );
 
     let mut definition = target_payment_definition();
-    definition["spec"]["stages"][0]["receiveSignals"]["BAD KEY"] = json!("payment::init.execute");
+    definition["spec"]["stages"][0]["receiveSignals"]["BAD KEY"] = json!("init.execute");
     let error =
         compile_chain(&definition).expect_err("receiveSignals key containing whitespace must fail");
     assert!(
@@ -721,16 +708,15 @@ fn error_string_is_truncated_at_the_boundary() {
     let stages = (0..256)
         .map(|index| {
             json!({
-                "name": format!("s{index:03}"),
-                "source": "bad source",
-                "receiveSignals": { "PUBLISH": "src::main.seed" },
+                "name": format!("bad stage {index:03}"),
+                "receiveSignals": { "PUBLISH": "main.seed" },
                 "sendSignals": [{ "name": "seed" }],
                 "executor": { "supplierType": "organization", "supplierID": "counter" }
             })
         })
         .collect::<Vec<_>>();
     let definition = counted_definition(stages);
-    let error = compile_chain(&definition).expect_err("256 invalid-source stages must fail");
+    let error = compile_chain(&definition).expect_err("256 invalid-name stages must fail");
     let message = error.to_string();
     assert!(
         message.contains("issues truncated: error string capped at 16384 bytes"),
@@ -743,7 +729,7 @@ fn error_string_is_truncated_at_the_boundary() {
     );
 }
 
-const SETTLE_ADMISSION: &str = "payment::init.str & ~(control.cxl +14d)";
+const SETTLE_ADMISSION: &str = "init.str & ~(control.cxl +14d)";
 
 #[test]
 fn admissions_compile_into_both_targets() {
@@ -762,7 +748,7 @@ fn admissions_compile_into_both_targets() {
     assert_eq!(admission["rawExpression"], json!([SETTLE_ADMISSION]));
     assert_eq!(
         admission["normalizedExpression"],
-        json!("payment::init.str&~(control.cxl+14d)")
+        json!("init.str&~(control.cxl+14d)")
     );
     assert!(
         admission["ast"].is_object(),
@@ -771,8 +757,8 @@ fn admissions_compile_into_both_targets() {
     assert_eq!(
         admissions[0]["dependencies"],
         json!([
-            { "kind": "negative", "source": "payment", "signalName": "control.cxl" },
-            { "kind": "positive", "source": "payment", "signalName": "init.str" },
+            { "kind": "negative", "signalName": "control.cxl" },
+            { "kind": "positive", "signalName": "init.str" },
         ]),
         "analyze carries the full dependency form: {admission:?}"
     );
@@ -782,12 +768,12 @@ fn admissions_compile_into_both_targets() {
     assert_eq!(cloud_admissions.len(), 1);
     let cloud_admission = &cloud_admissions[0];
     assert_eq!(cloud_admission["signalName"], json!("settle.cmp"));
-    assert_eq!(cloud_admission["ast"]["source"], json!("payment"));
+    assert_eq!(cloud_admission["ast"].get("source"), None);
     assert_eq!(
         cloud_admission["dependencies"],
         json!([
-            { "kind": "negative", "source": "payment", "signalName": "control.cxl" },
-            { "kind": "positive", "source": "payment", "signalName": "init.str" },
+            { "kind": "negative", "signalName": "control.cxl" },
+            { "kind": "positive", "signalName": "init.str" },
         ]),
         "unified IR carries the same dependency form across profiles: {cloud_admission:?}"
     );
@@ -796,36 +782,22 @@ fn admissions_compile_into_both_targets() {
 #[test]
 fn admission_self_reference_is_rejected_in_both_targets() {
     for target in ["analyze", "cloud"] {
-        for header in ["payment", "seller"] {
-            let mut definition = target_payment_definition();
-            definition["spec"]["stages"][2]["sendSignals"][0]["validWhen"] =
-                json!([format!("{header}::settle.cmp & init.str")]);
-            let result = if target == "analyze" {
-                compile_chain(&definition)
-            } else {
-                compile_cloud(&definition)
-            };
-            let error = result.expect_err("self-referencing validWhen must fail");
-            assert!(
-                error.to_string().contains(
-                    "D028 settle.sendSignals[cmp].validWhen[0]: expression addresses the declaring signal itself (settle.cmp)"
-                ),
-                "{target}/{header}: {error}"
-            );
-        }
+        let mut definition = target_payment_definition();
+        definition["spec"]["stages"][2]["sendSignals"][0]["validWhen"] =
+            json!(["settle.cmp & init.str"]);
+        let result = if target == "analyze" {
+            compile_chain(&definition)
+        } else {
+            compile_cloud(&definition)
+        };
+        let error = result.expect_err("self-referencing validWhen must fail");
+        assert!(
+            error.to_string().contains(
+                "D028 settle.sendSignals[cmp].validWhen[0]: expression addresses the declaring signal itself (settle.cmp)"
+            ),
+            "{target}: {error}"
+        );
     }
-
-    let mut definition = target_payment_definition();
-    definition["spec"]["stages"][2]["sendSignals"][0]["validWhen"] =
-        json!(["seller::settle.cmp & init.str"]);
-    let error = compile_chain(&definition)
-        .expect_err("a same-named fact under another source class still addresses the declaring signal's fact key");
-    assert!(
-        error
-            .to_string()
-            .contains("D028 settle.sendSignals[cmp].validWhen[0]"),
-        "{error}"
-    );
 }
 
 #[test]
@@ -833,18 +805,13 @@ fn admission_dangling_references_are_rejected() {
     for (label, expression, needle) in [
         (
             "unknown stage",
-            "payment::nothere.nosignal",
+            "nothere.nosignal",
             "references unknown stage nothere",
         ),
         (
             "undeclared signal",
-            "payment::init.never_declared",
+            "init.never_declared",
             "references unknown signal init.never_declared",
-        ),
-        (
-            "undeclared source",
-            "ghost::init.str",
-            "is not a declared source in this zhixu",
         ),
     ] {
         for target in ["analyze", "cloud"] {
@@ -932,8 +899,7 @@ fn admission_name_blank_expression_duplicate_and_unknown_key_faces() {
 #[test]
 fn admission_invalid_expression_reports_the_declaring_signal() {
     let mut definition = target_payment_definition();
-    definition["spec"]["stages"][2]["sendSignals"][0]["validWhen"] =
-        json!(["payment::a.settle.cmp"]);
+    definition["spec"]["stages"][2]["sendSignals"][0]["validWhen"] = json!(["a.settle.cmp"]);
     let error = compile_chain(&definition)
         .expect_err("a three-part signal name inside validWhen must fail");
     assert!(
@@ -949,7 +915,7 @@ fn admission_invalid_expression_reports_the_declaring_signal() {
 fn multi_item_admission_composes_one_and_root_and_unions_dependencies() {
     let mut definition = target_payment_definition();
     definition["spec"]["stages"][2]["sendSignals"][0]["validWhen"] =
-        json!(["payment::init.str", "payment::~(control.cxl +14d)",]);
+        json!(["init.str", "~(control.cxl +14d)",]);
     let cloud =
         compile_cloud(&definition).expect("a two-item validWhen compiles into one admission");
     let admissions = cloud["admissions"].as_array().unwrap();
@@ -961,7 +927,7 @@ fn multi_item_admission_composes_one_and_root_and_unions_dependencies() {
     let admission = &admissions[0];
     assert_eq!(
         admission["rawExpression"],
-        json!(["payment::init.str", "payment::~(control.cxl +14d)"])
+        json!(["init.str", "~(control.cxl +14d)"])
     );
     assert_eq!(
         admission["ast"]["condition"],
@@ -985,8 +951,8 @@ fn multi_item_admission_composes_one_and_root_and_unions_dependencies() {
     assert_eq!(
         admission["dependencies"],
         json!([
-            { "kind": "positive", "source": "payment", "signalName": "init.str" },
-            { "kind": "negative", "source": "payment", "signalName": "control.cxl" },
+            { "kind": "positive", "signalName": "init.str" },
+            { "kind": "negative", "signalName": "control.cxl" },
         ]),
         "dependencies are the union across items in first-seen order: {admission}"
     );
@@ -995,7 +961,7 @@ fn multi_item_admission_composes_one_and_root_and_unions_dependencies() {
     let plan_admission = &plan["admissions"][0];
     assert_eq!(
         plan_admission["normalizedExpression"],
-        json!("payment::init.str&~(control.cxl+14d)")
+        json!("init.str&~(control.cxl+14d)")
     );
     assert_eq!(
         plan_admission["ast"]["condition"]["kind"],
@@ -1008,7 +974,7 @@ fn multi_item_admission_composes_one_and_root_and_unions_dependencies() {
 fn multi_item_admission_requires_every_item_ready() {
     let mut definition = target_payment_definition();
     definition["spec"]["stages"][2]["sendSignals"][0]["validWhen"] =
-        json!(["payment::init.str", "payment::control.cxl",]);
+        json!(["init.str", "control.cxl",]);
     let cloud = compile_cloud(&definition).unwrap();
     let ast = cloud["admissions"][0]["ast"].clone();
 
@@ -1022,7 +988,6 @@ fn multi_item_admission_requires_every_item_ready() {
                 .iter()
                 .map(|signal| {
                     json!({
-                        "source": "payment",
                         "signalName": signal,
                         "receivedAt": "2025-12-01T00:00:00Z",
                     })
@@ -1052,49 +1017,6 @@ fn multi_item_admission_requires_every_item_ready() {
 }
 
 #[test]
-fn admission_cross_source_valid_when_is_forbidden() {
-    let mut definition = target_payment_definition();
-    definition["spec"]["stages"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({
-            "name": "receipts",
-            "source": "seller",
-            "receiveSignals": { "NOTE": "seller::receipts.mark" },
-            "sendSignals": [{ "name": "mark" }],
-            "executor": { "supplierType": "organization", "supplierID": "receipt-writer" }
-        }));
-
-    definition["spec"]["stages"][2]["sendSignals"][0]["validWhen"] =
-        json!(["seller::receipts.mark"]);
-    for (target, result) in [
-        ("analyze", compile_chain(&definition)),
-        ("cloud", compile_cloud(&definition)),
-    ] {
-        let error = result.expect_err(&format!(
-            "single-item cross-source validWhen must fail ({target})"
-        ));
-        assert!(
-            error.to_string().contains(
-                "D032 settle.sendSignals[cmp].validWhen[0]: cross-source validWhen is forbidden (expected owning stage source payment, got seller)"
-            ),
-            "{target}: {error}"
-        );
-    }
-
-    definition["spec"]["stages"][2]["sendSignals"][0]["validWhen"] =
-        json!(["payment::init.str", "seller::receipts.mark"]);
-    let error =
-        compile_cloud(&definition).expect_err("multi-item cross-source validWhen must fail");
-    assert!(
-        error.to_string().contains(
-            "D032 settle.sendSignals[cmp].validWhen[1]: cross-source validWhen is forbidden (expected owning stage source payment, got seller)"
-        ),
-        "{error}"
-    );
-}
-
-#[test]
 fn rejects_metadata_name_violating_slug_pattern() {
     let definition = json!({
         "apiVersion": "uvp/v0",
@@ -1103,7 +1025,7 @@ fn rejects_metadata_name_violating_slug_pattern() {
         "spec": {
             "platform": { "type": "cloud" },
             "nucleation": { "id": "core" },
-            "stages": [{ "name": "main", "source": "buyer", "executor": { "supplierType": "organization", "supplierID": "org-1" } }]
+            "stages": [{ "name": "main", "executor": { "supplierType": "organization", "supplierID": "org-1" } }]
         }
     });
     let error =
@@ -1113,31 +1035,6 @@ fn rejects_metadata_name_violating_slug_pattern() {
             .to_string()
             .contains("must match ^[a-z][a-z0-9_-]{0,99}$"),
         "unexpected error: {error}"
-    );
-}
-
-#[test]
-fn rejects_stage_source_exceeding_36_bytes() {
-    let definition = json!({
-        "apiVersion": "uvp/v0",
-        "kind": "Zhixu",
-        "metadata": { "name": "source_too_long" },
-        "spec": {
-            "platform": { "type": "cloud" },
-            "nucleation": { "id": "core" },
-            "stages": [{ "name": "main", "source": "a".repeat(37), "executor": { "supplierType": "organization", "supplierID": "org-1" } }]
-        }
-    });
-    let error = compile_chain(&definition).expect_err("stage source over 36 bytes must fail");
-    assert!(
-        error.to_string().contains("exceeds 36 bytes"),
-        "unexpected error: {error}"
-    );
-    let error =
-        compile_cloud(&definition).expect_err("cloud target must enforce the same requirement");
-    assert!(
-        error.to_string().contains("exceeds 36 bytes"),
-        "unexpected cloud error: {error}"
     );
 }
 
@@ -1152,9 +1049,8 @@ fn rejects_send_signal_exceeding_combined_limit() {
             "nucleation": { "id": "core" },
             "stages": [{
                     "name": "main",
-                    "source": "buyer",
                     "sendSignals": [{ "name": "str" }, { "name": "s".repeat(96) }],
-                    "receiveSignals": { "GO": "buyer::main.str" },
+                    "receiveSignals": { "GO": "main.str" },
                     "executor": { "supplierType": "organization", "supplierID": "org-1" }
                 }]
         }
@@ -1180,9 +1076,8 @@ fn rejects_receive_signal_key_exceeding_36_bytes() {
             "nucleation": { "id": "core" },
             "stages": [{
                     "name": "main",
-                    "source": "buyer",
                     "sendSignals": [{ "name": "str" }],
-                    "receiveSignals": { "K".repeat(37): "buyer::main.str" },
+                    "receiveSignals": { "K".repeat(37): "main.str" },
                     "executor": { "supplierType": "organization", "supplierID": "org-1" }
                 }]
         }
@@ -1205,15 +1100,13 @@ fn rejects_selected_stages_duplicate_target() {
                 "nucleation": { "id": "core" },
                 "stages": [{
                             "name": "assign",
-                            "source": "buyer",
                             "selectedStages": ["main", "main"],
                             "sendSignals": [{ "name": "executor_selected" }],
                             "executor": { "supplierType": "organization", "supplierID": "selector-org" }
                         },
     {
                             "name": "main",
-                            "source": "buyer",
-                            "receiveSignals": { "GO": "buyer::assign.executor_selected" },
+                            "receiveSignals": { "GO": "assign.executor_selected" },
                             "executor": { "supplierType": "organization", "supplierID": "exec-org" }
                         }]
             }
@@ -1234,7 +1127,7 @@ fn rejects_executor_supplier_id_over_uuid_length() {
         "spec": {
             "platform": { "type": "cloud" },
             "nucleation": { "id": "core" },
-            "stages": [{ "name": "main", "source": "buyer", "executor": { "supplierType": "organization", "supplierID": "a".repeat(37) } }]
+            "stages": [{ "name": "main", "executor": { "supplierType": "organization", "supplierID": "a".repeat(37) } }]
         }
     });
     let error =
@@ -1262,7 +1155,6 @@ fn explicit_trigger_stages_analyze_without_implicit_entry() {
             "nucleation": { "id": "entry-core" },
             "stages": [{
                 "name": "entry",
-                "source": "customer",
                 "sendSignals": [{ "name": "born", "trigger": true }],
                 "executor": { "supplierType": "organization", "supplierID": "journey-executor" }
             }]
@@ -1285,7 +1177,6 @@ fn stage_with_str_does_not_synthesize_implicit_entry_trigger_or_hook() {
             "nucleation": { "id": "entry-core" },
             "stages": [{
                 "name": "entry",
-                "source": "customer",
                 "sendSignals": [
                     { "name": "str" },
                     { "name": "cmp" }

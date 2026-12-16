@@ -49,7 +49,6 @@
 
 - **秩序（Zhixu）**：一份可复用的定义文档，声明一组阶段与它们的协作规则；发布时由宿主轨铸造秩序实例 UUID，电路图逻辑指纹 `0x<64hex>` 用于跨轨/跨环境内容一致性比对（§2）。
 - **阶段（stage）**：秩序内一台完备的状态机，`{stage}` 单段寻址、秩序内全局唯一。
-- **因果链归属（`source`）**：同一份秩序内可以并存多条相互独立的**因果链**（Causal Chain），`stage.source` 用来标明该阶段属于哪一条因果链。例如在交易市场中，买方「借钱筹资 → 清点需求」是一条锚定买方的独立因果链（`buyer`），卖方「清洗商品 → 装箱」是另一条独立因果链（`seller`），它们天生各自独立演化，并不天然绑定同一笔交易；直到价格簿撮合成功后，才通过 Dock 或新秩序把两条因果链关联起来，生发出包含支付、运输等阶段的 `deal` 因果链。因此 `source` 不是物理发信地址，而是**因果来源归属**——在表达式中写 `buyer::...`，表示明确等待 `buyer` 这条因果链上的事实。**跨 `source` 公理**：不同 `source` 代表彼此独立的因果链，**跨 `source` 不存在逻辑运算**（单表达式锁定单一 `source`，以及 `validWhen` 禁止跨 `source` 的 `D032` 校验，均是刻意的设计护栏而非临时限制）；跨 `source` 交互本质上是纯事件唤醒——例如平台阶段在 `receiveSignals` 中分别监听独立的 `buyer::...` 与 `seller::...` 通道，在引擎之外完成撮合/业务裁决，再通过 `deal` 等出生信号（`trigger: true`）创建新订单。
 - **信号事实（signal fact）**：已经发生、不可改写的事件。事实在提交时确定其锚定订单：携带订单号的信号落在该订单；空订单号的出生信号在出生时由运行期生成订单号（按显式幂等键去重），并成为该订单的首条事实（§6）。
 - **执行者（executor）**：**角色，不是实体**——它只是“某个订单的某个 stage 当前由哪个 supplier 负责”的关系：`executor(orderId, stageId) = assignedSupplier(orderId, stageId)`。executor 没有自己的 ID、地址、表或余额；定义面写静态 `supplierID` 的阶段由该 supplier 承接，dynamic 阶段的 supplier 在订单运行期按单指派（stage→SID）。需要地址时按 assigned SID 的 supplier account 解析；各轨主体形态见实现层文档（链轨：SID 是 UUID 编码的 `bytes32`，在无许可 2 态 `UVPIdentityRegistry` 中永久 1:1 绑定 `SID ↔ account`，注册即永久生效——见 `uvp-chain.md`）。
 - **订单（order）**：定义的一次执行轨迹；订单号由运行期生成（随机/nonce），调用方不可自报，出生去重依赖显式幂等键（§6.3/§6.4）。
@@ -58,14 +57,14 @@
 
 | 问题 | 机制 | 权威章 |
 |---|---|---|
-| 事实怎么流到我的订单上 | **同单 hook**：`receiveSignals` 表达式只在本订单上下文内求值，可引用本秩序内任意阶段已声明的信号（头 source 只是本域因果身份类）；跨秩序没有直连，B 侧以静态 Dock 声明 A 事实到 B 信号的发射条件（§7） | §5、§6、§7 |
+| 事实怎么流到我的订单上 | **同单 hook**：`receiveSignals` 表达式只在本订单上下文内求值，可引用本秩序内任意阶段已声明的信号；跨秩序没有直连，B 侧以静态 Dock 声明 A 事实到 B 信号的发射条件（§7） | §5、§6、§7 |
 | 新订单从哪里来 | 订单创建在 DSL 声明面只有出生信号一条通道：`sendSignals[].trigger: true` 的信号以空订单号提交时出生新单（§6.1–§6.4）；跨秩序 Dock 协作由外围控制器在既有订单上以普通执行者身份提交信号，不创建订单（§7）。链轨运行期同样只有 `submitSignal(orderId=0)` 这一条出生入口。订单号由运行期生成（链轨为合约 nonce 派生的 `orderId`，云轨为随机 UUID），调用方不可自报；出生去重依赖必填的显式幂等键（`fact_key` / `idempotencyKey`） | §6、§7 |
 | 阶段的执行者是谁 | 定义静态 `supplierID`（`individual`/`organization`），或省略 `executor` 块作为 dynamic 阶段由运行期 selector 按单指派；协议内核无 `supplierType: dock`，出生阶段只允许静态执行者（§4/§7，各轨 patch 面见实现层文档） | §4、§7 |
 
 两条边界一句话（全册唯一表述，各处只留指针）：
 
-- **"跨 source 类" ≠ "跨秩序"**：hook 的头 source 与条件里的 `stage.signal` 都只在本域解析；跨秩序事实级联只有静态 Dock 订阅一条通道。
-- **外部事实的唯一入口是执行者自发 signal**（链上 = source 阶段 assigned supplier 的 supplier account 以 EIP-712 签名提交 signal，或由任意 relayer 转发该签名；空订单号的出生提交同样是一条签名 signal，提交权由出生阶段当前生效的 assigned supplier account 承载）；任何声明本身都不会发送 signal，系统不主动向外部收集事实。
+- **同秩序 hook ≠ 跨秩序直连**：hook 条件里的 `stage.signal` 只在本秩序内解析；跨秩序事实级联只有静态 Dock 订阅一条通道。
+- **外部事实的唯一入口是执行者自发 signal**（链上 = 目标阶段 assigned supplier 的 supplier account 以 EIP-712 签名提交 signal，或由任意 relayer 转发该签名；空订单号的出生提交同样是一条签名 signal，提交权由出生阶段当前生效的 assigned supplier account 承载）；任何声明本身都不会发送 signal，系统不主动向外部收集事实。
 
 四类跨行业形态（分馏/撮合/委托/收购）与机制的对应叙述见白皮书 §2.2；现行表达见 §8.3。
 
@@ -160,10 +159,9 @@ Dock 是独立的外围控制器规格文档，不在 `Zhixu.spec` 内：`apiVer
 | 路径 | 类型 | 必填 | 说明/约束 |
 |---|---|---|---|
 | `name` | `string` | 是 | 秩序内不可重复。 |
-| `source` | `string` | 是 | 该阶段信号源标识（因果身份类，引用语义见 §5.2）。上限 36 字节、plain identifier——与 hook 标头 source 同限。 |
 | `executor` | `object` | 否 | 执行者配置：`supplierType`/`supplierID` 见下表；省略 `executor` 块时为 dynamic 阶段，由运行期 selector 指派 supplierId。 |
 | `selectedStages` | `[]string` | 否 | 目标阶段引用列表，格式 `{stage}`，每项必须引用真实存在的阶段——当前阶段的执行者可代这些阶段做执行者选择/绑定（selector 语义）。 |
-| `sendSignals` | `[]object` | 否 | 本阶段发送信号声明，条目取 `{name, validWhen?, trigger?}` 三个键（loader 按闭集接收）。`name` 必填非空——裸局部名或 `stage.signal` 两段式自指全名，编译期归一为裸局部名，归一后不可重复。`trigger: true` 标记出生信号（§6）：出生信号的 `name` 须 ∈ 本阶段 `sendSignals`、同阶段内不重复；出生集编译期固定并进入 plan 承诺面。`validWhen` 可选：`[]string` 发射适格声明——每项是完整的 `{source}::{condition}`、全体项 header source 必须等于所属阶段的 `source`（禁止跨 source 的 `validWhen`），缺省即无条件发射（空数组/空项拒绝）；列表语义见 §5.6。信号名取裸局部名或 `{stage}.{signal}` 两段式。 |
+| `sendSignals` | `[]object` | 否 | 本阶段发送信号声明，条目取 `{name, validWhen?, trigger?}` 三个键（loader 按闭集接收）。`name` 必填非空——裸局部名或 `stage.signal` 两段式自指全名，编译期归一为裸局部名，归一后不可重复。`trigger: true` 标记出生信号（§6）：出生信号的 `name` 须 ∈ 本阶段 `sendSignals`、同阶段内不重复；出生集编译期固定并进入 plan 承诺面。`validWhen` 可选：`[]string` 发射适格声明——每项是纯 `{condition}` 表达式，缺省即无条件发射（空数组/空项拒绝）；列表语义见 §5.6。信号名取裸局部名或 `{stage}.{signal}` 两段式。 |
 | `receiveSignals` | `map[string]string` | 否 | key 是通道名称（不可含 `.` 或 `#`、不含任何空白字符，长度 1-36 字节）；value 是同单 Hook DSL（§5）：只在本订单上下文求值，可引用本秩序内任意阶段已声明的信号；跨秩序事实由静态 Dock 的发射条件映射进本订单（§7）。投递的运行期语义见实现层文档（云轨 `uvp-cloud.md` §7）。 |
 | `fileResources` | `map[string]JSON` | 否 | 不透明 JSON 资源映射（见 §4.1、附录 A）。键名须非空、无首尾空白且不超过 128 UTF-8 字节，条目值为任意非空合法 JSON（不要求对象形态，也不要求 `fileType` 字段）；uvp-core 原样保留、不解释，非空时纳入逻辑指纹（遵循无浮点 Canonical JSON 规则）。运行期四模式见 §4.1。 |
 
@@ -213,7 +211,7 @@ onchain 实现层的附加接受域见 `uvp-chain.md`（uvp-eth 根）：
 
 ### 5.1 基本格式与文法
 
-统一格式 `{source}::{condition}`；`source` 必须是本秩序内声明的 source 类、不得为空；`condition` 不能为空。原子条件只有一种：内部信号 `stage.signal`——在本订单上下文内等待该事实（同单推进）；单个表达式的 header `source` 必须与条件中引用的全部目标阶段 `source` 一致（禁止跨 `source` 逻辑运算），但 header `source` 可不同于接收阶段自身的 `source` 以在本订单内等待其他 `source` 类上的事实（§5.2）。
+表达式直接书写纯 `{condition}`，不能为空，且不得包含 `::`。原子条件只有一种：内部信号 `stage.signal`——在本订单上下文内等待该事实（同单推进），可自由组合本秩序内任意阶段已声明的信号（§5.2）。
 
 条件表达式的形式文法（EBNF 语法骨架——两轨共用同一 uvp-core 解析器与同一语义语料，本节即唯一出处）：
 
@@ -241,40 +239,36 @@ duration     := positiveInteger ("s" | "m" | "h" | "d")
 - 延时只绑定它前面的原子或括号表达式：`A +14d & ~B` 只延时 `A`；要延时整个组合写 `(A & B) +14d`。
 - 延时操作数必须包含至少一个正向信号锚点；只有否定条件不能作为计时起点。
 
-**同单事实的引用规则**：hook 表达式只表达"在本订单上下文里某条事实是否已发生"；每个 `stage.signal` 目标必须在本定义内真实存在且属于其所属阶段声明的 `sendSignals`，头 source 必须与每个目标的 stage source 一致（§5.2）。它是订单内事实判定，不是逐事件通知；跨订单/跨秩序的事实级联只有静态 Dock 的发射条件映射（§7）。
-
-**同单 hook 的 header source 语义**：header source 类必须是本 zhixu 内声明的 source 类，且编译期硬校验它必须等于条件中引用的每个目标 stage 的 source（不一致直接拒绝——单表达式锁定单一 `source`，体现 §1「不同 `source` 是独立因果链、跨 `source` 不存在逻辑运算」公理）。它不要求等于接收阶段自身的 source——hook 在接收阶段所在订单的上下文内求值，订单对该 zhixu 的全部阶段可见。因此"hook header ≠ 接收阶段自身 source"合法，但语义是**在本订单上通过独立 `receiveSignals` 通道做纯事件唤醒（等待落在别的 source 类上的信号）**，不是"跨 `source` 做逻辑组合"或"别的订单上每发生一次就通知我"——跨订单事实级联只能走静态 Dock（§7），跨 `source` 撮合由平台阶段分别监听各 `source` 通道并在引擎外裁决后以出生信号创建新订单。
+**同单事实的引用规则**：hook 表达式只表达"在本订单上下文里某条事实是否已发生"；每个 `stage.signal` 目标必须在本定义内真实存在且属于其所属阶段声明的 `sendSignals`。它是订单内事实判定，不是逐事件通知；跨订单/跨秩序的事实级联只有静态 Dock 的发射条件映射（§7）。
 
 ### 5.3 示例（有效/无效）
 
 有效：
 
 ```text
-buyer::main.cmp
-buyer::main.cmp & ~refund.cmp
-buyer::(pay.cmp +5s) & ~refund.cmp
-buyer::(pay.cmp | ship.cmp) +5s
-buyer::ship.cmp & ~(cancel.cmp +14d)
-seller::((quality.flagged +3d) & ~picking.suspended & packing.settled)
+main.cmp
+main.cmp & ~refund.cmp
+(pay.cmp +5s) & ~refund.cmp
+(pay.cmp | ship.cmp) +5s
+ship.cmp & ~(cancel.cmp +14d)
+((quality.flagged +3d) & ~picking.suspended & packing.settled)
 ```
 
 无效：
 
 ```text
-buyer:main.cmp                          # 少了 "::"
-::main.cmp                              # 空标头非法
-buyer::                                 # condition 为空
-buyer::main.cmp && settle.cmp           # "&&" 非支持操作符
-buyer::~main.cmp                        # 单独的 "~A" 无意义
-buyer::main.cmp +0s                     # 延时必须大于零
-buyer::+01h                             # 不接受前导零
-buyer::main.cmp +1w                     # 单位只能是 s/m/h/d
-buyer::main.cmp +1.5h                   # 不接受小数
-buyer::main.cmp +5s +10s                # 连写按语法错误拒绝（§5.4）
-buyer::b.cmp & ~((a.cmp +5s) +10s)      # 否决位操作数内禁止嵌套延时
+buyer::main.cmp                         # 禁止 "::" 前缀
+main.cmp && settle.cmp                  # "&&" 非支持操作符
+~main.cmp                               # 单独的 "~A" 无意义
+main.cmp +0s                            # 延时必须大于零
++01h                                    # 不接受前导零
+main.cmp +1w                            # 单位只能是 s/m/h/d
+main.cmp +1.5h                          # 不接受小数
+main.cmp +5s +10s                       # 连写按语法错误拒绝（§5.4）
+b.cmp & ~((a.cmp +5s) +10s)             # 否决位操作数内禁止嵌套延时
 ```
 
-语法层有效不等于定义层可编译：每个 `stage.signal` 的 stage 与信号都必须在本定义内真实存在（§5.2），头 source 必须与目标 stage 的 source 一致，否则编译拒绝。
+语法层有效不等于定义层可编译：每个 `stage.signal` 的 stage 与信号都必须在本定义内真实存在（§5.2），否则编译拒绝。
 
 ### 5.4 延时深语义
 
@@ -311,15 +305,15 @@ buyer::b.cmp & ~((a.cmp +5s) +10s)      # 否决位操作数内禁止嵌套延�
 | | 钩子位（receiveSignals 的 value） | 适格位（sendSignals 的 validWhen） |
 |---|---|---|
 | 语义 | 同单判决：事实到达/唤醒时求值，驱动推进 | 发射适格：外部提交到达时按 pre-state（不含本发）判定"此刻允不允许这一发" |
-| 正锚要求 | 根与 `\|` 分支必须含正向锚点 | 根与顶层 `\|` 无正锚要求——裸否定（`~A`）、裸衰减根（`buyer::~(validate.rejected + 14d)`）合法；但每个 `Delay` 操作数子树必须具备确定正锚（`Delay` 内 `\|` 各分支均须含正信号锚点，拒绝 `(~A)+5s` 与 `(~A \| B)+5s`） |
+| 正锚要求 | 根与 `\|` 分支必须含正向锚点 | 根与顶层 `\|` 无正锚要求——裸否定（`~A`）、裸衰减根（`~(validate.rejected + 14d)`）合法；但每个 `Delay` 操作数子树必须具备确定正锚（`Delay` 内 `\|` 各分支均须含正信号锚点，拒绝 `(~A)+5s` 与 `(~A \| B)+5s`） |
 | 否决位合法位 | 仅 `&` 直接子项 | 否定无位置限制——根位、`\|` 分支、`&` 子项均合法；仍拒三点：`~` 操作数词表与钩子位相同（裸信号或延时表达式——双重否定 `~(~A)`、组合否定 `~(A&B)` 拒），`Delay` 操作数须全分支有正锚，嵌套延时禁令两档同闸（延时操作数内不得再含延时节点，`(A & ~(B+14d))+5s` 按嵌套延时报错） |
 | 相同项 | duration 字面量语法与 1825 天上限、`~` 操作数词表、两段式寻址与身份闸、深度上限 | 同左 |
 
-**列表形态**：`validWhen` 是 `{source}::{condition}` 的完整表达式列表。逐项独立过筛（适格位是最宽容档，规则项内全覆盖）；**禁止跨 source 的 `validWhen`**——全体项 header source 必须等于所属阶段的 `source`（否则编译拒绝 `D032`）；编译期折叠为一棵 AND（N=1 形态不变），依赖取并集，`rawExpression` 逐项以数组保留进 admissions 供诊断。缺键=无条件发射；空数组/空项拒绝（提示删键）。
+**列表形态**：`validWhen` 是纯 `{condition}` 的表达式列表。逐项独立过筛（适格位是最宽容档，规则项内全覆盖）；编译期折叠为一棵 AND（N=1 形态不变），依赖取并集，`rawExpression` 逐项以数组保留进 admissions 供诊断。缺键=无条件发射；空数组/空项拒绝（提示删键）。
 
 **跨轨叙述的拆词纪律**：「请求级门 → 吸收 → 适格」三层各自独立，勿混称为一个「适格」。「请求级门」指鉴权/签名/deadline/提交者授权一类入口闸（链轨 `submitSignal` 的入口闸；云轨 HTTP 入口与 HMAC 单 sender 语义）——链轨的发信权（assigned supplier account 校验）住在这一层，不在适格层；「吸收」指重复事实的 first-win 幂等（不再过任何筛）；「适格」仅指本节 `validWhen` 的发射过滤（pre-state 求值）。云轨的 validWhen 时间窗与链轨的 supplier account 发信权分属第 3/1 层、物理不同；两轨在第 2/3 层同位同序（见下段）。
 
-**适格位的求值与次序**：幂等吸收先于适格求值（已落库的重复外部提交 first-win 吸收、不再过适格，at-least-once 重试不得被过期窗口 revert），但**后于**请求级门——链轨入口的 deadline/发信权都排在吸收之前：过期或非 assigned supplier account 的重放先响亮 revert（`ExpiredSignalSignature` / `StageSupplierNotAssigned` / `SupplierNotActive` / `UnauthorizedStageSupplierAccount`）而非被静默吸收。该次序是刻意选择：把吸收挪到请求级门之前会开「无有效签名探测事实存在性」面，现序方向更严。新事实在提交时对 pre-state 整棵求值（时钟取运行侧权威时钟，链上为 `block.timestamp`）；**整棵 admit-iff-Ready**（`value && !wait && !cancel`）：Ready 准入，Wait/Impossible/NeedsMore 整笔拒绝为类型化错误（云轨为类型化非重试拒绝，消息点名信号与失败表达式；链轨 revert `SignalAdmissionRejected`，携带 orderId/sourceId/signalId），不是逐项投票。**无多信号批量提交**：两轨协议与引擎均不提供、也不支持多信号批量提交（Batch）；每条外部信号都是独立的原子事件，按到达序逐条裁决（若外部调用方在 EVM 交易中自行串联多次单信号调用，其顺序与事务回滚属调用方自身责任，非协议语义）。
+**适格位的求值与次序**：幂等吸收先于适格求值（已落库的重复外部提交 first-win 吸收、不再过适格，at-least-once 重试不得被过期窗口 revert），但**后于**请求级门——链轨入口的 deadline/发信权都排在吸收之前：过期或非 assigned supplier account 的重放先响亮 revert（`ExpiredSignalSignature` / `StageSupplierNotAssigned` / `SupplierNotActive` / `UnauthorizedStageSupplierAccount`）而非被静默吸收。该次序是刻意选择：把吸收挪到请求级门之前会开「无有效签名探测事实存在性」面，现序方向更严。新事实在提交时对 pre-state 整棵求值（时钟取运行侧权威时钟，链上为 `block.timestamp`）；**整棵 admit-iff-Ready**（`value && !wait && !cancel`）：Ready 准入，Wait/Impossible/NeedsMore 整笔拒绝为类型化错误（云轨为类型化非重试拒绝，消息点名信号与失败表达式；链轨 revert `SignalAdmissionRejected`，携带 orderId/signalId），不是逐项投票。**无多信号批量提交**：两轨协议与引擎均不提供、也不支持多信号批量提交（Batch）；每条外部信号都是独立的原子事件，按到达序逐条裁决（若外部调用方在 EVM 交易中自行串联多次单信号调用，其顺序与事务回滚属调用方自身责任，非协议语义）。
 
 **拒绝面**：对事实流静默（拒绝即零事实行、零投递行，绝不落 marker 事实）、对发送方响亮（类型化拒绝，可定位是哪发被哪个闸拒）。拒绝后补齐依赖事实再重新提交即可（该发未落库，重新提交不是重复；重新提交会再过一次筛）。
 
@@ -333,8 +327,8 @@ sendSignals:
   - name: approved        # 无 validWhen = 无条件发射
   - name: paid
     validWhen:
-      - "buyer::validate.approved"
-      - "buyer::~validate.rejected"
+      - "validate.approved"
+      - "~validate.rejected"
 ```
 
 **设计纪律：意图门 vs 状态宣誓（非编译器硬限制）**：DSL 语法层不对 `sendSignals` 强制区分“意图”与“状态”（两者均可省略 `validWhen`），但协作设计应守住一条工程纪律——
@@ -343,7 +337,7 @@ sendSignals:
 
 ### 5.7 字符与命名建议
 
-`Hook.Validate()` 只检查外层 `source::condition` 壳格式；字符集、语法和语义由 Rust `uvp-core` 统一判断。为避免跨运行环境歧义：标识符只用字母/数字/下划线（避免中划线）；阶段信号引用严格两段式；延时单位小写。
+字符集、语法和语义由 Rust `uvp-core` 统一判断。为避免跨运行环境歧义：标识符只用字母/数字/下划线（避免中划线）；阶段信号引用严格两段式；延时单位小写。
 
 ---
 
@@ -355,7 +349,7 @@ sendSignals:
 
 ### 6.1 提交管线与出生判定
 
-一次 signal 提交的输入是 `(stage, signal, orderId?, payload, resources, submitter/signature)`；文件写入按 §4.1 的四模式提交——bare file 不进入本管线，atomic signal+file 的 signal 部分走本管线、文件部分与 signal 同笔原子生效。语言层裁决以下步骤（权限/签名/时限等请求级闸由各轨实现层负责——链轨的发信权按 source 阶段 assigned supplier account 校验（SID 必须已在 `UVPIdentityRegistry` 注册），见 `uvp-chain.md` §6）：
+一次 signal 提交的输入是 `(stage, signal, orderId?, payload, resources, submitter/signature)`；文件写入按 §4.1 的四模式提交——bare file 不进入本管线，atomic signal+file 的 signal 部分走本管线、文件部分与 signal 同笔原子生效。语言层裁决以下步骤（权限/签名/时限等请求级闸由各轨实现层负责——链轨的发信权按目标阶段 assigned supplier account 校验（SID 必须已在 `UVPIdentityRegistry` 注册），见 `uvp-chain.md` §6）：
 
 1. **成员检查**：stage 必须存在；`signal ∈ stage.sendSignals`，否则拒绝（具名 `SIGNAL_NOT_IN_SEND_SIGNALS` 一类入口错误）。
 2. **确定上下文**：`orderId` 为空 → **空订单上下文**（无 facts/files）；`orderId` 非空 → 订单必须存在，不存在即拒绝；随后在订单上下文求值。
@@ -436,11 +430,10 @@ spec:
     id: core_org
   stages:
     - name: main
-      source: buyer
       # 执行器自发 signal 即入口（§1）。READY 是一条可选的 receiveSignals
       # 下游拉取守卫（§4），观察目标用本阶段已声明的信号（引用存在性，§5.6）。
       receiveSignals:
-        READY: "buyer::main.str"
+        READY: "main.str"
       sendSignals: [{name: str}, {name: cmp}, {name: err}]
       executor:
         supplierType: individual
@@ -470,13 +463,12 @@ spec:
     id: core_org
   stages:
     - name: choose_executor
-      source: buyer
       selectedStages:
         - "main"
       # receiveSignals 表达下游拉取守卫；同一事实可被多个阶段独立观察
       # （§4 指针块与 uvp-chain.md §3）。
       receiveSignals:
-        START: "settlement::on_deal.cmp"
+        START: "on_deal.cmp"
       sendSignals:
         - name: executor_selected
       executor:
@@ -487,11 +479,10 @@ spec:
           path: "/data/rules/settlement.json"
 
     - name: main
-      source: buyer
       receiveSignals:
-        EXECUTE: "buyer::choose_executor.executor_selected"
-        SETTLE_REQUEST: "buyer::main.settle_request"
-        TIMEOUT: "buyer::(choose_executor.executor_selected + 30m) & ~main.cmp"
+        EXECUTE: "choose_executor.executor_selected"
+        SETTLE_REQUEST: "main.settle_request"
+        TIMEOUT: "(choose_executor.executor_selected + 30m) & ~main.cmp"
       sendSignals:
         - name: settle_request
         - name: str
@@ -506,24 +497,22 @@ spec:
           objectKey: "orders/{{order_id}}/receipt.json"
 
     - name: deal
-      source: trading
-      # on_deal.str 是 settlement 域事实，本阶段独立观察（多阶段观察同一
-      # 事实合法，§4 指针块与 uvp-chain.md §3）。
+      # on_deal.str 由本阶段独立观察（多阶段观察同一事实合法，§4 指针块与
+      # uvp-chain.md §3）。
       receiveSignals:
-        PLACE: "settlement::on_deal.str"
+        PLACE: "on_deal.str"
       sendSignals:
         - name: closed
       executor:
         supplierType: organization
         supplierID: 9b3e5d71-2c4a-4f68-8d90-1e3f5a7b9c20
 
-    # 出生阶段：trading 域每提交一条成交事实 closed（空订单号），出生一单。
+    # 出生阶段：每提交一条成交事实 closed（空订单号），出生一单。
     # 出生信号（sendSignals[].trigger: true）编译为 order-trigger hook；
     # 出生路径先在空订单上下文求值 validWhen
     # （§6.7），现实成立后由出生阶段当前生效的 assigned supplier account 提交
     # 出生——链上细节见 uvp-chain.md。
     - name: on_deal
-      source: settlement
       sendSignals:
         - name: closed
           trigger: true
@@ -532,7 +521,7 @@ spec:
           # 发射适格（§5.6）：订单内收到 str 后 cmp 才可发。出生信号
           # 不依赖订单内既成事实；其出生适格由空订单上下文裁决。
           validWhen:
-            - "settlement::on_deal.str"
+            - "on_deal.str"
       executor:
         supplierType: organization
         supplierID: 4a8c2e60-1f3b-4d57-9a2e-6c8f0b2d4e70
@@ -548,7 +537,6 @@ spec:
 
 ```yaml
 - name: entry
-  source: customer
   sendSignals: [{name: journey_started, trigger: true}, {name: str}, {name: cmp}]
   executor: { supplierType: organization, supplierID: 7c1d3f52-9a4b-4e68-8f20-3b5d7a9c1e40 }
 ```
@@ -559,10 +547,9 @@ spec:
 
 ```yaml
 - name: exchange
-  source: match
   executor: { supplierType: organization, supplierID: 1e5b7d93-4c2a-4f86-9b30-5d7f9a1c3e60 }
   receiveSignals:
-    MATCH_READY: "match::exchange.surplus_noted & exchange.demand_noted"
+    MATCH_READY: "exchange.surplus_noted & exchange.demand_noted"
   sendSignals: [{name: surplus_noted}, {name: demand_noted}, {name: deal}, {name: err}]
 ```
 
@@ -570,10 +557,9 @@ spec:
 
 ```yaml
 - name: demand_intake       # 执行者把事件回写为订单内 canonical signal
-  source: buyer
   executor: { supplierType: organization, supplierID: 8f2a4c61-5d3b-4a79-8c40-7e9b1d3f5a80 }
   receiveSignals:
-    SCREEN: "buyer::demand_intake.noted & ~demand_intake.rejected"
+    SCREEN: "demand_intake.noted & ~demand_intake.rejected"
   sendSignals: [{name: noted}, {name: rejected}, {name: accepted}]
 ```
 
@@ -595,11 +581,10 @@ spec:
 | `spec.nucleation.id` | string | 否 | 凝结核标识（可选；不参与逻辑指纹派生） | §3.2 |
 | `spec.stages` | array | 是 | 至少 1 个 | §3.2 |
 | `stage.name` | string | 是 | 秩序内唯一 | §4 |
-| `stage.source` | string | 是 | ≤36B plain identifier | §4 |
 | `stage.selectedStages` | []string | 否 | `{stage}` 真实存在 | §4 |
 | `stage.fileWriteTargets` | []string | 否 | `<stage>` 通配或 `<stage>.<fileKey>` 精确授权（唯一、不自指、禁通配与精确重叠）；写权复用 writer 阶段当前 assigned supplier 的阶段授权 | §4/§4.1 |
 | `stage.sendSignals[].name` | string | 是 | 裸名或两段式自指全名，归一唯一 | §4 |
-| `stage.sendSignals[].validWhen` | []string | 否 | 发射适格（过滤档）；每项完整 `{source}::{condition}`，header source 必须等于所属阶段 `source`（禁止跨 source） | §5.6 |
+| `stage.sendSignals[].validWhen` | []string | 否 | 发射适格（过滤档）；每项纯 `{condition}` 表达式 | §5.6 |
 | `stage.sendSignals[].trigger` | bool | 否 | `true` = 出生信号；条目须 ∈ sendSignals、同阶段不重复、编译期固定 | §4/§6 |
 | `stage.receiveSignals` | map | 否 | key=通道名（1-36B，无 `.`/`#`/空白）；value=同单 hook | §4/§5/§6 |
 | `executor.supplierType` | string | 是 | individual/organization（`dock` 已从协议内核移除） | §4 |

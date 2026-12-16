@@ -62,7 +62,6 @@ pub struct Nucleation {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ZhixuStage {
     pub name: String,
-    pub source: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub executor: Option<ZhixuExecutor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -181,7 +180,6 @@ pub struct DockSpec {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct DockFrom {
     pub zhixu: String,
-    pub source: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

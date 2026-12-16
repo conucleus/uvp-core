@@ -135,7 +135,7 @@ pub(crate) fn relevant_epoch_mask(
 ) -> Vec<bool> {
     let mut mask = vec![false; vocab.facts.len()];
     for site in delay_sites {
-        let atoms = signal_atoms(&site.operand, &site.source);
+        let atoms = signal_atoms(&site.operand);
         let possibly_live = atoms.iter().any(|atom| {
             vocab
                 .fact_index

@@ -19,12 +19,11 @@
       "stages": [
         {
           "name": "anchor",
-          "source": "buyer",
           "selectedStages": [
             "entry"
           ],
           "receiveSignals": {
-            "BEGIN": "buyer::anchor.self_ready"
+            "BEGIN": "anchor.self_ready"
           },
           "sendSignals": [
             {
@@ -41,7 +40,6 @@
         },
         {
           "name": "entry",
-          "source": "buyer",
           "sendSignals": [
             {
               "name": "born",

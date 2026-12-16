@@ -111,7 +111,6 @@ fn retired_fan_in_hook_plan_fails_loudly_in_replay() {
             "planId": "0x01",
             "zhixuId": "demo",
             "orderId": "order-1",
-            "sourceId": "0x30",
             "signalId": "0x40",
             "signalKey": "0x50",
             "senderId": "seller",
@@ -864,9 +863,9 @@ fn plan_without_instruction_track_fails_loudly_instead_of_hollow_pass() {
             "hookName": "OBSERVE",
             "orderTriggerKind": "none",
             "emitReady": true,
-            "dependencies": [{ "source": "buyer", "signalName": "pay.ack" }]
+            "dependencies": [{ "signalName": "pay.ack" }]
         }],
-        "dependencyIndex": { "buyer::pay.ack": ["pay#OBSERVE"] }
+        "dependencyIndex": { "pay.ack": ["pay#OBSERVE"] }
     });
     let events = vec![
         plan_committed_event(rust_shaped_plan),
@@ -888,7 +887,6 @@ fn plan_without_instruction_track_fails_loudly_instead_of_hollow_pass() {
             "planId": "0x01",
             "zhixuId": "demo",
             "orderId": "order-1",
-            "sourceId": "0x30",
             "signalId": "0x40",
             "signalKey": "0x50",
             "senderId": "sender",
@@ -959,7 +957,6 @@ fn admission_entry(label: &str, instructions: Value) -> Value {
         "admissionId": label,
         "stageIdentifier": "pay",
         "signalName": label,
-        "sourceId": "0x01",
         "signalId": format!("0x{label}"),
         "instructions": instructions,
     })
@@ -1347,7 +1344,6 @@ fn duplicate_hook_id_in_plan_is_a_structural_error() {
 
 #[test]
 fn pull_plan_committed_replays_delay_wait_and_ready_with_zero_mismatches() {
-    let source_a = "0x0000000000000000000000000000000000000000000000000000000000000001";
     let signal_a = "0x0000000000000000000000000000000000000000000000000000000000000002";
     let signal_key_a = "0x00000000000000000000000000000000000000000000000000000000000000a1";
 
@@ -1370,7 +1366,6 @@ fn pull_plan_committed_replays_delay_wait_and_ready_with_zero_mismatches() {
                         "instructions": [
                             {
                                 "op": "SIGNAL",
-                                "sourceId": source_a,
                                 "signalId": signal_a,
                                 "signalKey": signal_key_a
                             }
@@ -1385,7 +1380,6 @@ fn pull_plan_committed_replays_delay_wait_and_ready_with_zero_mismatches() {
                         "instructions": [
                             {
                                 "op": "SIGNAL",
-                                "sourceId": source_a,
                                 "signalId": signal_a,
                                 "signalKey": signal_key_a
                             },
@@ -1416,7 +1410,6 @@ fn pull_plan_committed_replays_delay_wait_and_ready_with_zero_mismatches() {
             "planId": "0x01",
             "orderId": "order-1",
             "triggerHookId": "entry#BIRTH",
-            "sourceId": source_a,
             "signalId": signal_a
         }),
         json!({
@@ -1427,7 +1420,6 @@ fn pull_plan_committed_replays_delay_wait_and_ready_with_zero_mismatches() {
             "planId": "0x01",
             "zhixuId": "pull-demo",
             "orderId": "order-1",
-            "sourceId": source_a,
             "signalId": signal_a,
             "signalKey": signal_key_a,
             "senderId": "supplier-a",
@@ -1482,7 +1474,6 @@ fn pull_plan_committed_replays_delay_wait_and_ready_with_zero_mismatches() {
 
 #[test]
 fn pull_plan_same_second_signal_seq_breaks_ties_for_and_not() {
-    let source_a = "0x0000000000000000000000000000000000000000000000000000000000000001";
     let signal_a = "0x0000000000000000000000000000000000000000000000000000000000000002";
     let signal_v = "0x0000000000000000000000000000000000000000000000000000000000000003";
     let key_a = "0x00000000000000000000000000000000000000000000000000000000000000a1";
@@ -1508,13 +1499,11 @@ fn pull_plan_same_second_signal_seq_breaks_ties_for_and_not() {
                             "instructions": [
                                 {
                                     "op": "SIGNAL",
-                                    "sourceId": source_a,
                                     "signalId": signal_a,
                                     "signalKey": key_a
                                 },
                                 {
                                     "op": "SIGNAL",
-                                    "sourceId": source_a,
                                     "signalId": signal_v,
                                     "signalKey": key_v
                                 },
@@ -1543,7 +1532,6 @@ fn pull_plan_same_second_signal_seq_breaks_ties_for_and_not() {
                 "planId": "0x01",
                 "zhixuId": "tie-demo",
                 "orderId": "order-1",
-                "sourceId": source_a,
                 "signalId": signal_a,
                 "signalKey": key_a,
                 "senderId": "supplier-a",
@@ -1558,7 +1546,6 @@ fn pull_plan_same_second_signal_seq_breaks_ties_for_and_not() {
                 "planId": "0x01",
                 "zhixuId": "tie-demo",
                 "orderId": "order-1",
-                "sourceId": source_a,
                 "signalId": signal_v,
                 "signalKey": key_v,
                 "senderId": "supplier-a",
@@ -1587,7 +1574,6 @@ fn pull_plan_same_second_signal_seq_breaks_ties_for_and_not() {
 
 #[test]
 fn pull_plan_still_catches_order_trigger_and_admission_mismatches() {
-    let source_a = "0x0000000000000000000000000000000000000000000000000000000000000001";
     let signal_a = "0x0000000000000000000000000000000000000000000000000000000000000002";
     let signal_b = "0x0000000000000000000000000000000000000000000000000000000000000003";
     let key_a = "0x00000000000000000000000000000000000000000000000000000000000000a1";
@@ -1612,7 +1598,6 @@ fn pull_plan_still_catches_order_trigger_and_admission_mismatches() {
                         "instructions": [
                             {
                                 "op": "SIGNAL",
-                                "sourceId": source_a,
                                 "signalId": signal_a,
                                 "signalKey": key_a
                             }
@@ -1624,7 +1609,6 @@ fn pull_plan_still_catches_order_trigger_and_admission_mismatches() {
                         "admissionId": "adm-b",
                         "stageIdentifier": "entry",
                         "signalName": "B",
-                        "sourceId": source_a,
                         "signalId": signal_b,
                         "instructions": [
                             { "op": "SIGNAL", "signalKey": "0x9999" }
@@ -1651,7 +1635,6 @@ fn pull_plan_still_catches_order_trigger_and_admission_mismatches() {
             "planId": "0x01",
             "orderId": "order-1",
             "triggerHookId": "entry#WRONG",
-            "sourceId": source_a,
             "signalId": signal_a
         }),
         json!({
@@ -1662,7 +1645,6 @@ fn pull_plan_still_catches_order_trigger_and_admission_mismatches() {
             "planId": "0x01",
             "zhixuId": "pull-mismatch",
             "orderId": "order-1",
-            "sourceId": source_a,
             "signalId": signal_a,
             "signalKey": key_a,
             "senderId": "supplier-a",
@@ -1677,7 +1659,6 @@ fn pull_plan_still_catches_order_trigger_and_admission_mismatches() {
             "planId": "0x01",
             "zhixuId": "pull-mismatch",
             "orderId": "order-1",
-            "sourceId": source_a,
             "signalId": signal_b,
             "signalKey": key_b,
             "senderId": "supplier-a",
@@ -1719,7 +1700,7 @@ fn hooks_missing_required_order_trigger_kind_are_rejected() {
                 "stageId": "start",
                 "stageIdentifier": "start",
                 "hookName": "BARE",
-                "instructions": [{"op": "SIGNAL", "sourceId": "0x30", "signalId": "0x40", "signalKey": "0x50"}]
+                "instructions": [{"op": "SIGNAL", "signalId": "0x40", "signalKey": "0x50"}]
             }]
         }
     });
@@ -1752,7 +1733,6 @@ fn replay_scopes_same_order_id_by_plan() {
                     "orderTriggerKind": "trigger",
                     "instructions": [{
                         "op": "SIGNAL",
-                        "sourceId": "0x30",
                         "signalId": "0x40",
                         "signalKey": "0x50"
                     }]
@@ -1777,7 +1757,6 @@ fn replay_scopes_same_order_id_by_plan() {
             "planId": plan_id,
             "zhixuId": "same-zhixu",
             "orderId": "reused-order",
-            "sourceId": "0x30",
             "signalId": "0x40",
             "signalKey": "0x50",
             "senderId": format!("sender-{index}"),
@@ -1800,7 +1779,7 @@ fn replay_scopes_same_order_id_by_plan() {
 fn duplicate_order_registered_is_absorbed_without_resetting_state() {
     let plan = single_hook_plan(
         "start#BIRTH",
-        json!([{ "op": "SIGNAL", "sourceId": "0x30", "signalId": "0x40", "signalKey": "0x50" }]),
+        json!([{ "op": "SIGNAL", "signalId": "0x40", "signalKey": "0x50" }]),
     );
     let events = vec![
         plan_committed_event(plan.clone()),
@@ -1822,7 +1801,6 @@ fn duplicate_order_registered_is_absorbed_without_resetting_state() {
             "planId": "0x01",
             "zhixuId": "demo",
             "orderId": "order-1",
-            "sourceId": "0x30",
             "signalId": "0x40",
             "signalKey": "0x50",
             "senderId": "sender",
@@ -1894,7 +1872,7 @@ fn duplicate_order_triggered_with_conflicting_tx_is_loud() {
                         "stageIdentifier": "entry",
                         "hookName": "BIRTH",
                         "orderTriggerKind": "trigger",
-                        "instructions": [{"op": "SIGNAL", "sourceId": "0x30", "signalId": "0x40", "signalKey": "0x50"}]
+                        "instructions": [{"op": "SIGNAL", "signalId": "0x40", "signalKey": "0x50"}]
                     }]
                 }
             }),

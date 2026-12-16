@@ -3,8 +3,8 @@
 use serde::Deserialize;
 use serde_json::Value;
 use uvp_hook_dsl::{
-    lint_hook_in_stage, ready_implies, Category, Expr, Gate, LintDiagnostic, LintError, LintProof,
-    Profile, ProofResult, Severity, MAX_PAIRWISE_HOOKS,
+    lint_hook_with_condition, ready_implies, Category, Expr, Gate, LintDiagnostic, LintError,
+    LintProof, Profile, ProofResult, Severity, MAX_PAIRWISE_HOOKS,
 };
 use uvp_model::ZhixuDefinition;
 
@@ -38,20 +38,13 @@ pub fn lint_zhixu(
         let mut hooks = Vec::new();
         for (hook_name, raw_expression) in &entry.stage.receive_signals {
             let hook_id = format!("{}#{hook_name}", entry.stage_identifier);
-            let linted = lint_hook_in_stage(
-                profile,
-                Gate::Hook,
-                hook_name,
-                raw_expression,
-                &entry.stage.source,
-            )?;
+            let linted = lint_hook_with_condition(profile, Gate::Hook, hook_name, raw_expression)?;
             for mut diagnostic in linted.report.diagnostics {
                 diagnostic.hook_name = Some(hook_id.clone());
                 diagnostics.push(diagnostic);
             }
             hooks.push(StageHook {
                 hook_id,
-                source: linted.source,
                 condition: linted.condition,
                 normalized_expression: linted.normalized_expression,
             });
@@ -85,7 +78,6 @@ pub fn lint_zhixu_json(input: &str) -> String {
 
 struct StageHook {
     hook_id: String,
-    source: String,
     condition: Expr,
     normalized_expression: String,
 }
@@ -96,9 +88,6 @@ fn lint_stage_relations(hooks: &[StageHook], out: &mut Vec<LintDiagnostic>) {
     }
     for (index, left) in hooks.iter().enumerate() {
         for right in &hooks[index + 1..] {
-            if left.source != right.source {
-                continue;
-            }
             let forward = ready_implies(&left.condition, &right.condition);
             let backward = ready_implies(&right.condition, &left.condition);
             let equivalent = left.normalized_expression == right.normalized_expression

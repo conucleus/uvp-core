@@ -395,7 +395,6 @@ impl SpannedExpr {
 pub struct HookLintResult {
     pub report: LintReport,
     pub condition: Expr,
-    pub source: String,
     pub normalized_expression: String,
 }
 
@@ -411,17 +410,12 @@ pub fn lint_hook_with_condition(
         crate::Gate::Hook => crate::ast::validate_hook(&hook_expr.condition)?,
         crate::Gate::Filter => crate::ast::validate_filter_hook(&hook_expr.condition)?,
     }
-    let normalized_expression = format!(
-        "{}::{}",
-        hook_expr.source,
-        normalize_tight(&hook_expr.condition)
-    );
+    let normalized_expression = normalize_tight(&hook_expr.condition);
     let tree = SpannedExpr::build(&hook_expr.condition, &spans);
     let diagnostics = lint_spanned_tree(&tree, hook_name);
     Ok(HookLintResult {
         report: LintReport { diagnostics },
         condition: hook_expr.condition,
-        source: hook_expr.source,
         normalized_expression,
     })
 }
@@ -433,49 +427,6 @@ pub fn lint_hook(
     hook: &str,
 ) -> Result<LintReport, LintError> {
     lint_hook_with_condition(profile, gate, hook_name, hook).map(|result| result.report)
-}
-
-pub fn header_source_diagnostic(
-    hook_source: &str,
-    receiving_source: &str,
-    hook_name: &str,
-) -> Option<LintDiagnostic> {
-    if hook_source.is_empty() || receiving_source.is_empty() || hook_source == receiving_source {
-        return None;
-    }
-    Some(LintDiagnostic {
-        code: "UVP-L023",
-        severity: Severity::Warning,
-        category: Category::Maintainability,
-        hook_name: Some(hook_name.to_string()),
-        message: format!(
-            "hook header source `{hook_source}` differs from the receiving stage source \
-             `{receiving_source}`"
-        ),
-        explanation: Some(format!(
-            "legal, but this waits for a cross-source signal landing under `{hook_source}` \
-             on this order; it is not \"notify me on every occurrence elsewhere\" — the hook \
-             only fires when the `{hook_source}` fact arrives on this very order"
-        )),
-        primary_span: None,
-        related_spans: Vec::new(),
-        proof: None,
-    })
-}
-
-pub fn lint_hook_in_stage(
-    profile: Profile,
-    gate: crate::Gate,
-    hook_name: &str,
-    hook: &str,
-    receiving_source: &str,
-) -> Result<HookLintResult, LintError> {
-    let mut result = lint_hook_with_condition(profile, gate, hook_name, hook)?;
-    if let Some(diagnostic) = header_source_diagnostic(&result.source, receiving_source, hook_name)
-    {
-        result.report.diagnostics.push(diagnostic);
-    }
-    Ok(result)
 }
 
 pub fn lint_spanned_tree(tree: &SpannedExpr, hook_name: &str) -> Vec<LintDiagnostic> {
@@ -918,9 +869,9 @@ pub fn lint_yaml_ambiguous_scalars(raw: &str) -> Vec<LintDiagnostic> {
             continue;
         }
         if flow_depth > 0 {
-            scan_multiline_flow_line(stripped, line_number + 1, &mut out);
+            scan_multiline_flow_line(stripped, line_number + 1, &mut out, 0);
         } else {
-            scan_yaml_fragment(stripped, line_number + 1, &mut out);
+            scan_yaml_fragment(stripped, line_number + 1, &mut out, 0);
         }
         flow_depth = advance_flow_depth(flow_depth, stripped);
     }
@@ -942,13 +893,24 @@ fn advance_flow_depth(mut depth: usize, line: &str) -> usize {
     depth
 }
 
-fn scan_multiline_flow_line(fragment: &str, line_number: usize, out: &mut Vec<LintDiagnostic>) {
-    let mut current = fragment.trim();
+const MAX_YAML_SCAN_DEPTH: usize = 64;
+
+fn scan_multiline_flow_line(
+    fragment: &str,
+    line_number: usize,
+    out: &mut Vec<LintDiagnostic>,
+    depth: usize,
+) {
+    if depth >= MAX_YAML_SCAN_DEPTH {
+        return;
+    }
+    let trimmed = fragment.trim();
+    let mut current = trimmed;
     while !current.is_empty() {
         if let Some(inner) = strip_flow_delimiters(current) {
             for item in split_flow_items(inner) {
                 if !item.is_empty() {
-                    scan_yaml_fragment(item, line_number, out);
+                    scan_yaml_fragment(item, line_number, out, depth + 1);
                 }
             }
             return;
@@ -966,9 +928,13 @@ fn scan_multiline_flow_line(fragment: &str, line_number: usize, out: &mut Vec<Li
     if current.is_empty() {
         return;
     }
-    for item in split_flow_items(current) {
+    let items = split_flow_items(current);
+    if current == trimmed && items.len() == 1 && items[0] == current {
+        return;
+    }
+    for item in items {
         if !item.is_empty() {
-            scan_yaml_fragment(item, line_number, out);
+            scan_yaml_fragment(item, line_number, out, depth + 1);
         }
     }
 }
@@ -1084,26 +1050,34 @@ fn strip_sequence_prefixes(mut fragment: &str) -> &str {
     }
 }
 
-fn scan_yaml_fragment(fragment: &str, line_number: usize, out: &mut Vec<LintDiagnostic>) {
+fn scan_yaml_fragment(
+    fragment: &str,
+    line_number: usize,
+    out: &mut Vec<LintDiagnostic>,
+    depth: usize,
+) {
+    if depth >= MAX_YAML_SCAN_DEPTH {
+        return;
+    }
     let fragment = strip_sequence_prefixes(fragment).trim();
     if fragment.is_empty() {
         return;
     }
     if let Some(inner) = strip_flow_delimiters(fragment) {
         for item in split_flow_items(inner) {
-            scan_yaml_fragment(item, line_number, out);
+            scan_yaml_fragment(item, line_number, out, depth + 1);
         }
         return;
     }
     if fragment.starts_with(['[', '{']) {
-        scan_multiline_flow_line(fragment, line_number, out);
+        scan_multiline_flow_line(fragment, line_number, out, depth + 1);
         return;
     }
     if let Some((key, value)) = split_yaml_entry(fragment) {
         if scan_yaml_key(key, line_number, out) {
             return;
         }
-        scan_yaml_value(value, line_number, out);
+        scan_yaml_value(value, line_number, out, depth + 1);
         return;
     }
     scan_bare_scalar(fragment, line_number, out);
@@ -1126,16 +1100,24 @@ fn scan_bare_scalar(text: &str, line_number: usize, out: &mut Vec<LintDiagnostic
     }
 }
 
-fn scan_yaml_value(value: &str, line_number: usize, out: &mut Vec<LintDiagnostic>) {
+fn scan_yaml_value(
+    value: &str,
+    line_number: usize,
+    out: &mut Vec<LintDiagnostic>,
+    depth: usize,
+) {
+    if depth >= MAX_YAML_SCAN_DEPTH {
+        return;
+    }
     let value = value.trim();
     if let Some(inner) = strip_flow_delimiters(value) {
         for item in split_flow_items(inner) {
-            scan_yaml_fragment(item, line_number, out);
+            scan_yaml_fragment(item, line_number, out, depth + 1);
         }
         return;
     }
     if value.starts_with(['[', '{']) {
-        scan_multiline_flow_line(value, line_number, out);
+        scan_multiline_flow_line(value, line_number, out, depth + 1);
         return;
     }
     scan_bare_scalar(value, line_number, out);

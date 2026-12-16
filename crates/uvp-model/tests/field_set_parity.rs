@@ -58,7 +58,6 @@ fn struct_field_sets_match_the_pinned_corpus() {
             }),
             stages: vec![ZhixuStage {
                 name: "main".to_string(),
-                source: "buyer".to_string(),
                 executor: Some(ZhixuExecutor {
                     supplier_type: "organization".to_string(),
                     supplier_id: Some("org".to_string()),
@@ -66,10 +65,10 @@ fn struct_field_sets_match_the_pinned_corpus() {
                 selected_stages: vec!["main".to_string()],
                 send_signals: vec![ZhixuSendSignal {
                     name: "cmp".to_string(),
-                    valid_when: Some(vec!["buyer::main.cmp".to_string()]),
+                    valid_when: Some(vec!["main.cmp".to_string()]),
                     trigger: true,
                 }],
-                receive_signals: [("START".to_string(), "buyer::main.seed".to_string())]
+                receive_signals: [("START".to_string(), "main.seed".to_string())]
                     .into_iter()
                     .collect(),
                 file_resources: [("doc".to_string(), json!({"type": "local"}))]

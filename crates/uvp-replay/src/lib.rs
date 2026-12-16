@@ -130,7 +130,15 @@ pub fn replay_chain_events(mut events: Vec<Value>, options: &ReplayOptions) -> R
                 })?;
                 let plan_id = value_str(&plan, "planId")?.to_string();
                 validate_plan_registration_gates(&plan)?;
-                state.plans.insert(plan_id, plan);
+                if let Some(existing) = state.plans.get(&plan_id) {
+                    if *existing != plan {
+                        return Err(ReplayError::Message(format!(
+                            "duplicate PlanCommitted for {plan_id} carries a different plan payload: a contradictory event stream"
+                        )));
+                    }
+                } else {
+                    state.plans.insert(plan_id, plan);
+                }
             }
             "OrderRegistered" => {
                 let plan_id = value_str(event, "planId")?.to_string();
@@ -167,10 +175,6 @@ pub fn replay_chain_events(mut events: Vec<Value>, options: &ReplayOptions) -> R
                     transaction_hash: value_str(event, "transactionHash")?.to_string(),
                     trigger_hook_id: event
                         .get("triggerHookId")
-                        .and_then(Value::as_str)
-                        .map(str::to_string),
-                    source_id: event
-                        .get("sourceId")
                         .and_then(Value::as_str)
                         .map(str::to_string),
                     signal_id: event

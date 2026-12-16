@@ -16,27 +16,26 @@ fn demo_definition() -> serde_json::Value {
             "nucleation": {"id": "core_org"},
             "stages": [{
                 "name": "escrow",
-                "source": "buyer",
                 "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
                 "sendSignals": [
                     {"name": "held"},
                     {"name": "release", "validWhen": [
-                        "buyer::escrow.held",
-                        "buyer::~escrow.refund",
-                        "buyer::~escrow.released",
-                        "buyer::~escrow.returned"
+                        "escrow.held",
+                        "~escrow.refund",
+                        "~escrow.released",
+                        "~escrow.returned"
                     ]},
                     {"name": "released"},
                     {"name": "refund", "validWhen": [
-                        "buyer::escrow.held",
-                        "buyer::~escrow.release",
-                        "buyer::~escrow.released",
-                        "buyer::~escrow.returned"
+                        "escrow.held",
+                        "~escrow.release",
+                        "~escrow.released",
+                        "~escrow.returned"
                     ]},
                     {"name": "returned"}
                 ],
                 "receiveSignals": {
-                    "AUTO_RELEASE": "buyer::escrow.held +5s & ~escrow.returned & ~escrow.released"
+                    "AUTO_RELEASE": "escrow.held +5s & ~escrow.returned & ~escrow.released"
                 }
             }]
         }
@@ -48,11 +47,11 @@ fn demo_checks() -> Vec<Check> {
         check(
             "claim-mutex",
             CheckKind::BadState,
-            "buyer::escrow.release & escrow.refund",
+            "escrow.release & escrow.refund",
         ),
         check_closed(
             "terminal-closes-intents",
-            "buyer::escrow.released | escrow.returned",
+            "escrow.released | escrow.returned",
         ),
     ]
 }
@@ -76,8 +75,8 @@ fn check_closed(id: &str, when: &str) -> Check {
         when: Some(when.to_string()),
         predicate: None,
         intents: vec![
-            "buyer::escrow.release".to_string(),
-            "buyer::escrow.refund".to_string(),
+            "escrow.release".to_string(),
+            "escrow.refund".to_string(),
         ],
     }
 }
@@ -113,9 +112,9 @@ fn one_sided_negative_gate_fails_claim_mutex() {
     let mut definition = demo_definition();
     let signals = &mut definition["spec"]["stages"][0]["sendSignals"];
     signals[1]["validWhen"] = json!([
-        "buyer::escrow.held",
-        "buyer::~escrow.released",
-        "buyer::~escrow.returned"
+        "escrow.held",
+        "~escrow.released",
+        "~escrow.returned"
     ]);
     let report = run(definition, demo_checks());
     let outcome = report
@@ -132,7 +131,7 @@ fn one_sided_negative_gate_fails_claim_mutex() {
         .filter_map(|step| step.get("land").and_then(|value| value.as_str()))
         .collect();
     assert!(
-        lands.contains(&"buyer::escrow.refund") && lands.contains(&"buyer::escrow.release"),
+        lands.contains(&"escrow.refund") && lands.contains(&"escrow.release"),
         "counterexample must land both claims: {lands:?}"
     );
 }
@@ -148,16 +147,15 @@ fn or_predicate_witness_via_the_other_arm_is_not_pruned_away() {
             "nucleation": {"id": "core_org"},
             "stages": [{
                 "name": "lane",
-                "source": "buyer",
                 "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
                 "sendSignals": [
                     {"name": "base"},
                     {"name": "lock"},
-                    {"name": "never", "validWhen": ["buyer::lane.base", "buyer::~lane.base"]},
-                    {"name": "arm_a", "validWhen": ["buyer::lane.never", "buyer::~lane.lock"]},
-                    {"name": "arm_b", "validWhen": ["buyer::lane.lock"]}
+                    {"name": "never", "validWhen": ["lane.base", "~lane.base"]},
+                    {"name": "arm_a", "validWhen": ["lane.never", "~lane.lock"]},
+                    {"name": "arm_b", "validWhen": ["lane.lock"]}
                 ],
-                "receiveSignals": {"H": "buyer::lane.lock"}
+                "receiveSignals": {"H": "lane.lock"}
             }]
         }
     });
@@ -166,7 +164,7 @@ fn or_predicate_witness_via_the_other_arm_is_not_pruned_away() {
         vec![check(
             "or-any-arm-witness",
             CheckKind::BadState,
-            "buyer::lane.arm_a | lane.arm_b",
+            "lane.arm_a | lane.arm_b",
         )],
     );
     let outcome = report
@@ -186,7 +184,7 @@ fn or_predicate_witness_via_the_other_arm_is_not_pruned_away() {
         .filter_map(|step| step.get("land").and_then(|value| value.as_str()))
         .collect();
     assert!(
-        lands.contains(&"buyer::lane.arm_b"),
+        lands.contains(&"lane.arm_b"),
         "counterexample must reach the witness through arm_b: {lands:?}"
     );
 }
@@ -202,15 +200,14 @@ fn conjunctive_predicate_pruning_keeps_its_reachability_verdict() {
             "nucleation": {"id": "core_org"},
             "stages": [{
                 "name": "lane",
-                "source": "buyer",
                 "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
                 "sendSignals": [
                     {"name": "veto_zp"},
                     {"name": "veto_zq"},
-                    {"name": "veto_p", "validWhen": ["buyer::~lane.veto_zp"]},
-                    {"name": "veto_q", "validWhen": ["buyer::~lane.veto_zq"]}
+                    {"name": "veto_p", "validWhen": ["~lane.veto_zp"]},
+                    {"name": "veto_q", "validWhen": ["~lane.veto_zq"]}
                 ],
-                "receiveSignals": {"H": "buyer::lane.veto_p"}
+                "receiveSignals": {"H": "lane.veto_p"}
             }]
         }
     });
@@ -219,7 +216,7 @@ fn conjunctive_predicate_pruning_keeps_its_reachability_verdict() {
         vec![check(
             "conj-both-arms-witness",
             CheckKind::BadState,
-            "buyer::lane.veto_p & lane.veto_q",
+            "lane.veto_p & lane.veto_q",
         )],
     );
     let outcome = report
@@ -239,7 +236,7 @@ fn conjunctive_predicate_pruning_keeps_its_reachability_verdict() {
         .filter_map(|step| step.get("land").and_then(|value| value.as_str()))
         .collect();
     assert!(
-        lands.contains(&"buyer::lane.veto_p") && lands.contains(&"buyer::lane.veto_q"),
+        lands.contains(&"lane.veto_p") && lands.contains(&"lane.veto_q"),
         "counterexample must land both conjunctive arms: {lands:?}"
     );
 }
@@ -255,16 +252,15 @@ fn bare_run_flags_dead_intent_and_reports_coexistence() {
             "nucleation": {"id": "core_org"},
             "stages": [{
                 "name": "lane",
-                "source": "buyer",
                 "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
                 "sendSignals": [
                     {"name": "held"},
-                    {"name": "stuck", "validWhen": ["buyer::lane.held", "buyer::~lane.held"]},
-                    {"name": "free_go", "validWhen": ["buyer::lane.held"]},
-                    {"name": "independent", "validWhen": ["buyer::~lane.held"]},
+                    {"name": "stuck", "validWhen": ["lane.held", "~lane.held"]},
+                    {"name": "free_go", "validWhen": ["lane.held"]},
+                    {"name": "independent", "validWhen": ["~lane.held"]},
                     {"name": "done"}
                 ],
-                "receiveSignals": {"H": "buyer::lane.held"}
+                "receiveSignals": {"H": "lane.held"}
             }]
         }
     });
@@ -273,14 +269,14 @@ fn bare_run_flags_dead_intent_and_reports_coexistence() {
     let dead = report
         .checks
         .iter()
-        .find(|outcome| outcome.id == "dead-intent:buyer::lane.stuck")
+        .find(|outcome| outcome.id == "dead-intent:lane.stuck")
         .expect("dead-intent outcome for stuck");
     assert_eq!(dead.status, Status::Fail);
     assert!(
         report
             .checks
             .iter()
-            .all(|outcome| outcome.id == "dead-intent:buyer::lane.stuck"
+            .all(|outcome| outcome.id == "dead-intent:lane.stuck"
                 || outcome.status == Status::Pass),
         "healthy intents must pass: {:?}",
         report.checks
@@ -294,7 +290,7 @@ fn bare_run_flags_dead_intent_and_reports_coexistence() {
             .coexist
     };
     assert!(
-        lookup("buyer::lane.free_go", "buyer::lane.independent"),
+        lookup("lane.free_go", "lane.independent"),
         "no cross-negative pair must coexist"
     );
     let demo = run(demo_definition(), Vec::new());
@@ -302,8 +298,8 @@ fn bare_run_flags_dead_intent_and_reports_coexistence() {
     let pair = demo_pairs
         .iter()
         .find(|pair| {
-            (pair.a == "buyer::escrow.release" && pair.b == "buyer::escrow.refund")
-                || (pair.a == "buyer::escrow.refund" && pair.b == "buyer::escrow.release")
+            (pair.a == "escrow.release" && pair.b == "escrow.refund")
+                || (pair.a == "escrow.refund" && pair.b == "escrow.release")
         })
         .expect("release/refund pair");
     assert!(!pair.coexist, "mutual negative gates must read as mutex");
@@ -315,7 +311,7 @@ fn typo_atom_is_rejected_loudly() {
     checks.push(check(
         "typo",
         CheckKind::BadState,
-        "buyer::escrow.ghost & escrow.held",
+        "escrow.ghost & escrow.held",
     ));
     let report = run(demo_definition(), checks);
     assert!(!report.passed);
@@ -353,19 +349,18 @@ fn irrelevant_epoch_is_invisible_to_evaluation() {
             "nucleation": {"id": "core_org"},
             "stages": [{
                 "name": "lane",
-                "source": "buyer",
                 "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
                 "sendSignals": [
                     {"name": "held"},
                     {"name": "approved"},
                     {"name": "claim", "validWhen": [
-                        "buyer::lane.approved",
-                        "buyer::~lane.held",
-                        "buyer::~(lane.approved +10s)"
+                        "lane.approved",
+                        "~lane.held",
+                        "~(lane.approved +10s)"
                     ]},
                     {"name": "done"}
                 ],
-                "receiveSignals": {"H": "buyer::lane.approved"}
+                "receiveSignals": {"H": "lane.approved"}
             }]
         }
     });
@@ -374,12 +369,12 @@ fn irrelevant_epoch_is_invisible_to_evaluation() {
             .expect("vocab builds");
     let held = vocab
         .fact_index
-        .get("buyer::lane.held")
+        .get("lane.held")
         .copied()
         .expect("held interned");
     let approved = vocab
         .fact_index
-        .get("buyer::lane.approved")
+        .get("lane.approved")
         .copied()
         .expect("approved interned");
     assert!(
@@ -441,18 +436,17 @@ fn intermediate_epoch_allows_landing_between_zero_and_next_deadline() {
             "nucleation": {"id": "core_org"},
             "stages": [{
                 "name": "lane",
-                "source": "buyer",
                 "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
                 "sendSignals": [
                     {"name": "a"},
                     {"name": "b"},
                     {"name": "claim", "validWhen": [
-                        "buyer::lane.a + 10s",
-                        "buyer::lane.b",
-                        "buyer::~(lane.b + 10s)"
+                        "lane.a + 10s",
+                        "lane.b",
+                        "~(lane.b + 10s)"
                     ]}
                 ],
-                "receiveSignals": {"H": "buyer::lane.a"}
+                "receiveSignals": {"H": "lane.a"}
             }]
         }
     });
@@ -463,7 +457,7 @@ fn intermediate_epoch_allows_landing_between_zero_and_next_deadline() {
             kind: CheckKind::BadState,
             description: None,
             when: None,
-            predicate: Some("buyer::lane.claim".to_string()),
+            predicate: Some("lane.claim".to_string()),
             intents: vec![],
         }],
     );
@@ -485,13 +479,12 @@ fn check_delay_sites_do_not_bleed_across_sibling_checks() {
             "nucleation": {"id": "core_org"},
             "stages": [{
                 "name": "lane",
-                "source": "buyer",
                 "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
                 "sendSignals": [
                     {"name": "a"},
                     {"name": "b"}
                 ],
-                "receiveSignals": {"H": "buyer::lane.a"}
+                "receiveSignals": {"H": "lane.a"}
             }]
         }
     });
@@ -500,7 +493,7 @@ fn check_delay_sites_do_not_bleed_across_sibling_checks() {
         kind: CheckKind::BadState,
         description: None,
         when: None,
-        predicate: Some("buyer::lane.a & lane.b".to_string()),
+        predicate: Some("lane.a & lane.b".to_string()),
         intents: vec![],
     };
     let check_delayed = Check {
@@ -508,7 +501,7 @@ fn check_delay_sites_do_not_bleed_across_sibling_checks() {
         kind: CheckKind::BadState,
         description: None,
         when: None,
-        predicate: Some("buyer::(lane.a + 10s) & lane.b".to_string()),
+        predicate: Some("(lane.a + 10s) & lane.b".to_string()),
         intents: vec![],
     };
     let vocab = crate::vocab::Vocabulary::build(
@@ -539,23 +532,22 @@ fn window_closure_advances_time_and_closes_gates() {
             "nucleation": {"id": "core_org"},
             "stages": [{
                 "name": "lane",
-                "source": "buyer",
                 "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
                 "sendSignals": [
                     {"name": "held"},
                     {"name": "claim", "validWhen": [
-                        "buyer::lane.held",
-                        "buyer::~(lane.held +10s)"
+                        "lane.held",
+                        "~(lane.held +10s)"
                     ]}
                 ],
-                "receiveSignals": {"H": "buyer::lane.held"}
+                "receiveSignals": {"H": "lane.held"}
             }]
         }
     });
     let checks = vec![check(
         "claim-outlives-window",
         CheckKind::BadState,
-        "buyer::(lane.claim & (lane.held +10s))",
+        "(lane.claim & (lane.held +10s))",
     )];
     let report = run(definition, checks);
     let outcome = report
@@ -635,7 +627,7 @@ fn random_case(rng: &mut XorShift) -> (serde_json::Value, Vec<Check>) {
             .map(|(_, n)| n.clone())
             .collect();
         let items: Vec<String> = (0..1 + rng.below(2))
-            .map(|_| format!("buyer::{}", gen_expr(rng, &others, 2)))
+            .map(|_| format!("{}", gen_expr(rng, &others, 2)))
             .collect();
         send_signals.push(json!({"name": name, "validWhen": items}));
         gated.push(name.clone());
@@ -649,26 +641,25 @@ fn random_case(rng: &mut XorShift) -> (serde_json::Value, Vec<Check>) {
             "nucleation": {"id": "core_org"},
             "stages": [{
                 "name": "lane",
-                "source": "buyer",
                 "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
                 "sendSignals": send_signals,
-                "receiveSignals": {"H": format!("buyer::{}", names[0])}
+                "receiveSignals": {"H": format!("{}", names[0])}
             }]
         }
     });
     let mut checks = vec![check(
         "diff-bad-state",
         CheckKind::BadState,
-        &format!("buyer::{}", gen_expr(rng, &names, 2)),
+        &format!("{}", gen_expr(rng, &names, 2)),
     )];
     if !gated.is_empty() && rng.flag() {
         checks.push(Check {
             id: "diff-admission-closed".to_string(),
             kind: CheckKind::AdmissionClosed,
             description: None,
-            when: Some(format!("buyer::{}", gen_expr(rng, &names, 2))),
+            when: Some(format!("{}", gen_expr(rng, &names, 2))),
             predicate: None,
-            intents: vec![format!("buyer::{}", gated[rng.below(gated.len())])],
+            intents: vec![format!("{}", gated[rng.below(gated.len())])],
         });
     }
     (definition, checks)
@@ -842,14 +833,13 @@ fn or_arm_negation_and_same_site_polarity_match_exhaustive() {
             "nucleation": {"id": "core_org"},
             "stages": [{
                 "name": "lane",
-                "source": "buyer",
                 "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
                 "sendSignals": [
                     {"name": "x"},
                     {"name": "aux"},
-                    {"name": "out", "validWhen": ["buyer::(lane.aux | ~lane.x)"]}
+                    {"name": "out", "validWhen": ["(lane.aux | ~lane.x)"]}
                 ],
-                "receiveSignals": {"H": "buyer::lane.x"}
+                "receiveSignals": {"H": "lane.x"}
             }]
         }
     });
@@ -862,14 +852,13 @@ fn or_arm_negation_and_same_site_polarity_match_exhaustive() {
             "nucleation": {"id": "core_org"},
             "stages": [{
                 "name": "lane",
-                "source": "buyer",
                 "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
                 "sendSignals": [
                     {"name": "gate"},
                     {"name": "aux"},
-                    {"name": "out", "validWhen": ["buyer::(lane.gate & (lane.aux | ~lane.gate))"]}
+                    {"name": "out", "validWhen": ["(lane.gate & (lane.aux | ~lane.gate))"]}
                 ],
-                "receiveSignals": {"H": "buyer::lane.gate"}
+                "receiveSignals": {"H": "lane.gate"}
             }]
         }
     });
@@ -882,19 +871,18 @@ fn or_arm_negation_and_same_site_polarity_match_exhaustive() {
             "nucleation": {"id": "core_org"},
             "stages": [{
                 "name": "lane",
-                "source": "buyer",
                 "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
                 "sendSignals": [
                     {"name": "a"},
                     {"name": "b"},
-                    {"name": "out", "validWhen": ["buyer::~((lane.a & ~lane.b) + 10s)"]}
+                    {"name": "out", "validWhen": ["~((lane.a & ~lane.b) + 10s)"]}
                 ],
-                "receiveSignals": {"H": "buyer::lane.a"}
+                "receiveSignals": {"H": "lane.a"}
             }]
         }
     });
     let err_c = crate::vocab::parse_predicate(
-        "buyer::~((lane.a & ~lane.b) + 10s)",
+        "~((lane.a & ~lane.b) + 10s)",
         uvp_hook_dsl::Profile::CloudCompat,
     )
     .expect_err("decaying veto with nested negation must be rejected");
@@ -921,11 +909,11 @@ fn or_arm_negation_and_same_site_polarity_match_exhaustive() {
                     id: "a-closed".to_string(),
                     kind: CheckKind::AdmissionClosed,
                     description: None,
-                    when: Some("buyer::lane.x".to_string()),
+                    when: Some("lane.x".to_string()),
                     predicate: None,
-                    intents: vec!["buyer::lane.out".to_string()],
+                    intents: vec!["lane.out".to_string()],
                 },
-                check("a-bad", CheckKind::BadState, "buyer::lane.out"),
+                check("a-bad", CheckKind::BadState, "lane.out"),
             ],
         ),
         (
@@ -935,11 +923,11 @@ fn or_arm_negation_and_same_site_polarity_match_exhaustive() {
                     id: "b-closed".to_string(),
                     kind: CheckKind::AdmissionClosed,
                     description: None,
-                    when: Some("buyer::lane.aux".to_string()),
+                    when: Some("lane.aux".to_string()),
                     predicate: None,
-                    intents: vec!["buyer::lane.out".to_string()],
+                    intents: vec!["lane.out".to_string()],
                 },
-                check("b-bad", CheckKind::BadState, "buyer::lane.out"),
+                check("b-bad", CheckKind::BadState, "lane.out"),
             ],
         ),
     ];
@@ -975,46 +963,6 @@ fn or_arm_negation_and_same_site_polarity_match_exhaustive() {
     }
 }
 
-#[test]
-fn multi_source_admission_header_is_a_typed_error_not_a_panic() {
-    let definition = json!({
-        "apiVersion": "uvp/v0",
-        "kind": "Zhixu",
-        "metadata": {"name": "mc_multi_source_reject"},
-        "spec": {
-            "platform": {"type": "cloud"},
-            "nucleation": {"id": "core_org"},
-            "stages": [
-                {
-                    "name": "marks",
-                    "source": "seller",
-                    "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
-                    "sendSignals": [{"name": "mark"}],
-                    "receiveSignals": {"H": "seller::marks.mark"}
-                },
-                {
-                    "name": "lane",
-                    "source": "buyer",
-                    "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
-                    "sendSignals": [{"name": "out", "validWhen": ["seller::marks.mark"]}],
-                    "receiveSignals": {"H": "buyer::lane.out"}
-                }
-            ]
-        }
-    });
-    let error = mc_check(McCheckRequest {
-        profile: crate::McProfile::Cloud,
-        definition,
-        checks: Vec::new(),
-        max_states: None,
-    })
-    .expect_err("multi-source admission must be rejected, not panicked on");
-    let message = error.to_string();
-    assert!(
-        message.contains("D032") && message.contains("cross-source validWhen is forbidden"),
-        "error must name the unsupported shape: {message}"
-    );
-}
 
 #[test]
 fn deadlock_free_passes_when_every_reachable_when_state_can_reach_target() {
@@ -1028,15 +976,14 @@ fn deadlock_free_passes_when_every_reachable_when_state_can_reach_target() {
             "stages": [
                 {
                     "name": "order",
-                    "source": "buyer",
                     "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
                     "sendSignals": [
                         {"name": "pay"},
-                        {"name": "refund", "validWhen": ["buyer::order.pay & ~order.release"]},
-                        {"name": "release", "validWhen": ["buyer::order.pay & ~order.refund"]}
+                        {"name": "refund", "validWhen": ["order.pay & ~order.release"]},
+                        {"name": "release", "validWhen": ["order.pay & ~order.refund"]}
                     ],
                     "receiveSignals": {
-                        "DONE": "buyer::order.refund | order.release"
+                        "DONE": "order.refund | order.release"
                     }
                 }
             ]
@@ -1049,8 +996,8 @@ fn deadlock_free_passes_when_every_reachable_when_state_can_reach_target() {
             id: "escrow-exit".to_string(),
             kind: CheckKind::DeadlockFree,
             description: None,
-            when: Some("buyer::order.pay".to_string()),
-            predicate: Some("buyer::order.refund | order.release".to_string()),
+            when: Some("order.pay".to_string()),
+            predicate: Some("order.refund | order.release".to_string()),
             intents: Vec::new(),
         }],
         max_states: None,
@@ -1071,15 +1018,14 @@ fn deadlock_free_catches_trapped_state_with_no_path_to_target() {
             "stages": [
                 {
                     "name": "order",
-                    "source": "buyer",
                     "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
                     "sendSignals": [
                         {"name": "pay"},
                         {"name": "freeze"},
-                        {"name": "release", "validWhen": ["buyer::order.pay & ~order.freeze"]}
+                        {"name": "release", "validWhen": ["order.pay & ~order.freeze"]}
                     ],
                     "receiveSignals": {
-                        "DONE": "buyer::order.release"
+                        "DONE": "order.release"
                     }
                 }
             ]
@@ -1092,8 +1038,8 @@ fn deadlock_free_catches_trapped_state_with_no_path_to_target() {
             id: "escrow-exit".to_string(),
             kind: CheckKind::DeadlockFree,
             description: None,
-            when: Some("buyer::order.pay".to_string()),
-            predicate: Some("buyer::order.release".to_string()),
+            when: Some("order.pay".to_string()),
+            predicate: Some("order.release".to_string()),
             intents: Vec::new(),
         }],
         max_states: None,
@@ -1117,21 +1063,20 @@ fn overlapping_delay_windows_reach_interior_epoch() {
             "nucleation": {"id": "core_org"},
             "stages": [{
                 "name": "s",
-                "source": "s",
                 "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
                 "sendSignals": [
                     {"name": "a"},
                     {"name": "b"},
-                    {"name": "mid", "validWhen": ["s::(s.b + 4s) & ~(s.a + 10s)"]},
-                    {"name": "win", "validWhen": ["s::s.mid & (s.a + 10s) & ~(s.b + 8s)"]}
+                    {"name": "mid", "validWhen": ["(s.b + 4s) & ~(s.a + 10s)"]},
+                    {"name": "win", "validWhen": ["s.mid & (s.a + 10s) & ~(s.b + 8s)"]}
                 ],
-                "receiveSignals": {"H": "s::s.a"}
+                "receiveSignals": {"H": "s.a"}
             }]
         }
     });
     let bad_state_report = run(
         definition.clone(),
-        vec![check("reach-win", CheckKind::BadState, "s::s.win")],
+        vec![check("reach-win", CheckKind::BadState, "s.win")],
     );
     assert_eq!(
         bad_state_report.checks[0].status,
@@ -1148,7 +1093,7 @@ fn overlapping_delay_windows_reach_interior_epoch() {
     let win_check = bare_report
         .checks
         .iter()
-        .find(|outcome| outcome.id == "dead-intent:s::s.win")
+        .find(|outcome| outcome.id == "dead-intent:s.win")
         .expect("dead-intent check for s.win");
     assert_eq!(win_check.status, Status::Pass);
 }
@@ -1164,19 +1109,18 @@ fn send_only_cloud_definition_builds_and_checks() {
             "nucleation": {"id": "core_org"},
             "stages": [{
                 "name": "s",
-                "source": "s",
                 "executor": {"supplierType": "organization", "supplierID": "supplier_demo"},
                 "sendSignals": [
                     {"name": "a"},
-                    {"name": "b", "validWhen": ["s::s.a"]}
+                    {"name": "b", "validWhen": ["s.a"]}
                 ]
             }]
         }
     });
     let vocab = Vocabulary::build(&definition, &[], uvp_hook_dsl::Profile::CloudCompat)
         .expect("send-only cloud definition must build");
-    assert!(vocab.declared.contains("s::s.a"));
-    assert!(vocab.declared.contains("s::s.b"));
+    assert!(vocab.declared.contains("s.a"));
+    assert!(vocab.declared.contains("s.b"));
     let report = run(definition, Vec::new());
     assert!(
         report.passed,

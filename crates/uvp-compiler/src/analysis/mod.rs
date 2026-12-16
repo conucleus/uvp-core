@@ -2,7 +2,7 @@
 //! 按 `Profile::{CloudCompat, EvmStrict}` 参数化。
 
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use uvp_hook_dsl::{parse_hook, DependencyKind, Gate, ParseHookOutput, ParseHookRequest, Profile};
 use uvp_model::ZhixuSendSignal;
 
@@ -40,10 +40,6 @@ fn stage_analysis(entry: &StageEntry, profile: Profile) -> Result<Value> {
     stage.insert(
         "stageIdentifier".to_string(),
         Value::String(entry.stage_identifier.clone()),
-    );
-    stage.insert(
-        "source".to_string(),
-        Value::String(entry.stage.source.clone()),
     );
     stage.insert(
         "triggers".to_string(),
@@ -106,14 +102,12 @@ fn hook_analysis(hook_name: &str, raw_expression: &str, profile: Profile) -> Res
 fn build_signal_capabilities(entries: &[StageEntry]) -> Result<Vec<Value>> {
     let mut capabilities = Vec::new();
     let mut seen = BTreeSet::new();
-    let mut current_order_owners: BTreeMap<(String, String), String> = BTreeMap::new();
     for entry in entries {
         for declared_signal in &entry.stage.send_signals {
             let capability = parse_signal_capability(entry, declared_signal)?;
             let key = format!(
-                "{}\0{}\0{}",
+                "{}\0{}",
                 value_str(&capability, "stageIdentifier"),
-                value_str(&capability, "targetSource"),
                 value_str(&capability, "targetSignalName")
             );
             if !seen.insert(key) {
@@ -122,26 +116,12 @@ fn build_signal_capabilities(entries: &[StageEntry]) -> Result<Vec<Value>> {
                     entry.stage_identifier, declared_signal.name
                 )));
             }
-            let fact_key = (
-                value_str(&capability, "targetSource").to_string(),
-                value_str(&capability, "targetSignalName").to_string(),
-            );
-            if let Some(owner) = current_order_owners.get(&fact_key) {
-                if *owner != entry.stage_identifier {
-                    return Err(CompilerError::Issues(format!(
-                        "{}.sendSignals declares the current-order fact key ({}, {}) already owned by {}: one capability has one owner (declare the fact key on a single stage)",
-                        entry.stage_identifier, fact_key.0, fact_key.1, owner
-                    )));
-                }
-            }
-            current_order_owners.insert(fact_key, entry.stage_identifier.clone());
             capabilities.push(capability);
         }
     }
     capabilities.sort_by(|left, right| {
         value_str(left, "stageIdentifier")
             .cmp(value_str(right, "stageIdentifier"))
-            .then(value_str(left, "targetSource").cmp(value_str(right, "targetSource")))
             .then(value_str(left, "targetSignalName").cmp(value_str(right, "targetSignalName")))
     });
     Ok(capabilities)
@@ -180,9 +160,7 @@ fn parse_signal_capability(entry: &StageEntry, declared_signal: &ZhixuSendSignal
     };
     Ok(json!({
         "stageIdentifier": entry.stage_identifier,
-        "source": entry.stage.source,
         "declaredSignal": declared_signal,
-        "targetSource": entry.stage.source,
         "targetSignalName": target_signal_name,
         "targetOrderRelation": "current",
     }))
@@ -247,20 +225,13 @@ fn build_signal_admissions(entries: &[StageEntry], profile: Profile) -> Result<V
                 if !admission_issues.is_empty() {
                     return Err(CompilerError::Issues(admission_issues.join("; ")));
                 }
-                if parsed.source != entry.stage.source {
-                    return Err(CompilerError::Issues(format!(
-                        "D032 {}.sendSignals[{}].validWhen[{index}]: cross-source validWhen is forbidden (expected owning stage source {}, got {})",
-                        entry.stage_identifier, declared.name, entry.stage.source, parsed.source
-                    )));
-                }
                 parsed_items.push(parsed);
             }
             let mut dependencies = Vec::new();
-            let mut seen: BTreeSet<(String, String, DependencyKind, Option<i64>)> = BTreeSet::new();
+            let mut seen: BTreeSet<(String, DependencyKind, Option<i64>)> = BTreeSet::new();
             for parsed in &parsed_items {
                 for dependency in &parsed.dependencies {
                     if !seen.insert((
-                        dependency.source.clone(),
                         dependency.signal_name.clone(),
                         dependency.kind,
                         dependency.delay_seconds,
@@ -329,11 +300,7 @@ fn compose_normalized_admission(parsed_items: &[ParseHookOutput]) -> String {
     let conditions: Vec<String> = parsed_items
         .iter()
         .map(|parsed| {
-            let condition = parsed
-                .normalized_expression
-                .split_once("::")
-                .map(|(_, condition)| condition)
-                .unwrap_or(parsed.normalized_expression.as_str());
+            let condition = parsed.normalized_expression.as_str();
             if has_top_level_or(condition) {
                 format!("({condition})")
             } else {
@@ -341,7 +308,7 @@ fn compose_normalized_admission(parsed_items: &[ParseHookOutput]) -> String {
             }
         })
         .collect();
-    format!("{}::{}", parsed_items[0].source, conditions.join("&"))
+    conditions.join("&")
 }
 
 fn has_top_level_or(condition: &str) -> bool {
@@ -367,7 +334,6 @@ fn compose_ast_admission(parsed_items: &[ParseHookOutput], raw_items: &[String])
         .collect();
     json!({
         "raw": raw_items.join(" & "),
-        "source": parsed_items[0].source,
         "condition": {"kind": "and", "terms": terms},
     })
 }

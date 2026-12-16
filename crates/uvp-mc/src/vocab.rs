@@ -21,7 +21,6 @@ pub struct Intent {
 
 #[derive(Debug, Clone)]
 pub struct DelaySite {
-    pub source: String,
     pub operand: Expr,
     pub duration_seconds: i64,
 }
@@ -53,96 +52,96 @@ pub fn parse_predicate(
         .map_err(|err| format!("predicate {raw:?} failed to decode: {err}"))
 }
 
-pub fn signal_atoms(expr: &Expr, source: &str) -> Vec<String> {
+pub fn signal_atoms(expr: &Expr) -> Vec<String> {
     let mut out = Vec::new();
-    fn walk(expr: &Expr, source: &str, out: &mut Vec<String>) {
+    fn walk(expr: &Expr, out: &mut Vec<String>) {
         match expr {
-            Expr::Signal(signal) => out.push(format!("{source}::{signal}")),
-            Expr::Not(inner) => walk(inner, source, out),
-            Expr::Delay { expr, .. } => walk(expr, source, out),
+            Expr::Signal(signal) => out.push(signal.clone()),
+            Expr::Not(inner) => walk(inner, out),
+            Expr::Delay { expr, .. } => walk(expr, out),
             Expr::And(terms) | Expr::Or(terms) => {
                 for term in terms {
-                    walk(term, source, out);
+                    walk(term, out);
                 }
             }
         }
     }
-    walk(expr, source, &mut out);
+    walk(expr, &mut out);
     out
 }
 
-pub fn positive_signal_atoms(expr: &Expr, source: &str) -> Vec<String> {
+pub fn positive_signal_atoms(expr: &Expr) -> Vec<String> {
     let mut out = Vec::new();
-    fn walk(expr: &Expr, source: &str, positive: bool, out: &mut Vec<String>) {
+    fn walk(expr: &Expr, positive: bool, out: &mut Vec<String>) {
         match expr {
             Expr::Signal(signal) => {
                 if positive {
-                    out.push(format!("{source}::{signal}"));
+                    out.push(signal.clone());
                 }
             }
-            Expr::Not(inner) => walk(inner, source, !positive, out),
-            Expr::Delay { expr, .. } => walk(expr, source, positive, out),
+            Expr::Not(inner) => walk(inner, !positive, out),
+            Expr::Delay { expr, .. } => walk(expr, positive, out),
             Expr::And(terms) | Expr::Or(terms) => {
                 for term in terms {
-                    walk(term, source, positive, out);
+                    walk(term, positive, out);
                 }
             }
         }
     }
-    walk(expr, source, true, &mut out);
+    walk(expr, true, &mut out);
     out
 }
 
-pub fn conjunctive_positive_atoms(expr: &Expr, source: &str) -> Vec<String> {
+pub fn conjunctive_positive_atoms(expr: &Expr) -> Vec<String> {
     let mut out = Vec::new();
-    fn walk(expr: &Expr, source: &str, positive: bool, out: &mut Vec<String>) {
+    fn walk(expr: &Expr, positive: bool, out: &mut Vec<String>) {
         match expr {
             Expr::Signal(signal) => {
                 if positive {
-                    out.push(format!("{source}::{signal}"));
+                    out.push(signal.clone());
                 }
             }
-            Expr::Not(inner) => walk(inner, source, !positive, out),
-            Expr::Delay { expr, .. } => walk(expr, source, positive, out),
+            Expr::Not(inner) => walk(inner, !positive, out),
+            Expr::Delay { expr, .. } => walk(expr, positive, out),
             Expr::And(terms) => {
                 if positive {
                     for term in terms {
-                        walk(term, source, true, out);
+                        walk(term, true, out);
                     }
                 }
             }
             Expr::Or(terms) => {
                 if !positive {
                     for term in terms {
-                        walk(term, source, false, out);
+                        walk(term, false, out);
                     }
                 }
             }
         }
     }
-    walk(expr, source, true, &mut out);
+    walk(expr, true, &mut out);
     out
 }
 
-pub fn negative_signal_atoms(expr: &Expr, source: &str) -> Vec<String> {
-    fn conjunctive_negations(expr: &Expr, source: &str, out: &mut Vec<String>) {
+pub fn negative_signal_atoms(expr: &Expr) -> Vec<String> {
+    fn conjunctive_negations(expr: &Expr, out: &mut Vec<String>) {
         match expr {
             Expr::Not(inner) => {
                 if let Expr::Signal(signal) = &**inner {
-                    out.push(format!("{source}::{signal}"));
+                    out.push(signal.clone());
                 }
             }
             Expr::And(terms) => {
                 for term in terms {
-                    conjunctive_negations(term, source, out);
+                    conjunctive_negations(term, out);
                 }
             }
             Expr::Or(_) | Expr::Delay { .. } | Expr::Signal(_) => {}
         }
     }
-    let positives: BTreeSet<String> = positive_signal_atoms(expr, source).into_iter().collect();
+    let positives: BTreeSet<String> = positive_signal_atoms(expr).into_iter().collect();
     let mut candidates = Vec::new();
-    conjunctive_negations(expr, source, &mut candidates);
+    conjunctive_negations(expr, &mut candidates);
     candidates.sort_unstable();
     candidates.dedup();
     candidates
@@ -169,7 +168,7 @@ impl Vocabulary {
                 } else {
                     format!("{}.{}", stage.name, signal.name)
                 };
-                declared.insert(format!("{}::{}", stage.source, target_signal_name));
+                declared.insert(target_signal_name);
             }
         }
 
@@ -191,18 +190,14 @@ impl Vocabulary {
             let ast = admission
                 .get("ast")
                 .ok_or_else(|| McError::Message(format!("admission {signal} is missing ast")))?;
-            let source = ast
-                .get("source")
-                .and_then(|value| value.as_str())
-                .unwrap_or_default();
             let decoded = decode_compiled_hook(ast, Gate::Filter)
                 .map_err(|err| McError::Message(format!("admission {signal}: {err}")))?;
-            for atom in signal_atoms(&decoded.expr, &decoded.source) {
+            for atom in signal_atoms(&decoded.expr) {
                 fact_set.insert(atom, ());
             }
             collect_delay_sites(&decoded, &mut delay_sites);
             intents.push(Intent {
-                fact: format!("{source}::{signal}"),
+                fact: signal.to_string(),
                 decoded,
             });
         }
@@ -215,7 +210,7 @@ impl Vocabulary {
                     continue;
                 }
                 let decoded = parse_predicate(raw, profile).map_err(McError::Message)?;
-                for atom in signal_atoms(&decoded.expr, &decoded.source) {
+                for atom in signal_atoms(&decoded.expr) {
                     fact_set.insert(atom, ());
                 }
                 predicates.insert(raw.clone(), decoded);
@@ -234,19 +229,9 @@ impl Vocabulary {
             .enumerate()
             .map(|(index, intent)| {
                 let fact = fact_index.get(&intent.fact).copied().ok_or_else(|| {
-                    let (header_source, signal) = intent
-                        .fact
-                        .split_once("::")
-                        .unwrap_or(("", intent.fact.as_str()));
-                    let declared_source = declared
-                        .iter()
-                        .find_map(|fact| {
-                            let (source, rest) = fact.split_once("::")?;
-                            (rest == signal).then_some(source)
-                        })
-                        .unwrap_or("<undeclared>");
                     McError::Message(format!(
-                        "mc does not support multi-source definitions yet: {signal} is declared under source {declared_source} but its admission header addresses source {header_source}"
+                        "admission signal {:?} is not in the vocabulary",
+                        intent.fact
                     ))
                 })?;
                 Ok((fact, index))
@@ -282,7 +267,7 @@ impl Vocabulary {
     fn collect_closure(
         &self,
         seeds: &[usize],
-        extract: fn(&Expr, &str) -> Vec<String>,
+        extract: fn(&Expr) -> Vec<String>,
     ) -> BTreeSet<usize> {
         let mut out: BTreeSet<usize> = seeds.iter().copied().collect();
         let mut queue: Vec<usize> = seeds.to_vec();
@@ -290,10 +275,7 @@ impl Vocabulary {
             let Some(&intent) = self.intent_fact.get(&fact) else {
                 continue;
             };
-            for atom in extract(
-                &self.intents[intent].decoded.expr,
-                &self.intents[intent].decoded.source,
-            ) {
+            for atom in extract(&self.intents[intent].decoded.expr) {
                 if let Some(index) = self.fact_index.get(&atom) {
                     if out.insert(*index) {
                         queue.push(*index);
@@ -325,18 +307,15 @@ impl Vocabulary {
         let Some(&intent) = self.intent_fact.get(&fact) else {
             return Vec::new();
         };
-        negative_signal_atoms(
-            &self.intents[intent].decoded.expr,
-            &self.intents[intent].decoded.source,
-        )
-        .iter()
-        .filter_map(|atom| self.fact_index.get(atom).copied())
-        .collect()
+        negative_signal_atoms(&self.intents[intent].decoded.expr)
+            .iter()
+            .filter_map(|atom| self.fact_index.get(atom).copied())
+            .collect()
     }
 }
 
 fn collect_delay_sites(decoded: &DecodedCompiledHook, sites: &mut Vec<DelaySite>) {
-    fn walk(expr: &Expr, source: &str, sites: &mut Vec<DelaySite>) {
+    fn walk(expr: &Expr, sites: &mut Vec<DelaySite>) {
         if let Expr::Delay {
             expr: operand,
             duration_seconds,
@@ -344,22 +323,21 @@ fn collect_delay_sites(decoded: &DecodedCompiledHook, sites: &mut Vec<DelaySite>
         } = expr
         {
             sites.push(DelaySite {
-                source: source.to_string(),
                 operand: (**operand).clone(),
                 duration_seconds: *duration_seconds,
             });
-            walk(operand, source, sites);
+            walk(operand, sites);
             return;
         }
         match expr {
-            Expr::Not(inner) => walk(inner, source, sites),
+            Expr::Not(inner) => walk(inner, sites),
             Expr::And(terms) | Expr::Or(terms) => {
                 for term in terms {
-                    walk(term, source, sites);
+                    walk(term, sites);
                 }
             }
             Expr::Signal(_) | Expr::Delay { .. } => {}
         }
     }
-    walk(&decoded.expr, &decoded.source, sites);
+    walk(&decoded.expr, sites);
 }

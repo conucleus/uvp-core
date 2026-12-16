@@ -3,8 +3,8 @@
 
 use serde_json::Value;
 use uvp_hook_dsl::{
-    lint_hook, lint_hook_in_stage, lint_hook_json, lint_yaml_ambiguous_scalars, Expr, Gate,
-    Profile, SpannedExpr, MAX_LINT_BOOLEAN_DEPTH, MAX_LINT_BOOLEAN_OPERANDS,
+    lint_hook, lint_hook_json, lint_yaml_ambiguous_scalars, Expr, Gate, Profile, SpannedExpr,
+    MAX_LINT_BOOLEAN_DEPTH, MAX_LINT_BOOLEAN_OPERANDS,
 };
 
 const CORPUS: &str = include_str!("../../../fixtures/hook/lint.v1.json");
@@ -29,8 +29,6 @@ struct LintCase {
     expect_codes: Vec<String>,
     #[serde(default)]
     forbidden_message_substrings: Vec<String>,
-    #[serde(default)]
-    stage_source: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -76,18 +74,8 @@ fn lint_corpus_positive_and_negative_cases() {
     let corpus = load_corpus();
     assert!(!corpus.cases.is_empty());
     for case in &corpus.cases {
-        let report = match &case.stage_source {
-            Some(stage_source) => lint_hook_in_stage(
-                Profile::EvmStrict,
-                Gate::Hook,
-                &case.hook_name,
-                &case.hook,
-                stage_source,
-            )
-            .map(|result| result.report),
-            None => lint_hook(Profile::EvmStrict, Gate::Hook, &case.hook_name, &case.hook),
-        }
-        .unwrap_or_else(|err| panic!("case {:?} must be a legal hook: {err}", case.name));
+        let report = lint_hook(Profile::EvmStrict, Gate::Hook, &case.hook_name, &case.hook)
+            .unwrap_or_else(|err| panic!("case {:?} must be a legal hook: {err}", case.name));
         let mut expected = case.expect_codes.clone();
         expected.sort();
         assert_eq!(
@@ -169,13 +157,7 @@ fn lint_corpus_semantic_validation_rejections() {
 
 #[test]
 fn diagnostic_spans_point_at_real_source_fragments() {
-    let report = lint_hook(
-        Profile::EvmStrict,
-        Gate::Hook,
-        "DUP",
-        "buyer::pay.cmp  &  pay.cmp",
-    )
-    .unwrap();
+    let report = lint_hook(Profile::EvmStrict, Gate::Hook, "DUP", "pay.cmp  &  pay.cmp").unwrap();
     let duplicate = report
         .diagnostics
         .iter()
@@ -193,7 +175,7 @@ fn diagnostic_spans_point_at_real_source_fragments() {
         Profile::EvmStrict,
         Gate::Hook,
         "ABS",
-        "buyer::pay.cmp & (pay.cmp | refund.cmp)",
+        "pay.cmp & (pay.cmp | refund.cmp)",
     )
     .unwrap();
     let absorption = report
@@ -215,8 +197,7 @@ fn excessive_boolean_depth_is_reported() {
     for _ in 0..(MAX_LINT_BOOLEAN_DEPTH + 1) {
         condition = format!("({condition} & b.cmp)");
     }
-    let hook = format!("buyer::{condition}");
-    let report = lint_hook(Profile::EvmStrict, Gate::Hook, "DEEP", &hook).unwrap();
+    let report = lint_hook(Profile::EvmStrict, Gate::Hook, "DEEP", &condition).unwrap();
     assert!(
         report
             .diagnostics
@@ -231,8 +212,7 @@ fn excessive_boolean_depth_is_reported() {
     for _ in 0..MAX_LINT_BOOLEAN_DEPTH {
         condition = format!("({condition} & b.cmp)");
     }
-    let hook = format!("buyer::{condition}");
-    let report = lint_hook(Profile::EvmStrict, Gate::Hook, "DEEP", &hook).unwrap();
+    let report = lint_hook(Profile::EvmStrict, Gate::Hook, "DEEP", &condition).unwrap();
     assert!(
         !report
             .diagnostics
@@ -249,8 +229,7 @@ fn excessive_operand_count_is_reported() {
         .map(|index| format!("s{index}.cmp"))
         .collect::<Vec<_>>()
         .join(" & ");
-    let hook = format!("buyer::{operands}");
-    let report = lint_hook(Profile::EvmStrict, Gate::Hook, "WIDE", &hook).unwrap();
+    let report = lint_hook(Profile::EvmStrict, Gate::Hook, "WIDE", &operands).unwrap();
     assert!(
         report
             .diagnostics
@@ -265,9 +244,8 @@ fn excessive_operand_count_is_reported() {
 
 #[test]
 fn lint_hook_json_envelope_shape() {
-    let envelope = lint_hook_json(
-        r#"{"profile": "evm_strict", "hookName": "DUP", "hook": "buyer::a.cmp & a.cmp"}"#,
-    );
+    let envelope =
+        lint_hook_json(r#"{"profile": "evm_strict", "hookName": "DUP", "hook": "a.cmp & a.cmp"}"#);
     let value: Value = serde_json::from_str(&envelope).unwrap();
     assert_eq!(value["ok"], Value::Bool(true));
     let diagnostic = &value["value"]["diagnostics"][0];
@@ -284,7 +262,7 @@ fn lint_hook_json_envelope_shape() {
         Value::String("duplicate_term".to_string())
     );
 
-    let envelope = lint_hook_json(r#"{"hookName": "TAUT", "hook": "buyer::a.cmp | ~a.cmp"}"#);
+    let envelope = lint_hook_json(r#"{"hookName": "TAUT", "hook": "a.cmp | ~a.cmp"}"#);
     let value: Value = serde_json::from_str(&envelope).unwrap();
     assert_eq!(value["ok"], Value::Bool(false));
     assert!(value["value"].is_null());
@@ -339,10 +317,10 @@ fn ready_implies_soundness_spot_checks() {
 #[test]
 fn spanned_tree_matches_parser_side_table() {
     for hook in [
-        "buyer::a.cmp",
-        "buyer::a.cmp & ~b.cmp",
-        "buyer::(a.cmp +10s) & (b.cmp | c.cmp)",
-        "buyer::~a.cmp & (b.cmp & c.cmp)",
+        "a.cmp",
+        "a.cmp & ~b.cmp",
+        "(a.cmp +10s) & (b.cmp | c.cmp)",
+        "~a.cmp & (b.cmp & c.cmp)",
     ] {
         let (hook_expr, spans) =
             uvp_hook_dsl::parse_hook_expr_with_spans(hook).expect("hook must parse");
@@ -438,7 +416,7 @@ fn generate_random_hook(rng: &mut Lcg) -> String {
         0 => signal(0),
         _ => format!("({} +{}s)", signal(0), 1 + rng.below(30)),
     };
-    let joined = if rng.below(2) == 0 {
+    if rng.below(2) == 0 {
         operands.join(" & ")
     } else {
         operands
@@ -452,18 +430,18 @@ fn generate_random_hook(rng: &mut Lcg) -> String {
             })
             .collect::<Vec<_>>()
             .join(" | ")
-    };
-    let source = ["buyer", "seller", "platform"][rng.below(3) as usize];
-    format!("{source}::{joined}")
+    }
 }
 
 #[test]
 fn lint_gate_filter_accepts_admission_forms() {
-    let filter_request = r#"{"profile":"cloud_compat","gate":"filter","hookName":"ADMIT","hook":"buyer::~(cancel.cmp +14d)"}"#;
+    let filter_request =
+        r#"{"profile":"cloud_compat","gate":"filter","hookName":"ADMIT","hook":"~(cancel.cmp +14d)"}"#;
     let envelope = lint_hook_json(filter_request);
     assert!(envelope.contains("\"ok\":true"), "{envelope}");
 
-    let hook_request = r#"{"profile":"cloud_compat","gate":"hook","hookName":"ADMIT","hook":"buyer::~(cancel.cmp +14d)"}"#;
+    let hook_request =
+        r#"{"profile":"cloud_compat","gate":"hook","hookName":"ADMIT","hook":"~(cancel.cmp +14d)"}"#;
     let envelope = lint_hook_json(hook_request);
     assert!(envelope.contains("\"ok\":false"), "{envelope}");
 }
@@ -511,7 +489,7 @@ stages:
 fn yaml_ambiguous_scalars_checks_keys_multiline_flow_octal_and_sequence_block_scalars() {
     let yaml = "\
 receiveSignals:
-  on: buyer::order.created
+  on: order.created
   mode: 0o755
 items: [
   yes,

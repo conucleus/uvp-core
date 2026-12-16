@@ -80,20 +80,12 @@ pub enum RpnError {
     EmptyInstructions,
     #[error("{field} must be a non-empty trimmed identifier, got {value:?}")]
     InvalidSignalIdentity { field: &'static str, value: String },
-    #[error("sourceId must not be zero bytes32")]
-    ZeroSourceId,
     #[error("signalId must not be zero bytes32")]
     ZeroSignalId,
-    #[error("signal fact ({source_id}, {signal_id}) submittedAt must be greater than zero")]
-    ZeroSignalTimestamp {
-        source_id: String,
-        signal_id: String,
-    },
-    #[error("signal fact ({source_id}, {signal_id}) signalSeq must be greater than zero")]
-    ZeroSignalSeq {
-        source_id: String,
-        signal_id: String,
-    },
+    #[error("signal fact {signal_id} submittedAt must be greater than zero")]
+    ZeroSignalTimestamp { signal_id: String },
+    #[error("signal fact {signal_id} signalSeq must be greater than zero")]
+    ZeroSignalSeq { signal_id: String },
     #[error("{op} requires {required} stack operand(s), found {available}")]
     StackUnderflow {
         op: &'static str,
@@ -145,7 +137,6 @@ impl RpnError {
             Self::InvalidRequestJson(_) => "INVALID_REQUEST_JSON",
             Self::EmptyInstructions => "EMPTY_INSTRUCTIONS",
             Self::InvalidSignalIdentity { .. } => "INVALID_SIGNAL_IDENTITY",
-            Self::ZeroSourceId => "ZERO_SOURCE_ID",
             Self::ZeroSignalId => "ZERO_SIGNAL_ID",
             Self::ZeroSignalTimestamp { .. } => "ZERO_SIGNAL_TIMESTAMP",
             Self::ZeroSignalSeq { .. } => "ZERO_SIGNAL_SEQ",
@@ -191,12 +182,8 @@ impl From<&RpnError> for RpnErrorPayload {
 #[serde(tag = "op", rename_all = "UPPERCASE", deny_unknown_fields)]
 pub enum RpnInstruction {
     Signal {
-        #[serde(rename = "sourceId")]
-        source_id: String,
         #[serde(rename = "signalId")]
         signal_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        source: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
@@ -220,7 +207,6 @@ pub enum RpnInstruction {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct RpnSignalFact {
-    pub source_id: String,
     pub signal_id: String,
     #[serde(with = "u64_decimal")]
     pub submitted_at: u64,
@@ -243,10 +229,7 @@ pub struct RpnEvalRequest {
 pub enum EvaluatedAstNode {
     #[serde(rename_all = "camelCase")]
     Signal {
-        source_id: String,
         signal_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        source: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         signal_name: Option<String>,
         state: EvalState,
@@ -815,9 +798,7 @@ pub struct RpnEvalResult {
 
 enum RpnAstNode {
     Signal {
-        source_id: String,
         signal_id: String,
-        source: Option<String>,
         signal_name: Option<String>,
     },
     Not(Box<RpnAstNode>),
@@ -1118,16 +1099,12 @@ pub fn evaluate_rpn_rule_wire_json(input_json: &str) -> std::result::Result<Stri
 
 fn collect_referenced_event_keys(
     node: &RpnAstNode,
-    facts: &BTreeMap<(String, String), (u64, u32)>,
+    facts: &BTreeMap<String, (u64, u32)>,
     event_keys: &mut BTreeSet<(u64, u32)>,
 ) {
     match node {
-        RpnAstNode::Signal {
-            source_id,
-            signal_id,
-            ..
-        } => {
-            let key = normalized_key(source_id, signal_id);
+        RpnAstNode::Signal { signal_id, .. } => {
+            let key = normalize_identifier(signal_id);
             if let Some(&event_key) = facts.get(&key) {
                 event_keys.insert(event_key);
             }
@@ -1288,16 +1265,7 @@ pub fn evaluate_dock_window_wire_json(input_json: &str) -> std::result::Result<S
     encode_rpn_eval_wire_json(result)
 }
 
-fn validate_signal_identity(source_id: &str, signal_id: &str) -> std::result::Result<(), RpnError> {
-    if source_id.is_empty() || source_id != source_id.trim() {
-        return Err(RpnError::InvalidSignalIdentity {
-            field: "sourceId",
-            value: source_id.to_string(),
-        });
-    }
-    if is_zero_bytes32(source_id) {
-        return Err(RpnError::ZeroSourceId);
-    }
+fn validate_signal_identity(signal_id: &str) -> std::result::Result<(), RpnError> {
     if signal_id.is_empty() || signal_id != signal_id.trim() {
         return Err(RpnError::InvalidSignalIdentity {
             field: "signalId",
@@ -1338,41 +1306,32 @@ fn normalize_identifier(value: &str) -> String {
     }
 }
 
-fn normalized_key(source_id: &str, signal_id: &str) -> (String, String) {
-    (
-        normalize_identifier(source_id),
-        normalize_identifier(signal_id),
-    )
-}
-
 fn build_fact_map_with_seq(
     signals: &[RpnSignalFact],
     now: u64,
-) -> std::result::Result<BTreeMap<(String, String), (u64, u32)>, RpnError> {
+) -> std::result::Result<BTreeMap<String, (u64, u32)>, RpnError> {
     let mut map = BTreeMap::new();
     for fact in signals {
-        validate_signal_identity(&fact.source_id, &fact.signal_id)?;
+        validate_signal_identity(&fact.signal_id)?;
         if fact.submitted_at == 0 {
             return Err(RpnError::ZeroSignalTimestamp {
-                source_id: fact.source_id.clone(),
                 signal_id: fact.signal_id.clone(),
             });
-        }
-        if fact.submitted_at > now {
-            continue;
         }
         let signal_seq = match fact.signal_seq {
             Some(0) => {
                 return Err(RpnError::ZeroSignalSeq {
-                    source_id: fact.source_id.clone(),
                     signal_id: fact.signal_id.clone(),
                 });
             }
             Some(seq) => seq,
             None => 1,
         };
+        if fact.submitted_at > now {
+            continue;
+        }
         let event_key = (fact.submitted_at, signal_seq);
-        let key = normalized_key(&fact.source_id, &fact.signal_id);
+        let key = normalize_identifier(&fact.signal_id);
         map.entry(key)
             .and_modify(|existing: &mut (u64, u32)| {
                 if event_key < *existing {
@@ -1387,7 +1346,7 @@ fn build_fact_map_with_seq(
 fn build_fact_map(
     signals: &[RpnSignalFact],
     now: u64,
-) -> std::result::Result<BTreeMap<(String, String), u64>, RpnError> {
+) -> std::result::Result<BTreeMap<String, u64>, RpnError> {
     Ok(build_fact_map_with_seq(signals, now)?
         .into_iter()
         .map(|(k, (ts, _))| (k, ts))
@@ -1404,12 +1363,8 @@ fn decode_rpn_to_ast(
     let mut shape_ops = Vec::with_capacity(instructions.len());
     for instruction in instructions {
         let op = match instruction {
-            RpnInstruction::Signal {
-                source_id,
-                signal_id,
-                ..
-            } => {
-                validate_signal_identity(source_id, signal_id)?;
+            RpnInstruction::Signal { signal_id, .. } => {
+                validate_signal_identity(signal_id)?;
                 RpnShapeOp::Signal
             }
             RpnInstruction::Not => RpnShapeOp::Not,
@@ -1439,14 +1394,10 @@ fn decode_rpn_to_ast(
     for instruction in instructions {
         match instruction {
             RpnInstruction::Signal {
-                source_id,
                 signal_id,
-                source,
                 signal_name,
             } => stack.push(RpnAstNode::Signal {
-                source_id: source_id.clone(),
                 signal_id: signal_id.clone(),
-                source: source.clone(),
                 signal_name: signal_name.clone(),
             }),
             RpnInstruction::Not => {
@@ -1485,13 +1436,13 @@ fn decode_rpn_to_ast(
 
 fn eval_node(
     node: &RpnAstNode,
-    facts: &BTreeMap<(String, String), u64>,
+    facts: &BTreeMap<String, u64>,
     now: u64,
 ) -> std::result::Result<EvaluatedAstNode, RpnError> {
     eval_node_with_lookup(
         node,
-        &|source_id, signal_id| {
-            let key = normalized_key(source_id, signal_id);
+        &|signal_id| {
+            let key = normalize_identifier(signal_id);
             facts.get(&key).copied().filter(|&ts| ts <= now)
         },
         now,
@@ -1500,13 +1451,13 @@ fn eval_node(
 
 fn eval_node_at_key(
     node: &RpnAstNode,
-    facts: &BTreeMap<(String, String), (u64, u32)>,
+    facts: &BTreeMap<String, (u64, u32)>,
     eval_key: (u64, u32),
 ) -> std::result::Result<EvaluatedAstNode, RpnError> {
     eval_node_with_lookup(
         node,
-        &|source_id, signal_id| {
-            let key = normalized_key(source_id, signal_id);
+        &|signal_id| {
+            let key = normalize_identifier(signal_id);
             facts
                 .get(&key)
                 .copied()
@@ -1523,21 +1474,17 @@ fn eval_node_with_lookup<F>(
     now: u64,
 ) -> std::result::Result<EvaluatedAstNode, RpnError>
 where
-    F: Fn(&str, &str) -> Option<u64>,
+    F: Fn(&str) -> Option<u64>,
 {
     match node {
         RpnAstNode::Signal {
-            source_id,
             signal_id,
-            source,
             signal_name,
         } => {
-            let submitted_at = lookup_signal(source_id, signal_id);
+            let submitted_at = lookup_signal(signal_id);
             let val = eval_signal_value(submitted_at);
             Ok(EvaluatedAstNode::Signal {
-                source_id: source_id.clone(),
                 signal_id: signal_id.clone(),
-                source: source.clone(),
                 signal_name: signal_name.clone(),
                 state: val.state,
                 ready_at: val.ready_at,

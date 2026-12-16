@@ -9,7 +9,6 @@ use crate::{ast::Expr, HookExpr, Profile};
 #[serde(rename_all = "camelCase")]
 pub struct Dependency {
     pub kind: DependencyKind,
-    pub source: String,
     pub signal_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delay_seconds: Option<i64>,
@@ -25,24 +24,24 @@ pub enum DependencyKind {
 
 pub(crate) fn extract_dependencies(hook: &HookExpr, _profile: Profile) -> Vec<Dependency> {
     let mut deps = Vec::new();
-    collect_dependencies(&hook.condition, &hook.source, false, &mut deps);
+    collect_dependencies(&hook.condition, false, &mut deps);
     dedupe_dependencies(deps)
 }
 
-fn collect_positive_anchors(expr: &Expr, source: &str, out: &mut Vec<(String, String)>) {
+fn collect_positive_anchors(expr: &Expr, out: &mut Vec<String>) {
     match expr {
-        Expr::Signal(signal) => out.push((source.to_string(), signal.clone())),
+        Expr::Signal(signal) => out.push(signal.clone()),
         Expr::Not(_) => {}
-        Expr::Delay { expr, .. } => collect_positive_anchors(expr, source, out),
+        Expr::Delay { expr, .. } => collect_positive_anchors(expr, out),
         Expr::And(terms) | Expr::Or(terms) => {
             for term in terms {
-                collect_positive_anchors(term, source, out);
+                collect_positive_anchors(term, out);
             }
         }
     }
 }
 
-fn collect_dependencies(expr: &Expr, source: &str, negated: bool, out: &mut Vec<Dependency>) {
+fn collect_dependencies(expr: &Expr, negated: bool, out: &mut Vec<Dependency>) {
     match expr {
         Expr::Signal(signal) => out.push(Dependency {
             kind: if negated {
@@ -50,24 +49,22 @@ fn collect_dependencies(expr: &Expr, source: &str, negated: bool, out: &mut Vec<
             } else {
                 DependencyKind::Positive
             },
-            source: source.to_string(),
             signal_name: signal.clone(),
             delay_seconds: None,
         }),
-        Expr::Not(inner) => collect_dependencies(inner, source, !negated, out),
+        Expr::Not(inner) => collect_dependencies(inner, !negated, out),
         Expr::Delay {
             expr,
             duration_seconds,
             ..
         } => {
-            collect_dependencies(expr, source, negated, out);
+            collect_dependencies(expr, negated, out);
             if !negated {
                 let mut anchors = Vec::new();
-                collect_positive_anchors(expr, source, &mut anchors);
-                for (anchor_source, signal_name) in anchors {
+                collect_positive_anchors(expr, &mut anchors);
+                for signal_name in anchors {
                     out.push(Dependency {
                         kind: DependencyKind::Timer,
-                        source: anchor_source,
                         signal_name,
                         delay_seconds: Some(*duration_seconds),
                     });
@@ -76,7 +73,7 @@ fn collect_dependencies(expr: &Expr, source: &str, negated: bool, out: &mut Vec<
         }
         Expr::And(terms) | Expr::Or(terms) => {
             for term in terms {
-                collect_dependencies(term, source, negated, out);
+                collect_dependencies(term, negated, out);
             }
         }
     }
@@ -88,7 +85,6 @@ fn dedupe_dependencies(deps: Vec<Dependency>) -> Vec<Dependency> {
     for dep in deps {
         let key = (
             dep.kind,
-            dep.source.clone(),
             dep.signal_name.clone(),
             dep.delay_seconds.unwrap_or_default(),
         );
@@ -99,7 +95,6 @@ fn dedupe_dependencies(deps: Vec<Dependency>) -> Vec<Dependency> {
     out.sort_by(|left, right| {
         dependency_kind_name(left.kind)
             .cmp(dependency_kind_name(right.kind))
-            .then(left.source.cmp(&right.source))
             .then(left.signal_name.cmp(&right.signal_name))
             .then(left.delay_seconds.cmp(&right.delay_seconds))
     });

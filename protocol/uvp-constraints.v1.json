@@ -204,77 +204,6 @@
       "ruling": "stage identifier ≤100 字节（global_stage.stage_identifier VARCHAR(100)）。"
     },
     {
-      "id": "stage-source-max-length",
-      "area": "zhixu",
-      "target": "spec.stages[].source",
-      "constraint": {
-        "type": "max_length",
-        "params": {
-          "max": 36,
-          "unit": "bytes"
-        }
-      },
-      "error": {
-        "rust": "exceeds 36 bytes",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-compiler/src/validate/mod.rs MAX_STAGE_SOURCE_BYTES"
-      },
-      "ruling": "壳层 source 上限与 hook 标头/订阅目标的 source 类上限收敛到 36（同一 source 类命名空间，37-100 字节是\"声明即死\"命名空间：hook/订阅引用在解析层被拒）；严于落库列宽（source_zhixu_id VARCHAR(64)、global_stage.source VARCHAR(100)）。rust 与 go 两线均已收敛到 36。"
-    },
-    {
-      "id": "stage-source-required",
-      "area": "zhixu",
-      "target": "spec.stages[].source",
-      "constraint": {
-        "type": "required",
-        "params": {
-          "trim": true
-        }
-      },
-      "error": {
-        "rust": "source must be non-empty",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-compiler/src/validate/mod.rs validate_zhixu_shape（空串会以空键混进 mintedSources）"
-      },
-      "ruling": "单线登记：rust 强制 stage.source 非空；go/ts 无此校验（不对称现状）。"
-    },
-    {
-      "id": "stage-source-charset",
-      "area": "zhixu",
-      "target": "spec.stages[].source",
-      "constraint": {
-        "type": "pattern",
-        "params": {
-          "regex": "^[A-Za-z0-9_-]+$",
-          "charset": "ASCII letters, digits, '_' or '-'"
-        }
-      },
-      "error": {
-        "rust": "must be a plain identifier (ASCII letters, digits, '_' or '-')",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-compiler/src/validate/mod.rs is_plain_source_identifier"
-      },
-      "ruling": "单线登记：rust 强制 stage.source 为 plain identifier；go/ts 无此校验（不对称现状）。"
-    },
-    {
       "id": "stage-name-charset",
       "area": "zhixu",
       "target": "spec.stages[].name",
@@ -399,54 +328,6 @@
         "rust": "crates/uvp-compiler/src/validate/mod.rs validate_receive_signal_keys（receiveSignals 键 1..=36 字节且不含 '.'/'#'/空白）"
       },
       "ruling": "receiveSignals 键 1-36 字节且不得含 '.'、'#' 或空白。rust 在 validate_receive_signal_keys 拒绝；go 在 schema validator 以 DDL 名义拒绝（CompileHook 经 FFI 亦会拒）。"
-    },
-    {
-      "id": "hook-source-class-max-length",
-      "area": "hook-dsl",
-      "target": "hook 标头 source 类 `{source}::condition`",
-      "constraint": {
-        "type": "max_length",
-        "params": {
-          "max": 36,
-          "unit": "bytes"
-        }
-      },
-      "error": {
-        "rust": "hook source class exceeds the maximum length of 36",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-hook-dsl/src/parser/mod.rs parse_hook（标头 source ≤36）"
-      },
-      "ruling": "hook 标头 source 类 ≤36 字节；落库列 hook_dependency.source_zhixu_id 实宽 VARCHAR(64)（uvp/database/core-ddl.sql），36 字节编译期上限三线一致且严于列宽，注记按 DDL 真源修正。"
-    },
-    {
-      "id": "hook-source-class-charset",
-      "area": "hook-dsl",
-      "target": "hook 标头 source 类",
-      "constraint": {
-        "type": "pattern",
-        "params": {
-          "regex": "^[A-Za-z0-9_-]+$",
-          "charset": "plain identifier"
-        }
-      },
-      "error": {
-        "rust": "hook source must be a plain identifier",
-        "go": null,
-        "ts": null
-      },
-      "applies": [
-        "rust"
-      ],
-      "sources": {
-        "rust": "crates/uvp-hook-dsl/src/parser/mod.rs parse_hook（is_plain_identifier）"
-      },
-      "ruling": "单线登记：rust 在 parse 期拒绝空格/Unicode/额外分隔符；go/ts 无独立校验（go 经 FFI 继承，但无本线错误文案）。"
     },
     {
       "id": "hook-delay-seconds-range",

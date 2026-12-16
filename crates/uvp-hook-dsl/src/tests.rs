@@ -27,7 +27,7 @@ fn evaluate_compiled(
 
 #[test]
 fn rejects_deeply_nested_expressions_instead_of_overflowing() {
-    let deep = format!("buyer::{}a{}", "(".repeat(50_000), ")".repeat(50_000));
+    let deep = format!("{}a{}", "(".repeat(50_000), ")".repeat(50_000));
     let err = parse_hook(ParseHookRequest {
         profile: Profile::EvmStrict,
         gate: Gate::Hook,
@@ -40,7 +40,7 @@ fn rejects_deeply_nested_expressions_instead_of_overflowing() {
 
 #[test]
 fn parse_depth_cap_keeps_parseable_hooks_evaluable_through_json() {
-    let legal = format!("buyer::{}main.cmp +1s{}", "(".repeat(58), ")".repeat(58));
+    let legal = format!("{}main.cmp +1s{}", "(".repeat(58), ")".repeat(58));
     let parsed = parse_hook(ParseHookRequest {
         profile: Profile::EvmStrict,
         gate: Gate::Hook,
@@ -52,7 +52,6 @@ fn parse_depth_cap_keeps_parseable_hooks_evaluable_through_json() {
         "profile": "evm_strict",
         "ast": parsed.ast,
         "signals": [{
-            "source": "buyer",
             "signalName": "main.cmp",
             "receivedAt": "2026-04-27T00:00:00.000Z"
         }],
@@ -64,7 +63,7 @@ fn parse_depth_cap_keeps_parseable_hooks_evaluable_through_json() {
         "deepest legal hook must stay evaluable through the JSON entry: {output}"
     );
 
-    let illegal = format!("buyer::{}main.cmp +1s{}", "(".repeat(59), ")".repeat(59));
+    let illegal = format!("{}main.cmp +1s{}", "(".repeat(59), ")".repeat(59));
     let err = parse_hook(ParseHookRequest {
         profile: Profile::EvmStrict,
         gate: Gate::Hook,
@@ -82,7 +81,6 @@ fn rejects_deeply_nested_compiled_ast() {
         condition = json!({ "kind": "not", "expr": condition });
     }
     let ast = json!({
-        "source": "buyer",
         "condition": condition
     });
     let err = eval_compiled_hook(EvalCompiledHookRequest {
@@ -99,7 +97,6 @@ fn rejects_deeply_nested_compiled_ast() {
 #[test]
 fn rejects_pure_negative_compiled_root() {
     let ast = json!({
-        "source": "buyer",
         "condition": { "kind": "not", "expr": { "kind": "signal", "signalName": "cancel.cmp" } }
     });
     let err = eval_compiled_hook(EvalCompiledHookRequest {
@@ -116,16 +113,16 @@ fn rejects_pure_negative_compiled_root() {
 }
 
 #[test]
-fn compiled_ast_preserves_delay_operand_and_source() {
+fn compiled_ast_preserves_delay_operand() {
     let out = parse_hook(ParseHookRequest {
         profile: Profile::CloudCompat,
         gate: Gate::Hook,
         hook_name: "TIMEOUT".to_string(),
-        hook: "buyer::receive.cmp +14d".to_string(),
+        hook: "receive.cmp +14d".to_string(),
     })
     .unwrap();
 
-    assert_eq!(out.ast["source"], json!("buyer"));
+    assert_eq!(out.ast.get("source"), None);
     assert_eq!(out.ast["condition"]["kind"], json!("delay"));
     assert_eq!(out.ast["condition"].get("delay"), None);
     assert_eq!(out.ast["condition"]["rawDuration"], json!("14d"));
@@ -141,7 +138,7 @@ fn filter_gate_rejects_anchorless_and_partially_anchored_delay_operands() {
         profile: Profile::CloudCompat,
         gate: Gate::Filter,
         hook_name: "ADMIT".to_string(),
-        hook: "buyer::(~a.cmp)+5s".to_string(),
+        hook: "(~a.cmp)+5s".to_string(),
     })
     .unwrap_err();
     assert!(
@@ -155,7 +152,7 @@ fn filter_gate_rejects_anchorless_and_partially_anchored_delay_operands() {
         profile: Profile::CloudCompat,
         gate: Gate::Filter,
         hook_name: "ADMIT".to_string(),
-        hook: "buyer::(~a.cmp | b.cmp)+5s".to_string(),
+        hook: "(~a.cmp | b.cmp)+5s".to_string(),
     })
     .unwrap_err();
     assert!(
@@ -169,7 +166,7 @@ fn filter_gate_rejects_anchorless_and_partially_anchored_delay_operands() {
         profile: Profile::CloudCompat,
         gate: Gate::Filter,
         hook_name: "ADMIT".to_string(),
-        hook: "buyer::(c.cmp & (~a.cmp | b.cmp))+5s".to_string(),
+        hook: "(c.cmp & (~a.cmp | b.cmp))+5s".to_string(),
     })
     .unwrap_err();
     assert!(
@@ -183,14 +180,14 @@ fn filter_gate_rejects_anchorless_and_partially_anchored_delay_operands() {
         profile: Profile::CloudCompat,
         gate: Gate::Filter,
         hook_name: "ADMIT".to_string(),
-        hook: "buyer::(a.cmp & ~b.cmp)+5s".to_string(),
+        hook: "(a.cmp & ~b.cmp)+5s".to_string(),
     })
     .is_ok());
     assert!(parse_hook(ParseHookRequest {
         profile: Profile::CloudCompat,
         gate: Gate::Filter,
         hook_name: "ADMIT".to_string(),
-        hook: "buyer::~(a.cmp+5s)".to_string(),
+        hook: "~(a.cmp+5s)".to_string(),
     })
     .is_ok());
 }
@@ -211,22 +208,18 @@ fn or_merges_expires_at_commutatively_across_ready_branches() {
             ast: parsed.ast,
             signals: vec![
                 SignalFact {
-                    source: "buyer".to_string(),
                     signal_name: "a.cmp".to_string(),
                     received_at: "2026-04-27T00:00:00.000Z".to_string(),
                 },
                 SignalFact {
-                    source: "buyer".to_string(),
                     signal_name: "b.cmp".to_string(),
                     received_at: "2026-04-27T00:00:01.000Z".to_string(),
                 },
                 SignalFact {
-                    source: "buyer".to_string(),
                     signal_name: "v1.cmp".to_string(),
                     received_at: "2026-04-27T00:00:00.000Z".to_string(),
                 },
                 SignalFact {
-                    source: "buyer".to_string(),
                     signal_name: "v2.cmp".to_string(),
                     received_at: "2026-04-27T00:00:00.000Z".to_string(),
                 },
@@ -236,16 +229,16 @@ fn or_merges_expires_at_commutatively_across_ready_branches() {
         .unwrap()
     };
 
-    let lr = eval_case("buyer::(a.cmp & ~(v1.cmp +5s)) | (b.cmp & ~(v2.cmp +10s))");
-    let rl = eval_case("buyer::(b.cmp & ~(v2.cmp +10s)) | (a.cmp & ~(v1.cmp +5s))");
+    let lr = eval_case("(a.cmp & ~(v1.cmp +5s)) | (b.cmp & ~(v2.cmp +10s))");
+    let rl = eval_case("(b.cmp & ~(v2.cmp +10s)) | (a.cmp & ~(v1.cmp +5s))");
     assert_eq!(lr.state, EvalState::Ready);
     assert_eq!(lr.ready_at.as_deref(), Some("2026-04-27T00:00:00.000Z"));
     assert_eq!(lr.expires_at.as_deref(), Some("2026-04-27T00:00:10.000Z"));
     assert_eq!(lr.ready_at, rl.ready_at);
     assert_eq!(lr.expires_at, rl.expires_at);
 
-    let with_unbounded_lr = eval_case("buyer::(a.cmp & ~(v1.cmp +5s)) | b.cmp");
-    let with_unbounded_rl = eval_case("buyer::b.cmp | (a.cmp & ~(v1.cmp +5s))");
+    let with_unbounded_lr = eval_case("(a.cmp & ~(v1.cmp +5s)) | b.cmp");
+    let with_unbounded_rl = eval_case("b.cmp | (a.cmp & ~(v1.cmp +5s))");
     assert_eq!(with_unbounded_lr.state, EvalState::Ready);
     assert_eq!(
         with_unbounded_lr.ready_at.as_deref(),
@@ -259,7 +252,6 @@ fn or_merges_expires_at_commutatively_across_ready_branches() {
 #[test]
 fn delay_ready_at_overflow_evaluates_to_error_instead_of_panic() {
     let poisoned = json!({
-        "source": "buyer",
         "condition": {
             "kind": "delay",
             "expr": { "kind": "signal", "signalName": "receive.cmp" },
@@ -273,7 +265,6 @@ fn delay_ready_at_overflow_evaluates_to_error_instead_of_panic() {
         gate: Gate::Hook,
         ast: poisoned,
         signals: vec![SignalFact {
-            source: "buyer".to_string(),
             signal_name: "receive.cmp".to_string(),
             received_at: "2026-04-27T00:00:00.900Z".to_string(),
         }],
@@ -289,7 +280,6 @@ fn compiled_hook_evaluation_rejects_unknown_node_fields() {
         profile: Profile::CloudCompat,
         gate: Gate::Hook,
         ast: json!({
-            "source": "buyer",
             "condition": {
                 "kind": "delay",
                 "expr": {"kind": "signal", "signalName": "receive.cmp"},
@@ -306,7 +296,6 @@ fn compiled_hook_evaluation_rejects_unknown_node_fields() {
 #[test]
 fn signed_raw_duration_is_rejected_at_decode() {
     let poisoned = json!({
-        "source": "buyer",
         "condition": {
             "kind": "delay",
             "expr": { "kind": "signal", "signalName": "receive.cmp" },
@@ -341,42 +330,23 @@ fn eval_rejects_signal_facts_with_invalid_identity() {
         profile: Profile::CloudCompat,
         gate: Gate::Hook,
         hook_name: "TRIGGER".to_string(),
-        hook: "buyer::main.cmp".to_string(),
+        hook: "main.cmp".to_string(),
     })
     .unwrap();
     for fact in [
         SignalFact {
-            source: "has space".to_string(),
-            signal_name: "main.cmp".to_string(),
-            received_at: "2026-04-27T00:00:00Z".to_string(),
-        },
-        SignalFact {
-            source: "buyer.ü".to_string(),
-            signal_name: "main.cmp".to_string(),
-            received_at: "2026-04-27T00:00:00Z".to_string(),
-        },
-        SignalFact {
-            source: "s".repeat(37),
-            signal_name: "main.cmp".to_string(),
-            received_at: "2026-04-27T00:00:00Z".to_string(),
-        },
-        SignalFact {
-            source: "buyer".to_string(),
             signal_name: "cmp".to_string(),
             received_at: "2026-04-27T00:00:00Z".to_string(),
         },
         SignalFact {
-            source: "buyer".to_string(),
             signal_name: "main..cmp".to_string(),
             received_at: "2026-04-27T00:00:00Z".to_string(),
         },
         SignalFact {
-            source: "buyer".to_string(),
             signal_name: "a.b.c".to_string(),
             received_at: "2026-04-27T00:00:00Z".to_string(),
         },
         SignalFact {
-            source: "buyer".to_string(),
             signal_name: format!("{}.{}", "t".repeat(60), "s".repeat(50)),
             received_at: "2026-04-27T00:00:00Z".to_string(),
         },
@@ -394,31 +364,6 @@ fn eval_rejects_signal_facts_with_invalid_identity() {
             "unexpected error: {err}"
         );
     }
-    eval_compiled_hook(EvalCompiledHookRequest {
-        profile: Profile::CloudCompat,
-        gate: Gate::Hook,
-        ast: parsed.ast.clone(),
-        signals: vec![SignalFact {
-            source: "s".repeat(36),
-            signal_name: "main.cmp".to_string(),
-            received_at: "2026-04-27T00:00:00Z".to_string(),
-        }],
-        now: "2026-04-27T00:00:00Z".to_string(),
-    })
-    .unwrap();
-    let unattributed = eval_compiled_hook(EvalCompiledHookRequest {
-        profile: Profile::CloudCompat,
-        gate: Gate::Hook,
-        ast: parsed.ast,
-        signals: vec![SignalFact {
-            source: String::new(),
-            signal_name: "main.cmp".to_string(),
-            received_at: "2026-04-27T00:00:00Z".to_string(),
-        }],
-        now: "2026-04-27T00:00:00Z".to_string(),
-    })
-    .unwrap();
-    assert_eq!(unattributed.state, EvalState::NeedsMore);
 }
 
 #[test]
@@ -427,7 +372,7 @@ fn rejects_duration_overflow() {
         profile: Profile::CloudCompat,
         gate: Gate::Hook,
         hook_name: "TIMEOUT".to_string(),
-        hook: "buyer::receive.cmp +9223372036854775807d".to_string(),
+        hook: "receive.cmp +9223372036854775807d".to_string(),
     })
     .expect_err("duration overflow must be rejected");
     assert!(err.to_string().contains("duration is too large"));
@@ -456,7 +401,6 @@ fn signal_facts_with_unknown_keys_are_rejected() {
     let request = json!({
         "profile": "cloud_compat",
         "ast": {
-            "source": "buyer",
             "condition": { "kind": "signal", "signalName": "main.cmp" }
         },
         "signals": [{
@@ -475,7 +419,6 @@ fn signal_facts_with_unknown_keys_are_rejected() {
     let legal = json!({
         "profile": "cloud_compat",
         "ast": {
-            "source": "buyer",
             "condition": { "kind": "signal", "signalName": "main.cmp" }
         },
         "signals": [{
@@ -487,35 +430,22 @@ fn signal_facts_with_unknown_keys_are_rejected() {
     let output = eval_compiled_hook_json(&legal.to_string());
     assert!(
         output.contains("\"ok\":true"),
-        "missing source stays legal: {output}"
+        "valid signal fact stays legal: {output}"
     );
 }
 
 #[test]
 fn compiled_ast_atoms_with_invalid_identity_are_rejected_at_decode() {
-    let ast_with_condition = |condition: Value, source: &str| {
+    let ast_with_condition = |condition: Value| {
         json!({
-            "source": source,
             "condition": condition
         })
     };
     let poisoned_atoms = [
-        ast_with_condition(json!({ "kind": "signal", "signalName": "cmp" }), "buyer"),
-        ast_with_condition(
-            json!({ "kind": "signal", "signalName": "ta sk.b" }),
-            "buyer",
-        ),
+        ast_with_condition(json!({ "kind": "signal", "signalName": "cmp" })),
+        ast_with_condition(json!({ "kind": "signal", "signalName": "ta sk.b" })),
         ast_with_condition(
             json!({ "kind": "signal", "signalName": format!("{}.{}", "a".repeat(60), "s".repeat(50)) }),
-            "buyer",
-        ),
-        ast_with_condition(
-            json!({ "kind": "signal", "signalName": "main.cmp" }),
-            "has space",
-        ),
-        ast_with_condition(
-            json!({ "kind": "signal", "signalName": "main.cmp" }),
-            "s".repeat(37).as_str(),
         ),
     ];
     for ast in poisoned_atoms {
@@ -529,73 +459,21 @@ fn compiled_ast_atoms_with_invalid_identity_are_rejected_at_decode() {
         .unwrap_err();
         let message = err.to_string();
         assert!(
-            message.contains("stage.signal") || message.contains("plain identifier of at most 36"),
+            message.contains("stage.signal"),
             "unexpected error: {message}"
         );
     }
 }
 
 #[test]
-fn top_level_source_identity_is_validated_on_the_raw_text() {
-    let ast_with_condition = |condition: Value, source: Value| {
-        json!({
-            "source": source,
-            "condition": condition
-        })
-    };
-    for source in [
-        json!(" buyer"),
-        json!("buyer "),
-        json!("buy er"),
-        json!(5),
-        json!(true),
-    ] {
-        let err = eval_compiled_hook(EvalCompiledHookRequest {
-            profile: Profile::CloudCompat,
-            gate: Gate::Hook,
-            ast: ast_with_condition(
-                json!({ "kind": "signal", "signalName": "main.cmp" }),
-                source.clone(),
-            ),
-            signals: vec![],
-            now: "2026-04-27T00:00:00Z".to_string(),
-        })
-        .unwrap_err();
-        let message = err.to_string();
-        assert!(
-            message.contains("plain identifier of at most 36")
-                || message.contains("must be a string"),
-            "poison source {source:?}: {message}"
-        );
-    }
-    let err = eval_compiled_hook(EvalCompiledHookRequest {
-        profile: Profile::CloudCompat,
-        gate: Gate::Hook,
-        ast: ast_with_condition(
-            json!({ "kind": "signal", "signalName": "main.cmp" }),
-            Value::Null,
-        ),
-        signals: vec![],
-        now: "2026-04-27T00:00:00Z".to_string(),
-    })
-    .unwrap_err();
-    assert!(
-        err.to_string().contains("missing source"),
-        "null source: {}",
-        err
-    );
-}
-
-#[test]
 fn decaying_veto_expires_at_takes_the_and_minimum() {
     let fact = |signal: &str, received_at: &str| SignalFact {
-        source: "buyer".to_string(),
         signal_name: signal.to_string(),
         received_at: received_at.to_string(),
     };
     let both_live = evaluate_compiled(
         "WINDOW",
-        "buyer::b.cmp & ~(a1.cmp +5s) & ~(a2.cmp +10s)",
+        "b.cmp & ~(a1.cmp +5s) & ~(a2.cmp +10s)",
         Profile::EvmStrict,
         vec![
             fact("b.cmp", "2026-04-27T00:00:00.000Z"),
@@ -613,7 +491,7 @@ fn decaying_veto_expires_at_takes_the_and_minimum() {
 
     let one_unbounded = evaluate_compiled(
         "WINDOW",
-        "buyer::b.cmp & ~(a1.cmp +5s) & ~a2.cmp",
+        "b.cmp & ~(a1.cmp +5s) & ~a2.cmp",
         Profile::EvmStrict,
         vec![
             fact("b.cmp", "2026-04-27T00:00:00.000Z"),
@@ -632,13 +510,12 @@ fn decaying_veto_expires_at_takes_the_and_minimum() {
 #[test]
 fn decaying_veto_inside_an_or_winning_branch_floats_its_expiry() {
     let fact = |signal: &str, received_at: &str| SignalFact {
-        source: "buyer".to_string(),
         signal_name: signal.to_string(),
         received_at: received_at.to_string(),
     };
     let veto_branch_wins = evaluate_compiled(
         "ANY",
-        "buyer::(b.cmp & ~(a.cmp +5s)) | d.cmp",
+        "(b.cmp & ~(a.cmp +5s)) | d.cmp",
         Profile::EvmStrict,
         vec![
             fact("b.cmp", "2026-04-27T00:00:00.000Z"),
@@ -655,7 +532,7 @@ fn decaying_veto_inside_an_or_winning_branch_floats_its_expiry() {
 
     let plain_branch_wins = evaluate_compiled(
         "ANY",
-        "buyer::(b.cmp & ~(a.cmp +5s)) | d.cmp",
+        "(b.cmp & ~(a.cmp +5s)) | d.cmp",
         Profile::EvmStrict,
         vec![
             fact("a.cmp", "2026-04-27T00:00:01.000Z"),
@@ -673,13 +550,12 @@ fn decaying_veto_inside_an_or_winning_branch_floats_its_expiry() {
 #[test]
 fn decaying_veto_over_a_composite_delay_operand() {
     let fact = |signal: &str, received_at: &str| SignalFact {
-        source: "buyer".to_string(),
         signal_name: signal.to_string(),
         received_at: received_at.to_string(),
     };
     let eval = evaluate_compiled(
         "WINDOW",
-        "buyer::b.cmp & ~((a.cmp | c.cmp) +5s)",
+        "b.cmp & ~((a.cmp | c.cmp) +5s)",
         Profile::EvmStrict,
         vec![
             fact("b.cmp", "2026-04-27T00:00:00.000Z"),
@@ -694,7 +570,6 @@ fn decaying_veto_over_a_composite_delay_operand() {
 #[test]
 fn decaying_veto_serializes_expires_at_across_the_json_boundary() {
     let fact = |signal: &str, received_at: &str| SignalFact {
-        source: "buyer".to_string(),
         signal_name: signal.to_string(),
         received_at: received_at.to_string(),
     };
@@ -703,7 +578,7 @@ fn decaying_veto_serializes_expires_at_across_the_json_boundary() {
             profile: Profile::EvmStrict,
             gate: Gate::Hook,
             hook_name: "WINDOW".to_string(),
-            hook: "buyer::ship.cmp & ~(cancel.cmp +14d)".to_string(),
+            hook: "ship.cmp & ~(cancel.cmp +14d)".to_string(),
         })
         .unwrap();
         json!({
@@ -712,7 +587,6 @@ fn decaying_veto_serializes_expires_at_across_the_json_boundary() {
             "signals": signals
                 .into_iter()
                 .map(|fact| json!({
-                    "source": fact.source,
                     "signalName": fact.signal_name,
                     "receivedAt": fact.received_at,
                 }))
@@ -754,7 +628,7 @@ fn gate_rides_the_json_boundary_and_defaults_to_hook() {
     let request = |gate: Option<&str>| {
         let mut envelope = json!({
             "hookName": "ADMIT",
-            "hook": "buyer::~(cancel.cmp +14d)"
+            "hook": "~(cancel.cmp +14d)"
         });
         if let Some(gate) = gate {
             envelope["gate"] = json!(gate);
@@ -799,7 +673,7 @@ fn cloud_compat_preserves_submillisecond_ready_at_and_expires_at() {
         profile: Profile::CloudCompat,
         gate: Gate::Hook,
         hook_name: "WAIT".to_string(),
-        hook: "buyer::ship.cmp + 5s".to_string(),
+        hook: "ship.cmp + 5s".to_string(),
     })
     .expect("wait hook compiles");
     let cloud_wait = eval_compiled_hook(EvalCompiledHookRequest {
@@ -807,7 +681,6 @@ fn cloud_compat_preserves_submillisecond_ready_at_and_expires_at() {
         gate: Gate::Hook,
         ast: parsed_wait.ast.clone(),
         signals: vec![SignalFact {
-            source: "buyer".to_string(),
             signal_name: "ship.cmp".to_string(),
             received_at: "2026-04-27T00:00:00.123456Z".to_string(),
         }],
@@ -824,7 +697,6 @@ fn cloud_compat_preserves_submillisecond_ready_at_and_expires_at() {
         gate: Gate::Hook,
         ast: parsed_wait.ast,
         signals: vec![SignalFact {
-            source: "buyer".to_string(),
             signal_name: "ship.cmp".to_string(),
             received_at: "2026-04-27T00:00:00.123456Z".to_string(),
         }],
@@ -840,7 +712,7 @@ fn cloud_compat_preserves_submillisecond_ready_at_and_expires_at() {
         profile: Profile::CloudCompat,
         gate: Gate::Filter,
         hook_name: "ADMIT".to_string(),
-        hook: "buyer::~(cancel.cmp + 10s)".to_string(),
+        hook: "~(cancel.cmp + 10s)".to_string(),
     })
     .expect("filter hook compiles");
     let cloud_veto = eval_compiled_hook(EvalCompiledHookRequest {
@@ -848,7 +720,6 @@ fn cloud_compat_preserves_submillisecond_ready_at_and_expires_at() {
         gate: Gate::Filter,
         ast: parsed_veto.ast,
         signals: vec![SignalFact {
-            source: "buyer".to_string(),
             signal_name: "cancel.cmp".to_string(),
             received_at: "2026-04-27T00:00:00.000500Z".to_string(),
         }],

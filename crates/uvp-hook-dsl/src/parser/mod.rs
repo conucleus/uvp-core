@@ -5,9 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::ast::{
-    compatibility_for, hook_to_value, is_plain_identifier, is_strict_signal_ref,
-    normalize_condition, runtime_condition, validate_filter_hook, validate_hook, Compatibility,
-    Expr, HookExpr, NormalizeStyle,
+    compatibility_for, hook_to_value, is_strict_signal_ref, normalize_condition, runtime_condition,
+    validate_filter_hook, validate_hook, Compatibility, Expr, HookExpr, NormalizeStyle,
 };
 use crate::dependency::{extract_dependencies, Dependency};
 use crate::lint::Span;
@@ -20,7 +19,6 @@ pub struct ParseHookOutput {
     pub profile: Profile,
     pub compatibility: Compatibility,
     pub hook_name: String,
-    pub source: String,
     pub raw_hook: String,
     pub raw_condition: String,
     pub runtime_condition: String,
@@ -51,18 +49,10 @@ pub fn parse_hook(req: ParseHookRequest) -> Result<ParseHookOutput> {
         Gate::Filter => validate_filter_hook(&hook.condition)?,
     }
 
-    let raw_condition = req
-        .hook
-        .split_once("::")
-        .map(|(_, cond)| cond.trim().to_string())
-        .unwrap_or_default();
+    let raw_condition = req.hook.trim().to_string();
     let compatibility = compatibility_for(&hook, profile);
     let runtime_condition = runtime_condition(&hook, &hook_name, profile)?;
-    let normalized_expression = format!(
-        "{}::{}",
-        hook.source,
-        normalize_condition(&hook.condition, NormalizeStyle::Tight)
-    );
+    let normalized_expression = normalize_condition(&hook.condition, NormalizeStyle::Tight);
     let dependencies = extract_dependencies(&hook, profile);
 
     Ok(ParseHookOutput {
@@ -70,7 +60,6 @@ pub fn parse_hook(req: ParseHookRequest) -> Result<ParseHookOutput> {
         profile,
         compatibility,
         hook_name,
-        source: hook.source.clone(),
         raw_hook: req.hook,
         raw_condition,
         runtime_condition,
@@ -103,33 +92,16 @@ pub(crate) fn validate_hook_name(hook_name: &str) -> Result<()> {
 }
 
 pub fn parse_hook_expr_with_spans(raw: &str) -> Result<(HookExpr, Vec<Span>)> {
-    let (source, condition_raw) = raw
-        .trim()
-        .split_once("::")
-        .ok_or_else(|| HookError::Message("hook expression must contain \"::\"".to_string()))?;
-    let source = source.trim().to_string();
-    let condition_raw = condition_raw.trim();
+    let condition_raw = raw.trim();
     if condition_raw.is_empty() {
         return Err(HookError::Message(
             "hook condition cannot be empty".to_string(),
         ));
     }
-    if source.is_empty() {
+    if condition_raw.contains("::") {
         return Err(HookError::Message(
-            "hook source must not be empty".to_string(),
+            "hook expression must not contain \"::\"".to_string(),
         ));
-    }
-    if !source.is_empty() {
-        if source.len() > 36 {
-            return Err(HookError::Message(format!(
-                "hook source class exceeds the maximum length of 36 characters: {source}"
-            )));
-        }
-        if !is_plain_identifier(&source) {
-            return Err(HookError::Message(format!(
-                "hook source must be a plain identifier: {source}"
-            )));
-        }
     }
     reject_unsupported_operators(condition_raw)?;
     let mut parser = Parser::new(condition_raw);
@@ -138,7 +110,6 @@ pub fn parse_hook_expr_with_spans(raw: &str) -> Result<(HookExpr, Vec<Span>)> {
     Ok((
         HookExpr {
             raw: raw.to_string(),
-            source,
             condition,
         },
         spans,

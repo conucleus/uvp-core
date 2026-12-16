@@ -27,8 +27,7 @@ fn corpus_definition(send_signal: &str) -> Value {
             "nucleation": {"id": "core"},
             "stages": [{
                     "name": "boot",
-                    "source": "buyer",
-                    "receiveSignals": {"START": "buyer::boot.ignition"},
+                    "receiveSignals": {"START": "boot.ignition"},
                     "sendSignals": [{"name": "ignition"}, {"name": send_signal}],
                     "executor": {"supplierType": "organization", "supplierID": "org-a"}
                 }]

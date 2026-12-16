@@ -4,7 +4,7 @@
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
 
-use uvp_hook_dsl::{parse_hook, Compatibility, Gate, ParseHookOutput, ParseHookRequest, Profile};
+use uvp_hook_dsl::{parse_hook, Gate, ParseHookOutput, ParseHookRequest, Profile};
 use uvp_model::{ZhixuDefinition, ZhixuStage};
 
 use crate::{CompilerError, Result};
@@ -123,19 +123,13 @@ pub(crate) fn parse_hook_for_profile(
     raw_expression: &str,
     profile: Profile,
 ) -> Result<ParseHookOutput> {
-    let parsed = parse_hook(ParseHookRequest {
+    parse_hook(ParseHookRequest {
         profile,
         gate: Gate::Hook,
         hook_name: hook_name.to_string(),
         hook: raw_expression.to_string(),
     })
-    .map_err(|err| CompilerError::Message(err.to_string()))?;
-    if profile == Profile::EvmStrict && parsed.compatibility != Compatibility::Portable {
-        return Err(CompilerError::Message(
-            "hook expression is not portable".to_string(),
-        ));
-    }
-    Ok(parsed)
+    .map_err(|err| CompilerError::Message(err.to_string()))
 }
 
 pub(crate) fn value_str<'a>(value: &'a Value, key: &str) -> &'a str {

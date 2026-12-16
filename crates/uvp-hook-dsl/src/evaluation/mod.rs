@@ -6,8 +6,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 use crate::ast::{
-    is_plain_identifier, normalize_tight, valid_signal_identity, validate_filter_hook,
-    validate_hook, Expr,
+    normalize_tight, valid_signal_identity, validate_filter_hook, validate_hook, Expr,
 };
 use crate::parser::{duration_to_seconds, MAX_PARSE_DEPTH};
 use crate::{Gate, HookError, Profile, Result, CORE_VERSION};
@@ -52,15 +51,12 @@ pub struct EvalCompiledHookRequest {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SignalFact {
-    #[serde(default)]
-    pub source: String,
     pub signal_name: String,
     pub received_at: String,
 }
 
 #[derive(Debug, Clone)]
 pub struct DecodedCompiledHook {
-    pub source: String,
     pub expr: Expr,
 }
 
@@ -78,7 +74,7 @@ impl DecodedCompiledHook {
         now: DateTime<Utc>,
     ) -> Result<HookEval> {
         let entries = self.signal_entries(signals, now);
-        let evaluated = eval_expr(&self.expr, &self.source, &entries, now)?;
+        let evaluated = eval_expr(&self.expr, &entries, now)?;
         Ok(HookEval {
             state: evaluated.state,
             ready_at: evaluated.ready_at,
@@ -92,7 +88,7 @@ impl DecodedCompiledHook {
         now: DateTime<Utc>,
     ) -> Result<Option<DateTime<Utc>>> {
         let entries = self.signal_entries(signals, now);
-        min_active_delay_due_expr(&self.expr, &self.source, &entries, now)
+        min_active_delay_due_expr(&self.expr, &entries, now)
     }
 
     fn signal_entries(
@@ -103,22 +99,21 @@ impl DecodedCompiledHook {
         signals
             .iter()
             .filter(|(_, received_at)| **received_at <= now)
-            .map(|(name, received_at)| (signal_key(&self.source, name), *received_at))
+            .map(|(name, received_at)| (name.clone(), *received_at))
             .collect()
     }
 }
 
 fn min_active_delay_due_expr(
     expr: &Expr,
-    source: &str,
     signals: &BTreeMap<String, DateTime<Utc>>,
     now: DateTime<Utc>,
 ) -> Result<Option<DateTime<Utc>>> {
     match expr {
         Expr::Signal(_) => Ok(None),
-        Expr::Not(inner) => min_active_delay_due_expr(inner, source, signals, now),
+        Expr::Not(inner) => min_active_delay_due_expr(inner, signals, now),
         Expr::Delay { .. } => {
-            let evaluated = eval_expr(expr, source, signals, now)?;
+            let evaluated = eval_expr(expr, signals, now)?;
             if evaluated.state == EvalState::Wait {
                 Ok(evaluated.ready_at)
             } else {
@@ -128,7 +123,7 @@ fn min_active_delay_due_expr(
         Expr::And(terms) | Expr::Or(terms) => {
             let mut min_due: Option<DateTime<Utc>> = None;
             for term in terms {
-                if let Some(due) = min_active_delay_due_expr(term, source, signals, now)? {
+                if let Some(due) = min_active_delay_due_expr(term, signals, now)? {
                     min_due = Some(min_due.map_or(due, |cur| cur.min(due)));
                 }
             }
@@ -141,29 +136,13 @@ pub fn decode_compiled_hook(ast: &Value, gate: Gate) -> Result<DecodedCompiledHo
     let ast_object = ast
         .as_object()
         .ok_or_else(|| HookError::Message("compiled hook AST must be an object".to_string()))?;
-    reject_unknown_keys(
-        ast_object,
-        &["raw", "source", "condition"],
-        "compiled hook AST",
-    )?;
+    reject_unknown_keys(ast_object, &["raw", "condition"], "compiled hook AST")?;
     if let Some(raw) = ast_object.get("raw") {
         if !raw.is_string() {
             return Err(HookError::Message(
                 "compiled hook AST raw must be a string".to_string(),
             ));
         }
-    }
-    let raw_source = optional_ast_str(ast_object, "source")?;
-    if raw_source.trim().is_empty() {
-        return Err(HookError::Message(
-            "compiled hook AST is missing source".to_string(),
-        ));
-    }
-    let source = raw_source.to_string();
-    if !is_plain_identifier(&source) || source.len() > 36 {
-        return Err(HookError::Message(format!(
-            "compiled hook AST source must be a plain identifier of at most 36 characters: {source:?}"
-        )));
     }
     let condition = ast
         .get("condition")
@@ -173,14 +152,14 @@ pub fn decode_compiled_hook(ast: &Value, gate: Gate) -> Result<DecodedCompiledHo
         Gate::Hook => validate_hook(&expr)?,
         Gate::Filter => validate_filter_hook(&expr)?,
     }
-    Ok(DecodedCompiledHook { source, expr })
+    Ok(DecodedCompiledHook { expr })
 }
 
 pub fn eval_compiled_hook(req: EvalCompiledHookRequest) -> Result<EvalCompiledHookOutput> {
     let decoded = decode_compiled_hook(&req.ast, req.gate)?;
     let now = parse_time(&req.now, req.profile)?;
     let signals = signal_map(req.signals, req.profile, now)?;
-    let result = eval_expr(&decoded.expr, &decoded.source, &signals, now)?;
+    let result = eval_expr(&decoded.expr, &signals, now)?;
 
     let expires_at = surface_expires_at(result.state, result.expires_at);
     Ok(EvalCompiledHookOutput {
@@ -220,14 +199,6 @@ fn signal_map(
 ) -> Result<BTreeMap<String, DateTime<Utc>>> {
     let mut result = BTreeMap::new();
     for signal in signals {
-        if !signal.source.is_empty()
-            && (!is_plain_identifier(&signal.source) || signal.source.len() > 36)
-        {
-            return Err(HookError::Message(format!(
-                "signal fact source must be a plain identifier of at most 36 characters: {:?}",
-                signal.source
-            )));
-        }
         if !valid_signal_identity(&signal.signal_name) {
             return Err(HookError::Message(format!(
                 "signal fact name must use stage.signal and be at most 100 characters: {:?}",
@@ -239,7 +210,7 @@ fn signal_map(
             continue;
         }
         result
-            .entry(signal_key(&signal.source, &signal.signal_name))
+            .entry(signal.signal_name)
             .and_modify(|existing: &mut DateTime<Utc>| {
                 if received_at < *existing {
                     *existing = received_at;
@@ -381,16 +352,6 @@ fn reject_unknown_keys(
     Ok(())
 }
 
-fn optional_ast_str<'a>(object: &'a serde_json::Map<String, Value>, key: &str) -> Result<&'a str> {
-    match object.get(key) {
-        None | Some(Value::Null) => Ok(""),
-        Some(Value::String(value)) => Ok(value.as_str()),
-        Some(_) => Err(HookError::Message(format!(
-            "compiled hook AST {key} must be a string"
-        ))),
-    }
-}
-
 struct InternalEval {
     state: EvalState,
     anchors: Vec<DateTime<Utc>>,
@@ -401,14 +362,13 @@ struct InternalEval {
 
 fn eval_expr(
     expr: &Expr,
-    source: &str,
     signals: &BTreeMap<String, DateTime<Utc>>,
     now: DateTime<Utc>,
 ) -> Result<InternalEval> {
     match expr {
-        Expr::Signal(signal) => eval_signal(source, signal, signals),
+        Expr::Signal(signal) => eval_signal(signal, signals),
         Expr::Not(inner) => {
-            let evaluated = eval_expr(inner, source, signals, now)?;
+            let evaluated = eval_expr(inner, signals, now)?;
             match evaluated.state {
                 EvalState::Ready => Ok(InternalEval {
                     state: EvalState::Impossible,
@@ -441,7 +401,7 @@ fn eval_expr(
             duration_seconds,
             ..
         } => {
-            let evaluated = eval_expr(expr, source, signals, now)?;
+            let evaluated = eval_expr(expr, signals, now)?;
             match evaluated.state {
                 EvalState::Impossible | EvalState::NeedsMore => Ok(evaluated),
                 EvalState::Wait => Err(HookError::Message(
@@ -496,7 +456,7 @@ fn eval_expr(
             let mut min_expires: Option<DateTime<Utc>> = None;
             let mut first_impossible: Option<InternalEval> = None;
             for term in terms {
-                let evaluated = eval_expr(term, source, signals, now)?;
+                let evaluated = eval_expr(term, signals, now)?;
                 match evaluated.state {
                     EvalState::Impossible => {
                         if first_impossible.is_none() {
@@ -580,7 +540,7 @@ fn eval_expr(
             let mut has_unbounded_ready = false;
             let mut max_expires: Option<DateTime<Utc>> = None;
             for term in terms {
-                let evaluated = eval_expr(term, source, signals, now)?;
+                let evaluated = eval_expr(term, signals, now)?;
                 match evaluated.state {
                     EvalState::Ready => {
                         match evaluated.expires_at {
@@ -676,11 +636,10 @@ fn branch_maturity(evaluated: &InternalEval) -> Option<DateTime<Utc>> {
 }
 
 fn eval_signal(
-    source: &str,
     signal: &str,
     signals: &BTreeMap<String, DateTime<Utc>>,
 ) -> Result<InternalEval> {
-    if let Some(&received_at) = signals.get(&signal_key(source, signal)) {
+    if let Some(&received_at) = signals.get(signal) {
         return Ok(InternalEval {
             state: EvalState::Ready,
             anchors: vec![received_at],
@@ -696,10 +655,6 @@ fn eval_signal(
         expires_at: None,
         reason: None,
     })
-}
-
-fn signal_key(source: &str, signal: &str) -> String {
-    format!("{source}::{signal}")
 }
 
 fn parse_time(value: &str, profile: Profile) -> Result<DateTime<Utc>> {

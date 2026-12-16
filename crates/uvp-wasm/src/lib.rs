@@ -47,7 +47,7 @@ mod tests {
     #[test]
     fn wire_boundary_returns_evaluated_result_and_structured_errors() {
         let ok = evaluate_rpn_rule_wire(
-            r#"{"instructions":[{"op":"SIGNAL","sourceId":"buyer","signalId":"main.cmp"}],"signals":[{"sourceId":"buyer","signalId":"main.cmp","submittedAt":"100"}],"now":"100"}"#,
+            r#"{"instructions":[{"op":"SIGNAL","signalId":"main.cmp"}],"signals":[{"signalId":"main.cmp","submittedAt":"100"}],"now":"100"}"#,
         )
         .expect("valid request succeeds");
         assert!(ok.contains("\"state\":\"ready\""));
