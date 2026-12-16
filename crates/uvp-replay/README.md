@@ -15,9 +15,7 @@
   决策点求值并施加终态吸收，复现在线裁决的时间线（先到先成立：负依赖
   晚到不翻转已就绪的裁决），产出 hook_state 词表口径的期望状态
   （`ready`/`wait`/`cxl`/`init`），供对账方与库内状态逐行 diff。请求
-  形态：`{"ast": <uvp.cloudAst.v1>, "facts": [{"signalName", "arrivedAt"}]
-  （按受理序，走带不重排）, "now": "<RFC3339>"}`；订阅模式入口短路为
-  `ready`（首事件即是就绪事件，事实不参与裁决）。
+  形态：`{"ast": <uvp.cloudAst.v1>, "gate"?: "hook|filter", "facts": [{"signalName", "arrivedAt"}], "now": "<RFC3339>"}`。
 
 两轨输入域与输出域互不重叠，不共享状态模型；共享的是“确定性重放裁决持久化
 状态”的 oracle 职责与 hook 状态词表。

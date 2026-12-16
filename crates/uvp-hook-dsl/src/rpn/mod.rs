@@ -13,6 +13,7 @@ use crate::CORE_VERSION;
 
 pub const MAX_HOOK_DELAY_SECONDS: u64 = MAX_DELAY_SECONDS as u64;
 pub const MAX_INSTRUCTION_DEPTH: usize = MAX_PARSE_DEPTH;
+pub const MAX_EVAL_STEPS: usize = 256;
 
 mod u64_decimal {
     use serde::{de, Deserializer, Serializer};
@@ -129,6 +130,8 @@ pub enum RpnError {
     MaxDepthExceeded { depth: usize, max_depth: usize },
     #[error("DELAY timestamp overflow: anchor {anchor_at} + {delay_seconds}s exceeds u64::MAX")]
     DelayOverflow { anchor_at: u64, delay_seconds: u64 },
+    #[error("stepped evaluation exceeded maximum {max_steps} steps without converging")]
+    EvalStepsExceeded { max_steps: usize },
 }
 
 impl RpnError {
@@ -158,6 +161,7 @@ impl RpnError {
             Self::RootUnanchored => "ROOT_UNANCHORED",
             Self::MaxDepthExceeded { .. } => "MAX_DEPTH_EXCEEDED",
             Self::DelayOverflow { .. } => "DELAY_OVERFLOW",
+            Self::EvalStepsExceeded { .. } => "EVAL_STEPS_EXCEEDED",
         }
     }
 }
@@ -1128,12 +1132,33 @@ fn is_latched_terminal(node: &EvaluatedAstNode) -> bool {
     }
 }
 
+fn next_stepped_eval_key(
+    event_keys: &[(u64, u32)],
+    event_idx: usize,
+    has_evaluated: bool,
+    next_delay_due: Option<u64>,
+    current_key: (u64, u32),
+    now: u64,
+) -> Option<(u64, u32)> {
+    let mut next_key: Option<(u64, u32)> = event_keys.get(event_idx).copied();
+    if has_evaluated {
+        if let Some(due) = next_delay_due {
+            if due <= now {
+                let delay_key = (due, 0);
+                if delay_key > current_key && next_key.is_none_or(|k| delay_key < k) {
+                    next_key = Some(delay_key);
+                }
+            }
+        }
+    }
+    next_key
+}
+
 fn evaluate_stepped(
     instructions: &[RpnInstruction],
     signals: &[RpnSignalFact],
     now: u64,
     mode: RpnValidationMode,
-    clear_latched_expires: bool,
 ) -> std::result::Result<RpnEvalResult, RpnError> {
     let root = decode_rpn_to_ast(instructions, mode)?;
     let fact_map = build_fact_map_with_seq(signals, now)?;
@@ -1147,23 +1172,17 @@ fn evaluate_stepped(
     let mut current_key: (u64, u32) = (0, 0);
     let mut has_evaluated = false;
     let mut event_idx: usize = 0;
-    let max_steps = instructions.len() + 1;
+    let mut latched = false;
 
-    for _ in 0..max_steps {
-        let mut next_key: Option<(u64, u32)> = event_keys.get(event_idx).copied();
-
-        if has_evaluated {
-            if let Some(due) = next_delay_due {
-                if due <= now {
-                    let delay_key = (due, 0);
-                    if delay_key > current_key && next_key.is_none_or(|k| delay_key < k) {
-                        next_key = Some(delay_key);
-                    }
-                }
-            }
-        }
-
-        let Some(eval_key) = next_key else {
+    for _ in 0..MAX_EVAL_STEPS {
+        let Some(eval_key) = next_stepped_eval_key(
+            &event_keys,
+            event_idx,
+            has_evaluated,
+            next_delay_due,
+            current_key,
+            now,
+        ) else {
             break;
         };
 
@@ -1175,23 +1194,36 @@ fn evaluate_stepped(
         has_evaluated = true;
         let evaluated = eval_node_at_key(&root, &fact_map, current_key)?;
         next_delay_due = min_active_delay_due(&evaluated);
-        let terminal = is_latched_terminal(&evaluated);
+        latched = is_latched_terminal(&evaluated);
         ast = Some(evaluated);
-        if terminal {
+        if latched {
             break;
         }
     }
 
+    if !latched
+        && next_stepped_eval_key(
+            &event_keys,
+            event_idx,
+            has_evaluated,
+            next_delay_due,
+            current_key,
+            now,
+        )
+        .is_some()
+    {
+        return Err(RpnError::EvalStepsExceeded {
+            max_steps: MAX_EVAL_STEPS,
+        });
+    }
+
     let now_key = (now, u32::MAX);
     let mut final_ast = match ast {
-        Some(evaluated) if is_latched_terminal(&evaluated) || current_key >= now_key => evaluated,
+        Some(evaluated) if latched || current_key >= now_key => evaluated,
         _ => eval_node_at_key(&root, &fact_map, now_key)?,
     };
 
-    if clear_latched_expires
-        && final_ast.state() == EvalState::Ready
-        && is_latched_terminal(&final_ast)
-    {
+    if final_ast.state() == EvalState::Ready && is_latched_terminal(&final_ast) {
         clear_root_expires(&mut final_ast);
     }
 
@@ -1208,7 +1240,6 @@ pub fn evaluate_hook(
         signals,
         now,
         RpnValidationMode::Hook { allow_delay: true },
-        true,
     )
 }
 
@@ -1249,7 +1280,7 @@ pub fn evaluate_dock_window(
     signals: &[RpnSignalFact],
     now: u64,
 ) -> std::result::Result<RpnEvalResult, RpnError> {
-    evaluate_stepped(instructions, signals, now, RpnValidationMode::Filter, true)
+    evaluate_stepped(instructions, signals, now, RpnValidationMode::Filter)
 }
 
 pub fn evaluate_dock_window_request(

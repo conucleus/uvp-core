@@ -2,7 +2,7 @@
 
 > **三层文档契约**：
 > - **白皮书**（本仓 `docs/whitepaper.md`，概念层单一正本）= 愿景与用法——为什么这样设计、四类跨行业形态（分馏/撮合/委托/收购）应该怎么用。
-> - **本册（语言层正本）** = `uvp-core` 的镜像——DSL 的语法、语义与编译裁决，全部对应 uvp-core（Rust）的解析器/求值器/linker；本册只写 uvp-core 裁决的东西（onchain 产物面的附加校验若由 core validate 执行，留在本册并标注 target 条件）。本册是**单一正本**：云轨（`uvp` 仓）与链轨（`uvp-eth` 仓）共享，两轨根下同名 `zhixu-dsl-grammar.md` 只是薄扉页。
+> - **本册（语言层正本）** = `uvp-core` 的镜像——DSL 的语法、语义与编译裁决，全部对应 uvp-core（Rust）的解析器/求值器/linker；本册只写 uvp-core 裁决的东西（onchain 产物面的附加校验若由 core validate 执行，留在本册并标注 profile 条件）。本册是**单一正本**：云轨（`uvp` 仓）与链轨（`uvp-eth` 仓）共享，两轨根下同名 `zhixu-dsl-grammar.md` 只是薄扉页。
 > - **实现层** = 各轨代码文档——云侧组件/表/API/运行期机制见 `uvp` 仓 `uvp-cloud.md`；链侧工程边界与链上编译/注册/运行期闸见 `uvp-eth` 根 `uvp-chain.md`（含附录 B 两轨接受对照矩阵）。
 >
 > 判据：一句话问"这是 uvp-core 的裁决，还是某轨运行时的动作？"——前者在本册，后者在实现层；"应该怎么用"的论述在白皮书。

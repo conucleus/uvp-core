@@ -18,7 +18,7 @@ char* uvp_eval_compiled_hook_json(const char* request_json);
 char* uvp_replay_json(const char* request_json);
 /* 云轨重放走带：请求为 {"ast": <统一 AST>, "gate"?: "hook|filter", "facts":
  * [{"signalName": "...", "arrivedAt": "<RFC3339>"}...按受理序], "now": "<RFC3339>"}，
- * value 为 {"status": "ready|wait|cxl|init", "dueAt"?: "<RFC3339>"}。 */
+ * value 为 {"status": "ready|wait|cxl|init", "dueAt"?: "<RFC3339>", "expiresAt"?: "<RFC3339>"}。 */
 char* uvp_replay_compiled_hook_json(const char* request_json);
 /* UVP Core Lint（PRD 109）：lint 不改变语言合法性——语义验证失败按
  * ok:false 信封返回，合法表达的 diagnostics 在 ok:true 的 value 里，

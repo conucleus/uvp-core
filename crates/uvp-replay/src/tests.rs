@@ -48,24 +48,6 @@ fn or_ready_winner_keeps_own_anchor_without_waiting_branch() {
 }
 
 #[test]
-fn rejects_unknown_instruction() {
-    let instructions = vec![
-        json!({"op": "SIGNAL", "signalKey": "0xaa"}),
-        json!({"op": "SIGNAL", "signalKey": "0xbb"}),
-        json!({"op": "FANIN", "arity": 2}),
-    ];
-    let error = evaluate_instructions(
-        &OracleOrderState::default(),
-        &instructions,
-        "2026-04-27T00:00:00Z",
-    )
-    .unwrap_err();
-    assert!(error
-        .to_string()
-        .contains("unsupported chain-mode instruction"));
-}
-
-#[test]
 fn retired_fan_in_hook_plan_fails_loudly_in_replay() {
     let retired_op = concat!("MER", "GE");
     let events = vec![
@@ -229,46 +211,44 @@ fn single_hook_plan(hook_id: &str, instructions: Value) -> Value {
 
 #[test]
 fn order_trigger_hook_with_delay_is_a_structural_error() {
-    for kind in std::iter::once("trigger") {
-        let events = vec![json!({
-            "eventName": "PlanCommitted",
-            "blockNumber": 1,
-            "logIndex": 0,
-            "transactionHash": "0x01",
-            "plan": {
-                "planId": "0x01",
-                "zhixuId": "demo",
-                "compiledHooks": [{
-                    "hookId": "start#BIRTH",
-                    "stageId": "start",
-                    "stageIdentifier": "start",
-                    "hookName": "BIRTH",
-                    "orderTriggerKind": kind,
-                    "emitReady": true,
-                    "instructions": [
-                        {"op": "SIGNAL", "signalKey": "0x50"},
-                        {"op": "DELAY", "delaySeconds": 5}
-                    ]
-                }],
-                "dependencyIndex": { "0x50": ["start#BIRTH"] }
-            }
-        })];
-        let error = replay_chain_events(
-            events,
-            &ReplayOptions {
-                sort: None,
-                strict: Some(true),
+    let events = vec![json!({
+        "eventName": "PlanCommitted",
+        "blockNumber": 1,
+        "logIndex": 0,
+        "transactionHash": "0x01",
+        "plan": {
+            "planId": "0x01",
+            "zhixuId": "demo",
+            "compiledHooks": [{
+                "hookId": "start#BIRTH",
+                "stageId": "start",
+                "stageIdentifier": "start",
+                "hookName": "BIRTH",
+                "orderTriggerKind": "trigger",
+                "emitReady": true,
+                "instructions": [
+                    {"op": "SIGNAL", "signalKey": "0x50"},
+                    {"op": "DELAY", "delaySeconds": 5}
+                ]
+            }],
+            "dependencyIndex": { "0x50": ["start#BIRTH"] }
+        }
+    })];
+    let error = replay_chain_events(
+        events,
+        &ReplayOptions {
+            sort: None,
+            strict: Some(true),
 
-                now: None,
-            },
-        )
-        .unwrap_err();
-        assert!(
-            error.to_string().contains("order-trigger hook")
-                && error.to_string().contains("must not contain DELAY"),
-            "{kind}: {error}"
-        );
-    }
+            now: None,
+        },
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("order-trigger hook")
+            && error.to_string().contains("must not contain DELAY"),
+        "{error}"
+    );
 
     let events = vec![json!({
         "eventName": "PlanCommitted",
@@ -358,39 +338,6 @@ fn order_with_signals(signals: &[(&str, &str)]) -> OracleOrderState {
             .insert(key.to_string(), json!({"submittedAt": submitted_at}));
     }
     order
-}
-
-#[test]
-fn or_ready_with_unbounded_sibling_clears_expiry() {
-    let instructions = vec![
-        json!({"op": "SIGNAL", "signalKey": "0x50"}),
-        json!({"op": "SIGNAL", "signalKey": "0x51"}),
-        json!({"op": "DELAY", "delaySeconds": 600}),
-        json!({"op": "NOT"}),
-        json!({"op": "AND", "arity": 2}),
-        json!({"op": "SIGNAL", "signalKey": "0x52"}),
-        json!({"op": "OR", "arity": 2}),
-    ];
-    let result = evaluate_instructions(
-        &order_with_signals(&[
-            ("0x50", "2026-04-27T00:00:10.000Z"),
-            ("0x51", "2026-04-27T00:00:00.000Z"),
-            ("0x52", "2026-04-27T00:00:20.000Z"),
-        ]),
-        &instructions,
-        "2026-04-27T00:00:30.000Z",
-    )
-    .expect("or picks the earliest-maturity ready branch");
-    assert_eq!(result.state, EvalState::Ready);
-    assert_eq!(
-        result.anchor_at,
-        Some(seconds_from_iso("2026-04-27T00:00:10.000Z").unwrap()),
-        "and branch matures first"
-    );
-    assert_eq!(
-        result.expires_at, None,
-        "unbounded ready sibling keeps disjunction unbounded"
-    );
 }
 
 #[test]

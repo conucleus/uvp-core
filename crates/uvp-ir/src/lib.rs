@@ -99,26 +99,19 @@ fn normalize_stage_defaults(stage: &mut Map<String, Value>) {
     {
         for signal in send_signals {
             if let Some(signal_obj) = signal.as_object_mut() {
-                if let Some(raw_name) = signal_obj.get("name").and_then(Value::as_str) {
+                if let (Some(stage_name), Some(raw_name)) = (
+                    stage_name.as_deref(),
+                    signal_obj.get("name").and_then(Value::as_str),
+                ) {
                     let trimmed = raw_name.trim();
-                    let normalized = if let Some(stage_name) = stage_name.as_deref() {
-                        if let Some(rest) = trimmed
-                            .strip_prefix(stage_name)
-                            .and_then(|suffix| suffix.strip_prefix('.'))
-                        {
-                            if !rest.is_empty() && !rest.contains('.') {
-                                rest
-                            } else {
-                                trimmed
-                            }
-                        } else {
-                            trimmed
+                    if let Some(rest) = trimmed
+                        .strip_prefix(stage_name)
+                        .and_then(|suffix| suffix.strip_prefix('.'))
+                    {
+                        if !rest.is_empty() && !rest.contains('.') {
+                            signal_obj
+                                .insert("name".to_string(), Value::String(rest.to_string()));
                         }
-                    } else {
-                        trimmed
-                    };
-                    if normalized != raw_name {
-                        signal_obj.insert("name".to_string(), Value::String(normalized.to_string()));
                     }
                 }
                 if signal_obj

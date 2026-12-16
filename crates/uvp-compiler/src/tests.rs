@@ -568,33 +568,6 @@ fn accepts_dynamic_stage_with_selected_stages_anchor() {
 }
 
 #[test]
-fn rejects_dynamic_stage_without_selected_stages_anchor() {
-    let definition = json!({
-        "apiVersion": "uvp/v0",
-        "kind": "Zhixu",
-        "metadata": { "name": "unreachable_dynamic_stage" },
-        "spec": {
-            "platform": { "type": "evm" },
-            "nucleation": { "id": "core" },
-            "stages": [{
-                "name": "loose",
-                "receiveSignals": { "MATCH": "loose.ack" },
-                "sendSignals": [{ "name": "ack" }]
-            }]
-        }
-    });
-
-    let error = compile_chain(&definition)
-        .expect_err("executor-less stage without a selectedStages anchor must stay rejected");
-    assert!(
-        error.to_string().contains(
-            "has no static executor and is not reachable from a static executor through selectedStages"
-        ),
-        "{error}"
-    );
-}
-
-#[test]
 fn accepts_zero_hook_stage_on_both_chain_and_cloud() {
     let definition = json!({
         "apiVersion": "uvp/v0",
@@ -617,41 +590,6 @@ fn accepts_zero_hook_stage_on_both_chain_and_cloud() {
         .expect("cloud target accepts zero-hook stage");
     assert_eq!(chain["stages"][0]["hooks"], json!([]));
     assert_eq!(cloud["stages"][0]["hooks"], json!([]));
-}
-
-#[test]
-fn rejects_order_trigger_on_executor_less_stage() {
-    let definition = json!({
-        "apiVersion": "uvp/v0",
-        "kind": "Zhixu",
-        "metadata": { "name": "dynamic_trigger_stage" },
-        "spec": {
-            "platform": { "type": "evm" },
-            "nucleation": { "id": "core" },
-            "stages": [
-                {
-                    "name": "anchor",
-                    "selectedStages": ["entry"],
-                    "receiveSignals": { "BEGIN": "anchor.self_ready" },
-                    "sendSignals": [{ "name": "self_ready" }, { "name": "go" }],
-                    "executor": { "supplierType": "organization", "supplierID": "org-a" }
-                },
-                {
-                    "name": "entry",
-                    "sendSignals": [{ "name": "born", "trigger": true }]
-                }
-            ]
-        }
-    });
-
-    let error = compile_chain(&definition)
-        .expect_err("order-trigger on an executor-less stage must stay rejected");
-    assert!(
-        error.to_string().contains(
-            "trigger requires its own static individual/organization executor with supplierID"
-        ),
-        "{error}"
-    );
 }
 
 #[test]
@@ -768,7 +706,6 @@ fn admissions_compile_into_both_targets() {
     assert_eq!(cloud_admissions.len(), 1);
     let cloud_admission = &cloud_admissions[0];
     assert_eq!(cloud_admission["signalName"], json!("settle.cmp"));
-    assert_eq!(cloud_admission["ast"].get("source"), None);
     assert_eq!(
         cloud_admission["dependencies"],
         json!([

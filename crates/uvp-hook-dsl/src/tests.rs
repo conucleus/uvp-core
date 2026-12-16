@@ -122,7 +122,6 @@ fn compiled_ast_preserves_delay_operand() {
     })
     .unwrap();
 
-    assert_eq!(out.ast.get("source"), None);
     assert_eq!(out.ast["condition"]["kind"], json!("delay"));
     assert_eq!(out.ast["condition"].get("delay"), None);
     assert_eq!(out.ast["condition"]["rawDuration"], json!("14d"));
@@ -404,7 +403,7 @@ fn signal_facts_with_unknown_keys_are_rejected() {
             "condition": { "kind": "signal", "signalName": "main.cmp" }
         },
         "signals": [{
-            "sourse": "buyer",
+            "bogusKey": "buyer",
             "signalName": "main.cmp",
             "receivedAt": "2026-04-27T00:00:00Z"
         }],

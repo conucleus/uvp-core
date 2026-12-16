@@ -231,8 +231,7 @@ impl<'a> Parser<'a> {
         let mut expr = self.parse_primary()?;
         self.skip_ws();
         if self.consume("+") {
-            let raw_duration = self.read_duration()?;
-            let duration_seconds = duration_to_seconds(&raw_duration)?;
+            let (raw_duration, duration_seconds) = self.read_duration()?;
             self.spans.push(Span::new(start, self.span_end_here()));
             expr = Expr::Delay {
                 expr: Box::new(expr),
@@ -268,7 +267,7 @@ impl<'a> Parser<'a> {
         Ok(Expr::Signal(ident))
     }
 
-    fn read_duration(&mut self) -> Result<String> {
+    fn read_duration(&mut self) -> Result<(String, i64)> {
         self.skip_ws();
         let start = self.index;
         while !self.at_end() {
@@ -283,8 +282,8 @@ impl<'a> Parser<'a> {
         if duration.is_empty() {
             return Err(HookError::Message("invalid duration: <empty>".to_string()));
         }
-        duration_to_seconds(&duration)?;
-        Ok(duration)
+        let seconds = duration_to_seconds(&duration)?;
+        Ok((duration, seconds))
     }
 
     fn read_identifier(&mut self) -> Result<String> {

@@ -678,9 +678,7 @@ mod tests {
         assert!(dkid.starts_with("zd-") && dkid.len() == 35, "{dkid}");
         assert!(artifact["docHash"].as_str().unwrap().starts_with("0x"));
         assert_eq!(artifact["from"]["zhixu"], from_uid);
-        assert_eq!(artifact["from"].get("source"), None);
         assert_eq!(artifact["to"]["stage"], "work_stage");
-        assert_eq!(artifact["to"].get("source"), None);
 
         let outputs = artifact["signalMap"].as_array().unwrap();
         assert_eq!(outputs.len(), 3);

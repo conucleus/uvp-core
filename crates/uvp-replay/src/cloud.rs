@@ -36,6 +36,8 @@ pub struct CloudReplayOutcome {
     pub status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub due_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
 }
 
 pub const STATUS_READY: &str = "ready";
@@ -78,6 +80,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
     let mut status = STATUS_INIT;
     let mut terminal = false;
     let mut wait_due_at: Option<DateTime<Utc>> = None;
+    let mut ready_expires_at: Option<DateTime<Utc>> = None;
     let mut steps = 0usize;
     let mut index = 0usize;
     while index < facts.len() && !terminal {
@@ -92,6 +95,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
             &mut status,
             &mut terminal,
             &mut wait_due_at,
+            &mut ready_expires_at,
             &mut steps,
         )?;
         while !terminal {
@@ -113,6 +117,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
                     &mut status,
                     &mut terminal,
                     &mut wait_due_at,
+                    &mut ready_expires_at,
                     &mut steps,
                 )?;
                 if terminal || step.state != expected_state {
@@ -143,6 +148,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
                 &mut status,
                 &mut terminal,
                 &mut wait_due_at,
+                &mut ready_expires_at,
                 &mut steps,
             )?;
         }
@@ -155,6 +161,7 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
             &mut status,
             &mut terminal,
             &mut wait_due_at,
+            &mut ready_expires_at,
             &mut steps,
         )?;
     }
@@ -163,7 +170,16 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
     } else {
         None
     };
-    Ok(CloudReplayOutcome { status, due_at })
+    let expires_at = if status == STATUS_READY {
+        ready_expires_at.map(format_cloud_time)
+    } else {
+        None
+    };
+    Ok(CloudReplayOutcome {
+        status,
+        due_at,
+        expires_at,
+    })
 }
 
 fn next_step_boundary(
@@ -217,6 +233,7 @@ fn eval_step(
     status: &mut &'static str,
     terminal: &mut bool,
     wait_due_at: &mut Option<DateTime<Utc>>,
+    ready_expires_at: &mut Option<DateTime<Utc>>,
     steps: &mut usize,
 ) -> Result<uvp_hook_dsl::HookEval> {
     if *steps >= MAX_REPLAY_STEPS {
@@ -233,19 +250,27 @@ fn eval_step(
             *status = STATUS_READY;
             *terminal = evaluated.ready_at.is_some();
             *wait_due_at = None;
+            *ready_expires_at = if *terminal {
+                None
+            } else {
+                evaluated.expires_at
+            };
         }
         EvalState::Impossible => {
             *status = STATUS_CXL;
             *terminal = true;
             *wait_due_at = None;
+            *ready_expires_at = None;
         }
         EvalState::Wait => {
             *status = STATUS_WAIT;
             *wait_due_at = evaluated.ready_at;
+            *ready_expires_at = None;
         }
         EvalState::NeedsMore => {
             *status = STATUS_INIT;
             *wait_due_at = None;
+            *ready_expires_at = None;
         }
     }
     Ok(evaluated)
