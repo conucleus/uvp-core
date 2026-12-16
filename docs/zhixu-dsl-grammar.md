@@ -165,7 +165,7 @@ Dock 是独立的外围控制器规格文档，不在 `Zhixu.spec` 内：`apiVer
 | `selectedStages` | `[]string` | 否 | 目标阶段引用列表，格式 `{stage}`，每项必须引用真实存在的阶段——当前阶段的执行者可代这些阶段做执行者选择/绑定（selector 语义）。 |
 | `sendSignals` | `[]object` | 否 | 本阶段发送信号声明，条目取 `{name, validWhen?, trigger?}` 三个键（loader 按闭集接收）。`name` 必填非空——裸局部名或 `stage.signal` 两段式自指全名，编译期归一为裸局部名，归一后不可重复。`trigger: true` 标记出生信号（§6）：出生信号的 `name` 须 ∈ 本阶段 `sendSignals`、同阶段内不重复；出生集编译期固定并进入 plan 承诺面。`validWhen` 可选：`[]string` 发射适格声明——每项是完整的 `{source}::{condition}`、全体项 header source 必须等于所属阶段的 `source`（禁止跨 source 的 `validWhen`），缺省即无条件发射（空数组/空项拒绝）；列表语义见 §5.6。信号名取裸局部名或 `{stage}.{signal}` 两段式。 |
 | `receiveSignals` | `map[string]string` | 否 | key 是通道名称（不可含 `.` 或 `#`、不含任何空白字符，长度 1-36 字节）；value 是同单 Hook DSL（§5）：只在本订单上下文求值，可引用本秩序内任意阶段已声明的信号；跨秩序事实由静态 Dock 的发射条件映射进本订单（§7）。投递的运行期语义见实现层文档（云轨 `uvp-cloud.md` §7）。 |
-| `fileResources` | `map[string]JSON` | 否 | 不透明 JSON 资源映射（见 §4.1、附录 A）。键名须非空且无首尾空白，条目值为任意非空合法 JSON（不要求对象形态，也不要求 `fileType` 字段）；uvp-core 原样保留、不解释，非空时纳入逻辑指纹（遵循无浮点 Canonical JSON 规则）。运行期四模式见 §4.1。 |
+| `fileResources` | `map[string]JSON` | 否 | 不透明 JSON 资源映射（见 §4.1、附录 A）。键名须非空、无首尾空白且不超过 128 UTF-8 字节，条目值为任意非空合法 JSON（不要求对象形态，也不要求 `fileType` 字段）；uvp-core 原样保留、不解释，非空时纳入逻辑指纹（遵循无浮点 Canonical JSON 规则）。运行期四模式见 §4.1。 |
 
 **executor 字段**：
 
@@ -191,7 +191,7 @@ onchain 实现层的附加接受域见 `uvp-chain.md`（uvp-eth 根）：
 
 `fileResources` 是资源声明，不是文件内容协议；`fileWriteTargets` 是阶段级写授权引用。二者在共享层的职责严格限于：
 
-- `fileResources.<key>`：键名必须非空且无首尾空白；值为任意非空合法 JSON（不要求对象形态，也不要求 `fileType` 字段），属应用自定义 opaque payload，core 原样透传、不解释，非空时纳入逻辑指纹（遵循无浮点 Canonical JSON 规则）。
+- `fileResources.<key>`：键名必须非空、无首尾空白且不超过 128 UTF-8 字节；值为任意非空合法 JSON（不要求对象形态，也不要求 `fileType` 字段），属应用自定义 opaque payload，core 原样透传、不解释，非空时纳入逻辑指纹（遵循无浮点 Canonical JSON 规则）。
 - `fileWriteTargets`：每项为 `<stage>`（stage 级通配）或 `<stage>.<fileKey>`（key 级精确授权）；目标阶段须存在且不可自指，禁止重复及同一目标混用通配与精确 key；本阶段自身隐式可写。它只声明“本阶段的当前 assigned supplier 可以写哪些目标阶段（或指定 key）的文件映射”。
 
 写权在运行期直接复用阶段 supplier 授权：writer 阶段在本订单的当前 assigned supplier/role 即写权主体，换执行者即换写权。共享层不定义独立文件能力模型或文件哈希（链轨跨阶段写文件在运行期按需校验基于 `capabilitiesRoot` 的 `fileWriterProof`）。
@@ -284,7 +284,7 @@ buyer::b.cmp & ~((a.cmp +5s) +10s)      # 否决位操作数内禁止嵌套延�
 
 推论：`A&B|C` 且 `min(A,B)<C≤max(A,B)` 时，OR 分支的锚定取 C 而非 AND 分支——AND 尚在等待时无权竞争 OR 的锚点；C 恰等于 `max(A,B)` 的等号点上两者等价。延时到期时刻本身成为新的锚点：`(A+5s)&B` 的锚点取"A+5s 到期时刻"与"B 接收时刻"中较晚者。求值输出四态（uvp-core 求值器 `EvalState`，snake_case 序列化；Go 侧 `hookdsl` 同词表）：`ready`（成熟）/ `wait`（等待中，携带预期到期时刻）/ `impossible`（按当前单调存在语义已不可能再满足）/ `needs_more`（需更多事实方可再判）——本册下文「判 cxl」的叙述对应 `impossible` 终态；持久层状态词汇与熔断形态属实现层（见 `uvp-cloud.md`）。
 
-**成熟边界的跨轨口径**：负事实恰在到期时刻之后极短窗口内到达的边界组合，两轨物理不同——云轨在 DB 时钟域给 `(due, due+1ms]` 闭区间宽限，窗内到达的负事实仍参与裁决、判负赢（求值器与回放同值同窗）；链轨按 `block.timestamp` 秒域、同秒内以块内交易序裁决，无毫秒域宽限。该边界组合两轨可分叉，属登记在案的跨轨差异（`uvp-chain.md` 附录 B 对照行；各自的实现层口径见 `uvp-cloud.md` §6.1 与 `uvp-chain.md` §6）。
+**成熟边界的跨轨口径**：两轨均取消毫秒宽限窗，统一采用**半开区间 `[t_a, t_a + d)`**（严格 `< due` 到达的负事实参与裁决判负赢 `cxl`，精确 `t == due` 边界延时先于同刻到达信号成熟判正赢 `Ready`，在线求值、回放与链上合约三线一致）——云轨在数据库时钟域严格按全序步进（于 `due` 裁决时仅纳入 `< due` 事实，未锁存则继续在 `due` 纳入同刻事实）；链上 `UVPHookEvaluator`/`UVPDockEvaluator` 按 `block.timestamp` 秒域与块内全序 `(timestamp, seq)` 裁决，延时成熟键 `delayKey = (due, 0) < (due, signalSeq >= 1)` 天然同构正赢（两轨仅保留时钟域精度差异，见 `cross-track-matrix.md`；各自的实现层口径见 `uvp-cloud.md` §6.1 与 `uvp-chain.md` §6）。
 
 **嵌套延时一律拒绝**（正位与否决位同闸）：Delay 的操作数子树内不得再含任何延时节点，`((A +5s) +10s)` 应写作 `(A +15s)`——链式对锚点是纯加法，嵌套只会让单段 1825d 上限被逐段叠加绕过（uvp-core 解析层 `reject_nested_delay`，钩子位/适格位两档同闸）。时长全部按整秒精度折算。不带括号的连写 `A +5s +10s` 按语法错误拒绝（后缀延时只消费一次）。
 
@@ -294,7 +294,7 @@ buyer::b.cmp & ~((a.cmp +5s) +10s)      # 否决位操作数内禁止嵌套延�
 
 在 hook 位置（`receiveSignals`）下，`~` 的操作数为延时表达式（衰减否决位）当且仅当该 `~(…)` 是 `&` 的直接子项时合法；根位、`|` 分支位、`~` 操作数（双重否定）、延时操作数内一律编译期拒绝，报错写明位置要求。禁用不是词表洁癖：否决位的就绪会衰减（内层成熟即翻假），而延时的成熟是永久的——外层延时若锚在已过期的否决上，到期重评会把早已翻假的否决当真放行。
 
-链上单合约 Pull 模型在编译器侧按 `hooksRoot` 承诺合法指令计划，运行期 `UVPHookEvaluator` 校验指令栈形、操作数界限与延时上限（非法指令计划一律 revert `InvalidInstruction`，见 `uvp-chain.md`）。
+链上单合约 Pull 模型在编译器侧按 `hooksRoot` 承诺合法指令计划；运行期核心 `UVPHookEvaluator` 仅校验指令栈形、规模界限（指令数 ≤ 96、唯一信号 ≤ 64、Delay 节点 ≤ 8）与单段延时上限（非法指令计划一律 revert `InvalidInstruction`，见 `uvp-chain.md`），不重复运行 `UVPInstructionValidator`（嵌套延时、无锚延时与 `~` 位置约束由双轨编译器静态把关；`UVPInstructionValidator` 仅用于外围 `UVPDockSupplier`，绕过编译器的手工 plan 属 `cross-track-matrix.md` §2「手工 plan 作者自负」）。
 
 三态语义（同一形态随求值时刻的窗口判定；链上在交易内即时判定——`_notValue` 按当时的 `block.timestamp` 对内层到期时刻做窗口比较，不持久化中间态；语义语料与 Go 对拍测试同形态钉死）：
 
@@ -604,7 +604,7 @@ spec:
 | `stage.receiveSignals` | map | 否 | key=通道名（1-36B，无 `.`/`#`/空白）；value=同单 hook | §4/§5/§6 |
 | `executor.supplierType` | string | 是 | individual/organization（`dock` 已从协议内核移除） | §4 |
 | `executor.supplierID` | string | 条件 | plain 执行者必填；链轨源码可写链上签发的标准 36 字符小写 UUID（SID），或写 ≤36 字节符号化静态角色名并在链轨编译器下沉时通过 `defaultSuppliers` BOM 解析为链上 UUID（编译期 UUID→bytes32 低位解码、不 hash，最终仍以具体 UUID 落入 `supplierBindingsRoot` 与 `planId`），云轨为业务键（≤36B）；不写 `executor` 块 = dynamic 阶段，supplier 运行期按单指派 | §4 |
-| `fileResources.<key>` | any JSON | 否 | 键名非空且无首尾空白；值为应用自定义不透明非空合法 JSON（不要求对象形态或 `fileType`），原样保留、不解释，非空时纳入逻辑指纹（遵循无浮点 Canonical JSON 规则） | §4/§4.1 |
+| `fileResources.<key>` | any JSON | 否 | 键名非空、无首尾空白且 ≤ 128 UTF-8 字节；值为应用自定义不透明非空合法 JSON（不要求对象形态或 `fileType`），原样保留、不解释，非空时纳入逻辑指纹（遵循无浮点 Canonical JSON 规则） | §4/§4.1 |
 
 ---
 

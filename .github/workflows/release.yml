@@ -7,22 +7,30 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (defaults to current git ref)"
-        required: false
-        default: ""
+        description: "Release tag to publish (required, must match ^v)"
+        required: true
 
 permissions:
   contents: write
 
-env:
-  UVP_FFI_GIT_REV: ${{ github.sha }}
-
 jobs:
+  qa:
+    uses: ./.github/workflows/qa.yml
+    with:
+      ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
   build-darwin-arm64:
+    needs: [qa]
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+      - name: Resolve UVP_FFI_GIT_REV from checked-out HEAD
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE" || true
+          echo "UVP_FFI_GIT_REV=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -38,10 +46,17 @@ jobs:
           if-no-files-found: error
 
   build-linux-x86_64-gnu:
+    needs: [qa]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+      - name: Resolve UVP_FFI_GIT_REV from checked-out HEAD
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE" || true
+          echo "UVP_FFI_GIT_REV=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -61,6 +76,7 @@ jobs:
           if-no-files-found: error
 
   build-linux-x86_64-musl:
+    needs: [qa]
     runs-on: ubuntu-latest
     container:
       image: rust:1.96-alpine
@@ -69,6 +85,12 @@ jobs:
       - name: Install alpine build tools
         run: apk add --no-cache git musl-dev tar gzip
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+      - name: Resolve UVP_FFI_GIT_REV from checked-out HEAD
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE" || true
+          echo "UVP_FFI_GIT_REV=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - name: Package linux-x86_64-musl FFI tarball
         env:
           RUSTFLAGS: "-C target-feature=-crt-static"
@@ -87,9 +109,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || github.ref }}
       - uses: actions/download-artifact@v4
         with:
           path: release-assets
+          pattern: release-*
           merge-multiple: true
       - name: Generate SHA256SUMS.txt
         working-directory: release-assets
@@ -97,10 +122,21 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
           else
-            gh release create "$TAG" release-assets/* --title "$TAG" --generate-notes
+            TAG="$REF_NAME"
           fi
+          if [ -z "$TAG" ] || [[ ! "$TAG" =~ ^v ]]; then
+            echo "invalid release tag '$TAG': must be non-empty and match ^v" >&2
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG already exists; refusing to overwrite immutable release assets" >&2
+            exit 1
+          fi
+          gh release create "$TAG" release-assets/* --title "$TAG" --generate-notes

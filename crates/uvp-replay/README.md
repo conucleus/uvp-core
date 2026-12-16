@@ -2,12 +2,13 @@
 
 重放 oracle 家族，两条轨道各持一个入口：
 
-- **链轨**（`replay_json` / `replay_chain_events`）：链上事件流回放
+- **链轨**（`replay_json` / `replay_chain_events`）：原生 Pull 链上事件流回放
   oracle——给定按 `(blockNumber, logIndex)` 排序的合约事件
-  （`PlanRegistered` / `OrderRegistered` / `SignalSubmitted` /
-  `TimerPoked` / `StageMaterialized` / `HookReady` / `HookStatusChanged`
-  等），用 Rust 权威语义重演求值，产出 `expected`（链上声明的观察）/
-  `observed`（oracle 自推导的观察）/ `mismatches` 三列表并逐位比对。
+  （`PlanCommitted` / `OrderRegistered` / `OrderTriggered` / `SignalSubmitted`），
+  完成信号 first-writer-wins 落账、准入校验（`admission-rejected`）与出生一致
+  性校验（`order-trigger-mismatch`），随后在 `eval_now`（显式 `options.now`
+  或订单最大 `submittedAt`）通过单源 `uvp_hook_dsl::rpn::evaluate_hook` 对
+  `plan.compiledHooks` 做无状态四态求值，产出 `{ state, mismatches }`。
 - **云轨**（`cloud/`，`replay_compiled_hook_json`）：云侧事实日志重放
   走带——把 DB 持久化的依赖信号事实按受理因果序逐条喂给纯函数
   kernel（uvp-hook-dsl cloud AST 求值器），在每个事实截点与 wait 成熟
@@ -18,9 +19,8 @@
   （按受理序，走带不重排）, "now": "<RFC3339>"}`；订阅模式入口短路为
   `ready`（首事件即是就绪事件，事实不参与裁决）。
 
-两轨输入域与输出域互不重叠（链上事件 vs DB 事实日志；观察级 diff vs
-终态 diff），不共享状态模型；共享的是"确定性重放裁决持久化状态"的
-oracle 职责与 hook 状态词表。
+两轨输入域与输出域互不重叠，不共享状态模型；共享的是“确定性重放裁决持久化
+状态”的 oracle 职责与 hook 状态词表。
 
 ## 状态词表
 
@@ -28,89 +28,29 @@ hook 运行态状态名与云侧 hook_state 语义层、合约 `HookStatus` 枚�
 
 | oracle 序列化值 | 合约枚举 | 含义 |
 |---|---|---|
-| `init` | `Init` | 尚无事实到达 |
+| `init` | `Init` | 尚无足够事实到达 |
 | `wait` | `Wait` | 等待延时到期（携带 `dueAt`） |
-| `ready` | `Ready` | 就绪（就绪观察以 `HookReady` 事件表达） |
+| `ready` | `Ready` | 条件已满足 |
 | `cxl` | `Cancelled` | 负向条件成立，终态 |
 
-## 事件裁剪与消费规则
+## 链轨事件与校验契约
 
-真实事件流与 oracle 模型存在两类系统性分叉，吸收口是
-`absorb_chain_observation`（本文件与代码注释同步维护）：
-
-链上求值与宣告语义（与合约同口径）：事实/定时器到达时，`dependencyIndex`
-下所有非 trigger hook 无条件求值——阶段是否已物化不影响求值范围；
-`EMIT_READY` 只是可物化能力位，不是求值门。Ready 时：阶段已物化则立即宣告
-`HookReady`；阶段未物化且 hook 可物化（trigger / `EMIT_READY`）→ 物化该阶段
-并由物化 flush 宣告；不可物化（flags=0 watcher）→ 保留 Ready 状态、
-`ready_emitted=false`，等本阶段物化时按 hook 规范序补发。
-
-### 裁剪（trim，不进入 expected）
-
-- `HookStatusChanged(status=ready)`：合约对 →Ready 先 emit 状态变更再 emit
-  `HookReady`；oracle 只以 `HookReady` 观察就绪，ready 状态变更被裁剪。
-- `HookStatusChanged(status=init)`：合约不产出（Init 是隐含初值，无
-  观察语义）；携带该状态的输入事件被裁剪——原生入口的输入契约因此不需要
-  适配层预裁 init 观察。
-- 语义重复的 `HookStatusChanged`（同 hook、同 status、同 dueAt 时刻）：
-  投影重放/重排可能重复，重复被吸收，不产生 missing-observed 假阳性。
-  dueAt 按时刻归一化比较（毫秒位数/时区写法不是语义），不同渲染的
-  同一时刻视为重复。wait→wait 仅 dueAt 变化不是重复：合约
-  `_evaluateHook` 对 `previousDueAt != nextDueAt` 照常重复发
-  `HookStatusChanged`，oracle 的 observed 面同口径重发，多条不同 dueAt
-  的 wait 观察按到达序一一配对。
-
-### 消费（consume，回填状态不进 expected）
-
-- `StageMaterialized`：链上物化事实回填 `materializedStages`，并按本阶段
-  hook 的规范序 flush 该阶段全部 `status == ready && !ready_emitted` 的 hook——
-  补发对应 `HookReady` 观察（物化前已 Ready、因阶段未物化而尚未宣告的
-  watcher 在此补宣告，不静默丢失）。补发进入 observed 参与配对，不改变
-  expected。
-- `OrderTriggered`：记录订单的出生事务哈希（order → 事务哈希）；同一订单的
-  重复 `OrderTriggered` 携带不同事务哈希时作为矛盾事件流响亮失败，不是观察。
-- `OrderMaterialized`：仅存在性事件，无观察语义。
-
-## 出生求值范围（mint-scope）
-
-镜像合约 `_evaluateAffectedHooks` 的 `evaluateOrderTriggerHooks` 标志：
-order-trigger（mint/dock）hook 只在出生事务内求值；普通信号提交（含
-dock input 模块写、dock output 回写、派生写回）不推进它们——否则订单 Y
-（由事实 K2 铸出）内普通提交另一出生线事实 K1，会把 Y 的 K1-mint 钩子
-推 Ready 并物化 Y 并未由此出生的阶段，链上已不再这么做。
-
-事件流上的出生通道判别（`record_signal_and_evaluate`）：
-
-- 首条 `SignalSubmitted`（该订单此前无任何事实）→ 出生通道。outside
-  出生（`OrderTriggered` 与出生事实同事务）与 dock 出生（无
-  `OrderTriggered`，entrance 事实即首条信号）都落在这里。
-- 第二条及以后的 `SignalSubmitted` 恒为普通信号。
-
-watcher hook 在两条路径都照常求值（与阶段是否已物化无关）。
-
-## 观察配对与比对契约
-
-- 配对键：expected 与 observed 按 `(planId, orderId, hookId)` 分桶、桶内按
-  到达序配对。键内字段一律字节精确匹配——编译器身份是大小写敏感的
-  （仅大小写不同的 stage/hook 是两个独立实体），折叠会错配或产生假
-  mismatch。全局下标配对会把不同 hook/订单间合法的事件流交错误配成
-  semantic-mismatch——交错是流布局，不是语义分叉；每个事实键的观察序列
-  只与该键自己的求值历史可比（与合约 `_evaluateAffectedHooks` 的 per-key
-  hookIds 序一致）。
-- `dueAt`：按时刻归一化比较（毫秒位数/时区偏移写法不是语义）；时刻不可
-  解析或单侧缺失时不静默放行。
-
-## poke 语义
-
-对齐合约 `pokeTimer` 的两道门（`TimerNotWaiting` / `TimerNotDue` 在合约侧
-是 revert）：oracle 对非 wait 或未到期的 `TimerPoked` 事件直接跳过，不产生
-unexpected-observed 假阳性；到期后的 poke 照常重评。
+- 仅接受 4 类原生 Pull 链事件：`PlanCommitted`、`OrderRegistered`、
+  `OrderTriggered`、`SignalSubmitted`（支持可选 `signalSeq` 决定同秒因果序）；
+  其它事件名一律按 `unsupported chain-mode value` 失败。
+- `PlanCommitted.plan`：`compiledHooks` 必填，`dependencyIndex` 与 `admissions`
+  可选；若携带 `dependencyIndex` 则仍校验其与指令 `SIGNAL` 键的双向镜像。
+- `SignalSubmitted`：同 `signalKey` 严格 first-writer-wins；若命中 `admissions`
+  且在 `submittedAt` 求值未达 `Ready`，记入 `admission-rejected` 且不落账。
+- `OrderTriggered`：记录订单出生事务与触发元数据，同一订单冲突重放直接报错，
+  并与首条 `SignalSubmitted` 交叉核验 `order-trigger-mismatch`。
+- `options.now`：支持 Unix 秒整数或 RFC3339 字符串；缺省取该订单已落账信号的
+  最大 `submittedAt`。
 
 ## 指令集
 
 冻结指令集 `SIGNAL` / `NOT` / `AND` / `OR` / `DELAY`：撮合扇入指令不在
 指令集内，合约枚举与编码门同步收口。
 `AND` / `OR` 的编码门要求 arity ≥ 2（k=1 观察入口是 cloud 运行时投递
-形态，链上无对应物，编码层即拒绝）。携带指令集之外指令的 plan 在求值
-期按 unsupported 指令响亮失败——官方编译器只产出冻结集，集外指令没有
-合法生产者；回放不为其保留求值口径，整体以错误收场而非降级 mismatch。
+形态，链上无对应物，编码层即拒绝）。携带指令集之外指令的 plan 在注册门即按
+`unsupported chain-mode instruction` 失败。

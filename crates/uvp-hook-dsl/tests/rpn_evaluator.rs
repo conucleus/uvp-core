@@ -614,6 +614,22 @@ fn rejects_malformed_rpn_and_invalid_inputs_with_exact_error_codes() {
     let err = evaluate_rpn_rule(
         &[
             sig("buyer", "a.cmp"),
+            sig("buyer", "b.cmp"),
+            RpnInstruction::Not,
+            RpnInstruction::And { arity: 2 },
+            RpnInstruction::Delay { delay_seconds: 5 },
+            RpnInstruction::Not,
+        ],
+        &[],
+        100,
+    )
+    .unwrap_err();
+    assert_eq!(err, RpnError::NegationInsideVetoDelay);
+    assert_eq!(err.code(), "NEGATION_INSIDE_VETO_DELAY");
+
+    let err = evaluate_rpn_rule(
+        &[
+            sig("buyer", "a.cmp"),
             RpnInstruction::Not,
             RpnInstruction::Delay { delay_seconds: 5 },
         ],
@@ -774,4 +790,47 @@ fn evaluate_dock_window_prioritizes_delay_expiry_over_same_second_veto() {
     )
     .expect("veto before T+D should latch Impossible");
     assert_eq!(vetoed_before_due.state, EvalState::Impossible);
+
+    let a_and_not_v = vec![
+        sig("buyer", "a.cmp"),
+        sig("buyer", "v.cmp"),
+        RpnInstruction::Not,
+        RpnInstruction::And { arity: 2 },
+    ];
+    let same_second_a_first = evaluate_dock_window(
+        &a_and_not_v,
+        &[
+            fact_with_seq("buyer", "a.cmp", 100, 1),
+            fact_with_seq("buyer", "v.cmp", 100, 2),
+        ],
+        100,
+    )
+    .expect("same-second A(seq=1) before V(seq=2) should latch Ready");
+    assert_eq!(same_second_a_first.state, EvalState::Ready);
+    assert_eq!(same_second_a_first.ready_at, Some(100));
+    assert_eq!(same_second_a_first.anchor_at, Some(100));
+
+    let same_second_v_first = evaluate_dock_window(
+        &a_and_not_v,
+        &[
+            fact_with_seq("buyer", "v.cmp", 100, 1),
+            fact_with_seq("buyer", "a.cmp", 100, 2),
+        ],
+        100,
+    )
+    .expect("same-second V(seq=1) before A(seq=2) should latch Impossible");
+    assert_eq!(same_second_v_first.state, EvalState::Impossible);
+}
+
+#[test]
+fn evaluate_hook_rejects_root_decaying_veto() {
+    let root_veto = vec![
+        sig("buyer", "a.cmp"),
+        RpnInstruction::Delay { delay_seconds: 5 },
+        RpnInstruction::Not,
+    ];
+    let err = evaluate_hook(&root_veto, &[fact("buyer", "a.cmp", 100)], 200)
+        .expect_err("root decaying veto must be rejected by Hook validation");
+    assert_eq!(err, RpnError::VetoAtRoot);
+    assert_eq!(err.code(), "VETO_AT_ROOT");
 }

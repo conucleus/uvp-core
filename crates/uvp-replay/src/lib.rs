@@ -1,19 +1,17 @@
-//! uvp-replay：重放 oracle 家族。链轨（`facts/`、`transition/`、
-//! `snapshot/`）以链上事件流重演求值做观察级 diff；云轨（`cloud/`）以
-//! DB 事实日志逐点求值复现在线裁决时间线，产出 hook_state 口径的期望
-//! 状态。crate 根保留入口（replay_json/replay_chain_events/
-//! replay_compiled_hook_json）、请求信封、跨模块共享的 JSON/时间读取
-//! 辅助与公共导出。
+//! uvp-replay：重放 oracle 家族。链轨（`facts/`、`transition/`）以原生 Pull
+//! 模型重放链上事件流（`PlanCommitted`、`OrderRegistered`、`OrderTriggered`、
+//! `SignalSubmitted`）并通过 `uvp-hook-dsl::rpn::evaluate_hook` 对全量编译 hook
+//! 做无状态求值；云轨（`cloud/`）以 DB 事实日志逐点求值复现在线裁决时间线，产出
+//! hook_state 口径的期望状态。crate 根保留入口（replay_json/replay_chain_events/
+//! replay_compiled_hook_json）、请求信封、跨模块共享的 JSON/时间读取辅助与公共导出。
 
 use chrono::{DateTime, TimeZone, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 use thiserror::Error;
 
 pub mod cloud;
 mod facts;
-mod snapshot;
 mod transition;
 
 pub use cloud::{
@@ -24,19 +22,15 @@ pub use cloud::{
 use facts::{
     order_key, validate_plan_registration_gates, OracleOrderState, OracleState, OrderTriggerRecord,
 };
-use snapshot::compare_hook_observations;
 use transition::{
-    absorb_chain_observation, evaluate_timer_hook, materialize_stage, record_signal_and_evaluate,
-    verify_order_trigger_consistency,
+    evaluate_orders, record_signal_submitted, verify_order_trigger_consistency,
 };
 
 #[cfg(test)]
 mod tests;
 
 #[cfg(test)]
-use snapshot::{hook_observation_key, same_hook_observation};
-#[cfg(test)]
-use transition::{evaluate_hook, evaluate_instructions, evaluate_rpn_ops_for_replay};
+use transition::{evaluate_instructions, evaluate_rpn_ops_for_replay};
 #[cfg(test)]
 use uvp_hook_dsl::rpn::RpnStackOp;
 #[cfg(test)]
@@ -63,9 +57,11 @@ struct ReplayRequest {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ReplayOptions {
     #[serde(default)]
-    sort: Option<bool>,
+    pub sort: Option<bool>,
     #[serde(default)]
-    strict: Option<bool>,
+    pub strict: Option<bool>,
+    #[serde(default)]
+    pub now: Option<Value>,
 }
 
 pub fn replay_json(input: &str) -> String {
@@ -78,7 +74,7 @@ pub fn replay_json(input: &str) -> String {
                 .is_some_and(|items| !items.is_empty())
         {
             return Err(ReplayError::Message(format!(
-                "chain replay mismatched {} hook observation(s)",
+                "chain replay mismatched {} semantic invariant(s)",
                 result
                     .get("mismatches")
                     .and_then(Value::as_array)
@@ -103,6 +99,7 @@ pub fn replay_compiled_hook_json(input: &str) -> String {
 }
 
 pub fn replay_chain_events(mut events: Vec<Value>, options: &ReplayOptions) -> Result<Value> {
+    let option_now = options.now.as_ref().map(parse_option_now).transpose()?;
     if options.sort.unwrap_or(true) {
         for event in &events {
             for key in ["blockNumber", "logIndex"] {
@@ -122,17 +119,14 @@ pub fn replay_chain_events(mut events: Vec<Value>, options: &ReplayOptions) -> R
     }
 
     let mut state = OracleState::default();
-    let mut expected = Vec::new();
-    let mut observed = Vec::new();
-    let mut extra_mismatches = Vec::new();
-    let mut last_status_observations: BTreeMap<String, (String, Option<String>)> = BTreeMap::new();
+    let mut mismatches = Vec::new();
 
     for event in &events {
         let event_name = value_str(event, "eventName")?;
         match event_name {
-            "PlanRegistered" => {
+            "PlanCommitted" => {
                 let plan = event.get("plan").cloned().ok_or_else(|| {
-                    ReplayError::Message("PlanRegistered.plan is required".to_string())
+                    ReplayError::Message("PlanCommitted.plan is required".to_string())
                 })?;
                 let plan_id = value_str(&plan, "planId")?.to_string();
                 validate_plan_registration_gates(&plan)?;
@@ -163,43 +157,7 @@ pub fn replay_chain_events(mut events: Vec<Value>, options: &ReplayOptions) -> R
                 }
             }
             "SignalSubmitted" => {
-                observed.extend(record_signal_and_evaluate(
-                    &mut state,
-                    event,
-                    &mut extra_mismatches,
-                )?);
-            }
-            "TimerPoked" => {
-                observed.extend(evaluate_timer_hook(
-                    &mut state,
-                    event,
-                    &mut extra_mismatches,
-                )?);
-            }
-            "HookReady" | "HookStatusChanged" => {
-                absorb_chain_observation(
-                    &state,
-                    &mut expected,
-                    &mut last_status_observations,
-                    event,
-                )?;
-            }
-            "StageMaterialized" => {
-                let plan_id = value_str(event, "planId")?;
-                let order_id = value_str(event, "orderId")?;
-                let stage_id = value_str(event, "stageId")?;
-                let plan = state.plans.get(plan_id).cloned().ok_or_else(|| {
-                    ReplayError::Message(format!("chain oracle missing plan {plan_id}"))
-                })?;
-                let order = state
-                    .orders
-                    .get_mut(&order_key(plan_id, order_id))
-                    .ok_or_else(|| {
-                        ReplayError::Message(format!(
-                            "chain oracle missing order {plan_id}:{order_id}"
-                        ))
-                    })?;
-                observed.extend(materialize_stage(order, &plan, stage_id)?);
+                record_signal_submitted(&mut state, event, &mut mismatches)?;
             }
             "OrderTriggered" => {
                 let plan_id = value_str(event, "planId")?;
@@ -244,14 +202,13 @@ pub fn replay_chain_events(mut events: Vec<Value>, options: &ReplayOptions) -> R
                                 order_id,
                                 &record,
                                 birth,
-                                &mut extra_mismatches,
+                                &mut mismatches,
                             );
                         }
                         state.order_triggers.insert(okey, record);
                     }
                 }
             }
-            "OrderMaterialized" => {}
             other => {
                 return Err(ReplayError::Message(format!(
                     "unsupported chain-mode value {other}"
@@ -260,12 +217,10 @@ pub fn replay_chain_events(mut events: Vec<Value>, options: &ReplayOptions) -> R
         }
     }
 
-    let mut mismatches = compare_hook_observations(&expected, &observed);
-    mismatches.extend(extra_mismatches);
+    evaluate_orders(&mut state, option_now)?;
+
     Ok(json!({
         "state": state.to_json(),
-        "expected": expected,
-        "observed": observed,
         "mismatches": mismatches,
     }))
 }
@@ -293,6 +248,30 @@ fn chain_event_id(event: &Value) -> Result<String> {
     ))
 }
 
+fn parse_option_now(value: &Value) -> Result<u64> {
+    if let Some(secs) = value.as_u64() {
+        return Ok(secs);
+    }
+    if let Some(secs) = value.as_i64() {
+        return u64::try_from(secs).map_err(|_| {
+            ReplayError::Message(format!(
+                "options.now must be a non-negative Unix timestamp or RFC3339 string, got {secs}"
+            ))
+        });
+    }
+    if let Some(raw) = value.as_str() {
+        let secs = seconds_from_iso(raw)?;
+        return u64::try_from(secs).map_err(|_| {
+            ReplayError::Message(format!(
+                "options.now must be a non-negative Unix timestamp or RFC3339 string, got {raw}"
+            ))
+        });
+    }
+    Err(ReplayError::Message(
+        "options.now must be a Unix seconds integer or RFC3339 timestamp string".to_string(),
+    ))
+}
+
 fn seconds_from_iso(value: &str) -> Result<i64> {
     DateTime::parse_from_rfc3339(value)
         .map(|timestamp| timestamp.timestamp())
@@ -313,10 +292,6 @@ fn render_due_at(seconds: i64) -> Result<String> {
             "wait dueAt {seconds} cannot be rendered as a timestamp (delay horizon out of the renderable range): refusing to fold to an undated permanent wait"
         ))
     })
-}
-
-fn field_eq(left: &Value, right: &Value, key: &str) -> bool {
-    left.get(key) == right.get(key)
 }
 
 fn value_str<'a>(value: &'a Value, key: &str) -> Result<&'a str> {

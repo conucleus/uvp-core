@@ -1251,6 +1251,116 @@
         "readyAt": "2026-04-27T00:00:00.000Z",
         "expiresAt": null
       }
+    },
+    {
+      "name": "delay matures at exact now == due under evm_strict",
+      "profile": "evm_strict",
+      "hookName": "EXACT_DUE_EVM",
+      "hook": "buyer::pay.cmp +5s",
+      "now": "2026-04-27T00:00:05.000Z",
+      "signals": [
+        {
+          "source": "buyer",
+          "signalName": "pay.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "state": "ready",
+        "readyAt": "2026-04-27T00:00:05.000Z",
+        "expiresAt": null
+      }
+    },
+    {
+      "name": "delay matures at exact now == due under cloud_compat sub-second precision",
+      "profile": "cloud_compat",
+      "hookName": "EXACT_DUE_CLOUD",
+      "hook": "buyer::pay.cmp +5s",
+      "now": "2026-04-27T00:00:05.250Z",
+      "signals": [
+        {
+          "source": "buyer",
+          "signalName": "pay.cmp",
+          "receivedAt": "2026-04-27T00:00:00.250Z"
+        }
+      ],
+      "expect": {
+        "state": "ready",
+        "readyAt": "2026-04-27T00:00:05.250Z",
+        "expiresAt": null
+      }
+    },
+    {
+      "name": "positive delay longer than decaying veto stays wait before veto expires",
+      "profile": "evm_strict",
+      "hookName": "DUE_GT_EXPIRES_WAIT",
+      "hook": "buyer::(a.cmp +10s) & ~(v.cmp +5s)",
+      "now": "2026-04-27T00:00:03.000Z",
+      "signals": [
+        {
+          "source": "buyer",
+          "signalName": "a.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "source": "buyer",
+          "signalName": "v.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "state": "wait",
+        "readyAt": "2026-04-27T00:00:10.000Z",
+        "expiresAt": null
+      }
+    },
+    {
+      "name": "positive delay longer than decaying veto becomes impossible at veto expiry",
+      "profile": "evm_strict",
+      "hookName": "DUE_GT_EXPIRES_CXL",
+      "hook": "buyer::(a.cmp +10s) & ~(v.cmp +5s)",
+      "now": "2026-04-27T00:00:05.000Z",
+      "signals": [
+        {
+          "source": "buyer",
+          "signalName": "a.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "source": "buyer",
+          "signalName": "v.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "state": "impossible",
+        "readyAt": null,
+        "expiresAt": null
+      }
+    },
+    {
+      "name": "positive delay tied with decaying veto expiry resolves impossible at exact boundary",
+      "profile": "evm_strict",
+      "hookName": "DUE_EQ_EXPIRES_CXL",
+      "hook": "buyer::(a.cmp +5s) & ~(v.cmp +5s)",
+      "now": "2026-04-27T00:00:05.000Z",
+      "signals": [
+        {
+          "source": "buyer",
+          "signalName": "a.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "source": "buyer",
+          "signalName": "v.cmp",
+          "receivedAt": "2026-04-27T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "state": "impossible",
+        "readyAt": null,
+        "expiresAt": null
+      }
     }
   ],
   "invalidCases": [
@@ -1613,7 +1723,7 @@
       "name": "duplicate signal is first writer wins",
       "events": [
         {
-          "eventName": "PlanRegistered",
+          "eventName": "PlanCommitted",
           "blockNumber": 1,
           "logIndex": 0,
           "transactionHash": "0x01",
@@ -1671,18 +1781,6 @@
           "submittedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "eventName": "HookReady",
-          "blockNumber": 4,
-          "logIndex": 0,
-          "transactionHash": "0x04",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a01",
-          "zhixuId": "corpus-replay",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b01",
-          "stageIdentifier": "main",
-          "hookName": "START"
-        },
-        {
           "eventName": "SignalSubmitted",
           "blockNumber": 5,
           "logIndex": 0,
@@ -1698,19 +1796,21 @@
         }
       ],
       "expect": {
+        "mismatchCount": 0,
         "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a01::order-1",
         "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f01",
         "senderId": "first-writer",
-        "eventId": "3:0:0x03",
-        "observedCount": 1,
-        "mismatchCount": 0
+        "eventId": "3:0:0x03"
       }
     },
     {
-      "name": "timer waits on submit then readies via poke",
+      "name": "timer waits before maturity when now precedes dueAt",
+      "options": {
+        "now": "2026-04-27T00:00:04.000Z"
+      },
       "events": [
         {
-          "eventName": "PlanRegistered",
+          "eventName": "PlanCommitted",
           "blockNumber": 1,
           "logIndex": 0,
           "transactionHash": "0x11",
@@ -1770,41 +1870,6 @@
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f02",
           "senderId": "pay-executor",
           "submittedAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "HookStatusChanged",
-          "blockNumber": 4,
-          "logIndex": 0,
-          "transactionHash": "0x14",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a02",
-          "zhixuId": "corpus-replay-timer",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b02",
-          "status": "wait",
-          "dueAt": "2026-04-27T00:00:05.000Z"
-        },
-        {
-          "eventName": "TimerPoked",
-          "blockNumber": 5,
-          "logIndex": 0,
-          "transactionHash": "0x15",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a02",
-          "zhixuId": "corpus-replay-timer",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b02",
-          "pokedAt": "2026-04-27T00:00:06.000Z"
-        },
-        {
-          "eventName": "HookReady",
-          "blockNumber": 6,
-          "logIndex": 0,
-          "transactionHash": "0x16",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a02",
-          "zhixuId": "corpus-replay-timer",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b02",
-          "stageIdentifier": "main",
-          "hookName": "TIMEOUT"
         }
       ],
       "expect": {
@@ -1812,13 +1877,94 @@
         "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f02",
         "senderId": "pay-executor",
         "eventId": "3:0:0x13",
-        "observedCount": 2,
         "mismatchCount": 0,
-        "observedEvents": [
-          "HookStatusChanged",
-          "HookReady"
-        ],
-        "waitDueAt": "2026-04-27T00:00:05.000Z",
+        "finalHookStatuses": {
+          "0x0000000000000000000000000000000000000000000000000000000000000a02::order-1": {
+            "0x0000000000000000000000000000000000000000000000000000000000000b02": "wait"
+          }
+        },
+        "finalHookDueAts": {
+          "0x0000000000000000000000000000000000000000000000000000000000000a02::order-1": {
+            "0x0000000000000000000000000000000000000000000000000000000000000b02": "2026-04-27T00:00:05.000Z"
+          }
+        }
+      }
+    },
+    {
+      "name": "timer readies once options.now reaches dueAt",
+      "options": {
+        "now": "2026-04-27T00:00:06.000Z"
+      },
+      "events": [
+        {
+          "eventName": "PlanCommitted",
+          "blockNumber": 1,
+          "logIndex": 0,
+          "transactionHash": "0x11",
+          "plan": {
+            "planId": "0x0000000000000000000000000000000000000000000000000000000000000a02",
+            "zhixuId": "corpus-replay-timer",
+            "version": "1",
+            "compiledHooks": [
+              {
+                "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b02",
+                "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c02",
+                "stageIdentifier": "main",
+                "hookName": "TIMEOUT",
+                "instructions": [
+                  {
+                    "op": "SIGNAL",
+                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d02",
+                    "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e02",
+                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f02"
+                  },
+                  {
+                    "op": "DELAY",
+                    "delaySeconds": 5
+                  }
+                ],
+                "orderTriggerKind": "none",
+                "emitReady": true
+              }
+            ],
+            "dependencyIndex": {
+              "0x0000000000000000000000000000000000000000000000000000000000000f02": [
+                "0x0000000000000000000000000000000000000000000000000000000000000b02"
+              ]
+            }
+          }
+        },
+        {
+          "eventName": "OrderRegistered",
+          "blockNumber": 2,
+          "logIndex": 0,
+          "transactionHash": "0x12",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a02",
+          "zhixuId": "corpus-replay-timer",
+          "orderId": "order-1",
+          "registeredAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "eventName": "SignalSubmitted",
+          "blockNumber": 3,
+          "logIndex": 0,
+          "transactionHash": "0x13",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a02",
+          "zhixuId": "corpus-replay-timer",
+          "orderId": "order-1",
+          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d02",
+          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e02",
+          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f02",
+          "senderId": "pay-executor",
+          "submittedAt": "2026-04-27T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "mismatchCount": 0,
+        "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a02::order-1",
+        "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f02",
+        "senderId": "pay-executor",
+        "eventId": "3:0:0x13",
         "finalHookStatuses": {
           "0x0000000000000000000000000000000000000000000000000000000000000a02::order-1": {
             "0x0000000000000000000000000000000000000000000000000000000000000b02": "ready"
@@ -1830,7 +1976,7 @@
       "name": "negative guard cancels before registration",
       "events": [
         {
-          "eventName": "PlanRegistered",
+          "eventName": "PlanCommitted",
           "blockNumber": 1,
           "logIndex": 0,
           "transactionHash": "0x21",
@@ -1904,17 +2050,6 @@
           "submittedAt": "2026-04-27T00:00:01.000Z"
         },
         {
-          "eventName": "HookStatusChanged",
-          "blockNumber": 4,
-          "logIndex": 0,
-          "transactionHash": "0x24",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a03",
-          "zhixuId": "corpus-replay-negative",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b03",
-          "status": "cxl"
-        },
-        {
           "eventName": "SignalSubmitted",
           "blockNumber": 5,
           "logIndex": 0,
@@ -1930,15 +2065,11 @@
         }
       ],
       "expect": {
+        "mismatchCount": 0,
         "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a03::order-1",
         "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f04",
         "senderId": "refund-sender",
         "eventId": "3:0:0x23",
-        "observedCount": 1,
-        "mismatchCount": 0,
-        "observedEvents": [
-          "HookStatusChanged"
-        ],
         "finalHookStatuses": {
           "0x0000000000000000000000000000000000000000000000000000000000000a03::order-1": {
             "0x0000000000000000000000000000000000000000000000000000000000000b03": "cxl"
@@ -1950,7 +2081,7 @@
       "name": "late negative cancels a waiting delay",
       "events": [
         {
-          "eventName": "PlanRegistered",
+          "eventName": "PlanCommitted",
           "blockNumber": 1,
           "logIndex": 0,
           "transactionHash": "0x31",
@@ -2028,18 +2159,6 @@
           "submittedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "eventName": "HookStatusChanged",
-          "blockNumber": 4,
-          "logIndex": 0,
-          "transactionHash": "0x34",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a04",
-          "zhixuId": "corpus-replay-delay-cancel",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b04",
-          "status": "wait",
-          "dueAt": "2026-04-27T00:00:05.000Z"
-        },
-        {
           "eventName": "SignalSubmitted",
           "blockNumber": 5,
           "logIndex": 0,
@@ -2052,31 +2171,14 @@
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f06",
           "senderId": "refund-sender",
           "submittedAt": "2026-04-27T00:00:03.000Z"
-        },
-        {
-          "eventName": "HookStatusChanged",
-          "blockNumber": 6,
-          "logIndex": 0,
-          "transactionHash": "0x36",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a04",
-          "zhixuId": "corpus-replay-delay-cancel",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b04",
-          "status": "cxl"
         }
       ],
       "expect": {
+        "mismatchCount": 0,
         "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a04::order-1",
         "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f06",
         "senderId": "refund-sender",
         "eventId": "5:0:0x35",
-        "observedCount": 2,
-        "mismatchCount": 0,
-        "observedEvents": [
-          "HookStatusChanged",
-          "HookStatusChanged"
-        ],
-        "waitDueAt": "2026-04-27T00:00:05.000Z",
         "finalHookStatuses": {
           "0x0000000000000000000000000000000000000000000000000000000000000a04::order-1": {
             "0x0000000000000000000000000000000000000000000000000000000000000b04": "cxl"
@@ -2085,184 +2187,10 @@
       }
     },
     {
-      "name": "emit-ready hook readies and materializes its unmaterialized stage",
-      "events": [
-        {
-          "eventName": "PlanRegistered",
-          "blockNumber": 1,
-          "logIndex": 0,
-          "transactionHash": "0x01",
-          "plan": {
-            "planId": "0x0000000000000000000000000000000000000000000000000000000000000a05",
-            "zhixuId": "corpus-replay",
-            "version": "1",
-            "compiledHooks": [
-              {
-                "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b05",
-                "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c05",
-                "stageIdentifier": "exec",
-                "hookName": "READY",
-                "orderTriggerKind": "none",
-                "emitReady": true,
-                "instructions": [
-                  {
-                    "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d05",
-                    "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e05",
-                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f05"
-                  }
-                ]
-              }
-            ],
-            "dependencyIndex": {
-              "0x0000000000000000000000000000000000000000000000000000000000000f05": [
-                "0x0000000000000000000000000000000000000000000000000000000000000b05"
-              ]
-            }
-          }
-        },
-        {
-          "eventName": "OrderRegistered",
-          "blockNumber": 2,
-          "logIndex": 0,
-          "transactionHash": "0x02",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a05",
-          "zhixuId": "corpus-replay",
-          "orderId": "order-1",
-          "registeredAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "SignalSubmitted",
-          "blockNumber": 3,
-          "logIndex": 0,
-          "transactionHash": "0x03",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a05",
-          "zhixuId": "corpus-replay",
-          "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d05",
-          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e05",
-          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f05",
-          "senderId": "executor",
-          "submittedAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "HookReady",
-          "blockNumber": 4,
-          "logIndex": 0,
-          "transactionHash": "0x04",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a05",
-          "zhixuId": "corpus-replay",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b05",
-          "stageIdentifier": "exec",
-          "hookName": "READY"
-        },
-        {
-          "eventName": "StageMaterialized",
-          "blockNumber": 5,
-          "logIndex": 0,
-          "transactionHash": "0x05",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a05",
-          "orderId": "order-1",
-          "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c05",
-          "triggerHookId": "0x0000000000000000000000000000000000000000000000000000000000000b05",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d05",
-          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e05"
-        }
-      ],
-      "expect": {
-        "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a05::order-1",
-        "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f05",
-        "senderId": "executor",
-        "eventId": "3:0:0x03",
-        "observedCount": 1,
-        "mismatchCount": 0,
-        "observedEvents": [
-          "HookReady"
-        ],
-        "finalHookStatuses": {
-          "0x0000000000000000000000000000000000000000000000000000000000000a05::order-1": {
-            "0x0000000000000000000000000000000000000000000000000000000000000b05": "ready"
-          }
-        }
-      }
-    },
-    {
-      "name": "flags-zero watcher on unmaterialized stage is evaluated but not announced",
-      "events": [
-        {
-          "eventName": "PlanRegistered",
-          "blockNumber": 1,
-          "logIndex": 0,
-          "transactionHash": "0x01",
-          "plan": {
-            "planId": "0x0000000000000000000000000000000000000000000000000000000000000a06",
-            "zhixuId": "corpus-replay",
-            "version": "1",
-            "compiledHooks": [
-              {
-                "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b06",
-                "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c06",
-                "stageIdentifier": "exec",
-                "hookName": "READY",
-                "orderTriggerKind": "none",
-                "emitReady": false,
-                "instructions": [
-                  {
-                    "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d06",
-                    "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e06",
-                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f06"
-                  }
-                ]
-              }
-            ],
-            "dependencyIndex": {
-              "0x0000000000000000000000000000000000000000000000000000000000000f06": [
-                "0x0000000000000000000000000000000000000000000000000000000000000b06"
-              ]
-            }
-          }
-        },
-        {
-          "eventName": "OrderRegistered",
-          "blockNumber": 2,
-          "logIndex": 0,
-          "transactionHash": "0x02",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a06",
-          "zhixuId": "corpus-replay",
-          "orderId": "order-1",
-          "registeredAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "SignalSubmitted",
-          "blockNumber": 3,
-          "logIndex": 0,
-          "transactionHash": "0x03",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a06",
-          "zhixuId": "corpus-replay",
-          "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d06",
-          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e06",
-          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f06",
-          "senderId": "executor",
-          "submittedAt": "2026-04-27T00:00:00.000Z"
-        }
-      ],
-      "expect": {
-        "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a06::order-1",
-        "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f06",
-        "senderId": "executor",
-        "eventId": "3:0:0x03",
-        "observedCount": 0,
-        "mismatchCount": 0
-      }
-    },
-    {
       "name": "outside trigger birth records the birth fact on the child order",
       "events": [
         {
-          "eventName": "PlanRegistered",
+          "eventName": "PlanCommitted",
           "blockNumber": 1,
           "logIndex": 0,
           "transactionHash": "0x01",
@@ -2281,8 +2209,8 @@
                 "instructions": [
                   {
                     "op": "SIGNAL",
-                    "sourceId": "0x000000000000000000000000000000000000000000000000000000000000d0b0",
-                    "signalId": "0x000000000000000000000000000000000000000000000000000000000000e0b0",
+                    "sourceId": "0x000000000000000000000000000000000000000000000000000000000000d008",
+                    "signalId": "0x000000000000000000000000000000000000000000000000000000000000e008",
                     "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f08"
                   }
                 ]
@@ -2330,53 +2258,14 @@
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f08",
           "senderId": "birth-submitter",
           "submittedAt": "2026-04-27T00:00:01.000Z"
-        },
-        {
-          "eventName": "HookStatusChanged",
-          "blockNumber": 4,
-          "logIndex": 1,
-          "transactionHash": "0x04",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a08",
-          "zhixuId": "corpus-replay",
-          "orderId": "born-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b08",
-          "status": "ready"
-        },
-        {
-          "eventName": "StageMaterialized",
-          "blockNumber": 4,
-          "logIndex": 2,
-          "transactionHash": "0x04",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a08",
-          "orderId": "born-1",
-          "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c08",
-          "triggerHookId": "0x0000000000000000000000000000000000000000000000000000000000000b08",
-          "sourceId": "0x000000000000000000000000000000000000000000000000000000000000d008",
-          "signalId": "0x000000000000000000000000000000000000000000000000000000000000e008"
-        },
-        {
-          "eventName": "HookReady",
-          "blockNumber": 4,
-          "logIndex": 3,
-          "transactionHash": "0x04",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a08",
-          "zhixuId": "corpus-replay",
-          "orderId": "born-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b08",
-          "stageIdentifier": "stage",
-          "hookName": "BIRTH"
         }
       ],
       "expect": {
+        "mismatchCount": 0,
         "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a08::born-1",
         "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f08",
         "senderId": "birth-submitter",
         "eventId": "4:0:0x04",
-        "observedCount": 1,
-        "mismatchCount": 0,
-        "observedEvents": [
-          "HookReady"
-        ],
         "finalHookStatuses": {
           "0x0000000000000000000000000000000000000000000000000000000000000a08::born-1": {
             "0x0000000000000000000000000000000000000000000000000000000000000b08": "ready"
@@ -2385,34 +2274,27 @@
       }
     },
     {
-      "name": "timer poke replays after canonical reordering",
+      "name": "out-of-order events replay after canonical reordering",
+      "options": {
+        "now": "2026-04-27T00:00:06.000Z"
+      },
       "events": [
         {
-          "eventName": "TimerPoked",
-          "blockNumber": 6,
+          "eventName": "SignalSubmitted",
+          "blockNumber": 3,
           "logIndex": 0,
-          "transactionHash": "0x25",
+          "transactionHash": "0x23",
           "planId": "0x0000000000000000000000000000000000000000000000000000000000000a12",
           "zhixuId": "corpus-replay-reorder",
           "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b12",
-          "dueAt": "2026-04-27T00:00:05.000Z",
-          "pokedAt": "2026-04-27T00:00:06.000Z"
+          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d12",
+          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e12",
+          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f12",
+          "senderId": "pay-executor",
+          "submittedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "eventName": "HookReady",
-          "blockNumber": 7,
-          "logIndex": 0,
-          "transactionHash": "0x26",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a12",
-          "zhixuId": "corpus-replay-reorder",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b12",
-          "stageIdentifier": "main",
-          "hookName": "TIMEOUT"
-        },
-        {
-          "eventName": "PlanRegistered",
+          "eventName": "PlanCommitted",
           "blockNumber": 1,
           "logIndex": 0,
           "transactionHash": "0x21",
@@ -2457,46 +2339,14 @@
           "zhixuId": "corpus-replay-reorder",
           "orderId": "order-1",
           "registeredAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "SignalSubmitted",
-          "blockNumber": 3,
-          "logIndex": 0,
-          "transactionHash": "0x23",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a12",
-          "zhixuId": "corpus-replay-reorder",
-          "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d12",
-          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e12",
-          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f12",
-          "senderId": "pay-executor",
-          "submittedAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "HookStatusChanged",
-          "blockNumber": 4,
-          "logIndex": 0,
-          "transactionHash": "0x24",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a12",
-          "zhixuId": "corpus-replay-reorder",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b12",
-          "status": "wait",
-          "dueAt": "2026-04-27T00:00:05.000Z"
         }
       ],
       "expect": {
+        "mismatchCount": 0,
         "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a12::order-1",
         "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f12",
         "senderId": "pay-executor",
         "eventId": "3:0:0x23",
-        "observedCount": 2,
-        "mismatchCount": 0,
-        "observedEvents": [
-          "HookStatusChanged",
-          "HookReady"
-        ],
-        "waitDueAt": "2026-04-27T00:00:05.000Z",
         "finalHookStatuses": {
           "0x0000000000000000000000000000000000000000000000000000000000000a12::order-1": {
             "0x0000000000000000000000000000000000000000000000000000000000000b12": "ready"
@@ -2508,7 +2358,7 @@
       "name": "or instruction readies on a single live branch",
       "events": [
         {
-          "eventName": "PlanRegistered",
+          "eventName": "PlanCommitted",
           "blockNumber": 1,
           "logIndex": 0,
           "transactionHash": "0x21",
@@ -2577,30 +2427,14 @@
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f21",
           "senderId": "or-branch-a",
           "submittedAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "HookReady",
-          "blockNumber": 4,
-          "logIndex": 0,
-          "transactionHash": "0x24",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a21",
-          "zhixuId": "corpus-replay-or",
-          "orderId": "or-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b21",
-          "stageIdentifier": "main",
-          "hookName": "ANY"
         }
       ],
       "expect": {
+        "mismatchCount": 0,
         "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a21::or-1",
         "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f21",
         "senderId": "or-branch-a",
         "eventId": "3:0:0x23",
-        "observedCount": 1,
-        "mismatchCount": 0,
-        "observedEvents": [
-          "HookReady"
-        ],
         "finalHookStatuses": {
           "0x0000000000000000000000000000000000000000000000000000000000000a21::or-1": {
             "0x0000000000000000000000000000000000000000000000000000000000000b21": "ready"
@@ -2612,7 +2446,7 @@
       "name": "or instruction survives a cancelled branch via the live branch",
       "events": [
         {
-          "eventName": "PlanRegistered",
+          "eventName": "PlanCommitted",
           "blockNumber": 1,
           "logIndex": 0,
           "transactionHash": "0x21",
@@ -2711,30 +2545,14 @@
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f28",
           "senderId": "fallback-executor",
           "submittedAt": "2026-04-27T00:00:02.000Z"
-        },
-        {
-          "eventName": "HookReady",
-          "blockNumber": 5,
-          "logIndex": 0,
-          "transactionHash": "0x25",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a26",
-          "zhixuId": "corpus-replay-or-shortcircuit",
-          "orderId": "or-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b26",
-          "stageIdentifier": "main",
-          "hookName": "ANY"
         }
       ],
       "expect": {
+        "mismatchCount": 0,
         "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a26::or-1",
         "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f28",
         "senderId": "fallback-executor",
         "eventId": "4:0:0x24",
-        "observedCount": 1,
-        "mismatchCount": 0,
-        "observedEvents": [
-          "HookReady"
-        ],
         "finalHookStatuses": {
           "0x0000000000000000000000000000000000000000000000000000000000000a26::or-1": {
             "0x0000000000000000000000000000000000000000000000000000000000000b26": "ready"
@@ -2746,7 +2564,7 @@
       "name": "or instruction with every branch cancelled lands on cxl",
       "events": [
         {
-          "eventName": "PlanRegistered",
+          "eventName": "PlanCommitted",
           "blockNumber": 1,
           "logIndex": 0,
           "transactionHash": "0x21",
@@ -2861,29 +2679,14 @@
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f2c",
           "senderId": "second-canceller",
           "submittedAt": "2026-04-27T00:00:02.000Z"
-        },
-        {
-          "eventName": "HookStatusChanged",
-          "blockNumber": 5,
-          "logIndex": 0,
-          "transactionHash": "0x25",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a27",
-          "zhixuId": "corpus-replay-or-cancelled",
-          "orderId": "or-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b27",
-          "status": "cxl"
         }
       ],
       "expect": {
+        "mismatchCount": 0,
         "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a27::or-1",
         "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f2c",
         "senderId": "second-canceller",
         "eventId": "4:0:0x24",
-        "observedCount": 1,
-        "mismatchCount": 0,
-        "observedEvents": [
-          "HookStatusChanged"
-        ],
         "finalHookStatuses": {
           "0x0000000000000000000000000000000000000000000000000000000000000a27::or-1": {
             "0x0000000000000000000000000000000000000000000000000000000000000b27": "cxl"
@@ -2892,10 +2695,13 @@
       }
     },
     {
-      "name": "arity-three and waits on the max branch due then readies via poke",
+      "name": "arity-three and waits on the max branch due then readies at options.now",
+      "options": {
+        "now": "2026-04-27T00:00:11.000Z"
+      },
       "events": [
         {
-          "eventName": "PlanRegistered",
+          "eventName": "PlanCommitted",
           "blockNumber": 1,
           "logIndex": 0,
           "transactionHash": "0x21",
@@ -3009,56 +2815,14 @@
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f2f",
           "senderId": "branch-c",
           "submittedAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "HookStatusChanged",
-          "blockNumber": 6,
-          "logIndex": 0,
-          "transactionHash": "0x26",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a28",
-          "zhixuId": "corpus-replay-and3",
-          "orderId": "and3-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b28",
-          "status": "wait",
-          "dueAt": "2026-04-27T00:00:10.000Z"
-        },
-        {
-          "eventName": "TimerPoked",
-          "blockNumber": 7,
-          "logIndex": 0,
-          "transactionHash": "0x27",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a28",
-          "zhixuId": "corpus-replay-and3",
-          "orderId": "and3-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b28",
-          "dueAt": "2026-04-27T00:00:10.000Z",
-          "pokedAt": "2026-04-27T00:00:11.000Z"
-        },
-        {
-          "eventName": "HookReady",
-          "blockNumber": 8,
-          "logIndex": 0,
-          "transactionHash": "0x28",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a28",
-          "zhixuId": "corpus-replay-and3",
-          "orderId": "and3-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b28",
-          "stageIdentifier": "main",
-          "hookName": "BOTH"
         }
       ],
       "expect": {
+        "mismatchCount": 0,
         "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a28::and3-1",
         "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f2f",
         "senderId": "branch-c",
         "eventId": "5:0:0x25",
-        "observedCount": 2,
-        "mismatchCount": 0,
-        "observedEvents": [
-          "HookStatusChanged",
-          "HookReady"
-        ],
-        "waitDueAt": "2026-04-27T00:00:10.000Z",
         "finalHookStatuses": {
           "0x0000000000000000000000000000000000000000000000000000000000000a28::and3-1": {
             "0x0000000000000000000000000000000000000000000000000000000000000b28": "ready"
@@ -3070,7 +2834,7 @@
       "name": "duplicate signal first writer is decided by logIndex within one block",
       "events": [
         {
-          "eventName": "PlanRegistered",
+          "eventName": "PlanCommitted",
           "blockNumber": 1,
           "logIndex": 0,
           "transactionHash": "0x21",
@@ -3140,30 +2904,14 @@
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f30",
           "senderId": "early-writer",
           "submittedAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "HookReady",
-          "blockNumber": 4,
-          "logIndex": 0,
-          "transactionHash": "0x24",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a29",
-          "zhixuId": "corpus-replay-dup",
-          "orderId": "dup-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b29",
-          "stageIdentifier": "main",
-          "hookName": "START"
         }
       ],
       "expect": {
+        "mismatchCount": 0,
         "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a29::dup-1",
         "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f30",
         "senderId": "early-writer",
         "eventId": "3:0:0x32",
-        "observedCount": 1,
-        "mismatchCount": 0,
-        "observedEvents": [
-          "HookReady"
-        ],
         "finalHookStatuses": {
           "0x0000000000000000000000000000000000000000000000000000000000000a29::dup-1": {
             "0x0000000000000000000000000000000000000000000000000000000000000b29": "ready"
@@ -3172,291 +2920,10 @@
       }
     },
     {
-      "name": "chain wait claiming a wrong dueAt is a semantic mismatch at that hook",
-      "events": [
-        {
-          "eventName": "PlanRegistered",
-          "blockNumber": 1,
-          "logIndex": 0,
-          "transactionHash": "0x21",
-          "plan": {
-            "planId": "0x0000000000000000000000000000000000000000000000000000000000000a22",
-            "zhixuId": "corpus-replay-wrong-due",
-            "version": "1",
-            "compiledHooks": [
-              {
-                "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b22",
-                "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c22",
-                "stageIdentifier": "main",
-                "hookName": "TIMEOUT",
-                "instructions": [
-                  {
-                    "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d22",
-                    "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e22",
-                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f22"
-                  },
-                  {
-                    "op": "DELAY",
-                    "delaySeconds": 5
-                  }
-                ],
-                "orderTriggerKind": "none",
-                "emitReady": true
-              }
-            ],
-            "dependencyIndex": {
-              "0x0000000000000000000000000000000000000000000000000000000000000f22": [
-                "0x0000000000000000000000000000000000000000000000000000000000000b22"
-              ]
-            }
-          }
-        },
-        {
-          "eventName": "OrderRegistered",
-          "blockNumber": 2,
-          "logIndex": 0,
-          "transactionHash": "0x22",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a22",
-          "zhixuId": "corpus-replay-wrong-due",
-          "orderId": "order-1",
-          "registeredAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "SignalSubmitted",
-          "blockNumber": 3,
-          "logIndex": 0,
-          "transactionHash": "0x23",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a22",
-          "zhixuId": "corpus-replay-wrong-due",
-          "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d22",
-          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e22",
-          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f22",
-          "senderId": "pay-executor",
-          "submittedAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "HookStatusChanged",
-          "blockNumber": 4,
-          "logIndex": 0,
-          "transactionHash": "0x24",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a22",
-          "zhixuId": "corpus-replay-wrong-due",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b22",
-          "status": "wait",
-          "dueAt": "2026-04-27T00:00:07.000Z"
-        }
-      ],
-      "expect": {
-        "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a22::order-1",
-        "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f22",
-        "senderId": "pay-executor",
-        "eventId": "3:0:0x23",
-        "observedCount": 1,
-        "mismatchCount": 1,
-        "observedEvents": [
-          "HookStatusChanged"
-        ],
-        "waitDueAt": "2026-04-27T00:00:05.000Z",
-        "mismatchDetails": [
-          {
-            "reason": "semantic-mismatch",
-            "hook": "0x0000000000000000000000000000000000000000000000000000000000000a22::order-1::0x0000000000000000000000000000000000000000000000000000000000000b22",
-            "occurrence": 0
-          }
-        ],
-        "finalHookStatuses": {
-          "0x0000000000000000000000000000000000000000000000000000000000000a22::order-1": {
-            "0x0000000000000000000000000000000000000000000000000000000000000b22": "wait"
-          }
-        }
-      }
-    },
-    {
-      "name": "oracle-derived hook ready without a chain observation is an unexpected observation",
-      "events": [
-        {
-          "eventName": "PlanRegistered",
-          "blockNumber": 1,
-          "logIndex": 0,
-          "transactionHash": "0x21",
-          "plan": {
-            "planId": "0x0000000000000000000000000000000000000000000000000000000000000a23",
-            "zhixuId": "corpus-replay-dropped-ready",
-            "version": "1",
-            "compiledHooks": [
-              {
-                "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b23",
-                "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c23",
-                "stageIdentifier": "main",
-                "hookName": "START",
-                "instructions": [
-                  {
-                    "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d23",
-                    "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e23",
-                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f23"
-                  }
-                ],
-                "orderTriggerKind": "none",
-                "emitReady": true
-              }
-            ],
-            "dependencyIndex": {
-              "0x0000000000000000000000000000000000000000000000000000000000000f23": [
-                "0x0000000000000000000000000000000000000000000000000000000000000b23"
-              ]
-            }
-          }
-        },
-        {
-          "eventName": "OrderRegistered",
-          "blockNumber": 2,
-          "logIndex": 0,
-          "transactionHash": "0x22",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a23",
-          "zhixuId": "corpus-replay-dropped-ready",
-          "orderId": "order-1",
-          "registeredAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "SignalSubmitted",
-          "blockNumber": 3,
-          "logIndex": 0,
-          "transactionHash": "0x23",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a23",
-          "zhixuId": "corpus-replay-dropped-ready",
-          "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d23",
-          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e23",
-          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f23",
-          "senderId": "executor",
-          "submittedAt": "2026-04-27T00:00:00.000Z"
-        }
-      ],
-      "expect": {
-        "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a23::order-1",
-        "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f23",
-        "senderId": "executor",
-        "eventId": "3:0:0x23",
-        "observedCount": 1,
-        "mismatchCount": 1,
-        "observedEvents": [
-          "HookReady"
-        ],
-        "mismatchDetails": [
-          {
-            "reason": "unexpected-observed",
-            "hook": "0x0000000000000000000000000000000000000000000000000000000000000a23::order-1::0x0000000000000000000000000000000000000000000000000000000000000b23",
-            "occurrence": 0
-          }
-        ],
-        "finalHookStatuses": {
-          "0x0000000000000000000000000000000000000000000000000000000000000a23::order-1": {
-            "0x0000000000000000000000000000000000000000000000000000000000000b23": "ready"
-          }
-        }
-      }
-    },
-    {
-      "name": "timer poke without an evaluation clock fails loudly",
-      "events": [
-        {
-          "eventName": "PlanRegistered",
-          "blockNumber": 1,
-          "logIndex": 0,
-          "transactionHash": "0x21",
-          "plan": {
-            "planId": "0x0000000000000000000000000000000000000000000000000000000000000a24",
-            "zhixuId": "corpus-replay-poke-clock",
-            "version": "1",
-            "compiledHooks": [
-              {
-                "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b24",
-                "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c24",
-                "stageIdentifier": "main",
-                "hookName": "TIMEOUT",
-                "instructions": [
-                  {
-                    "op": "SIGNAL",
-                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d24",
-                    "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e24",
-                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f24"
-                  },
-                  {
-                    "op": "DELAY",
-                    "delaySeconds": 5
-                  }
-                ],
-                "orderTriggerKind": "none",
-                "emitReady": true
-              }
-            ],
-            "dependencyIndex": {
-              "0x0000000000000000000000000000000000000000000000000000000000000f24": [
-                "0x0000000000000000000000000000000000000000000000000000000000000b24"
-              ]
-            }
-          }
-        },
-        {
-          "eventName": "OrderRegistered",
-          "blockNumber": 2,
-          "logIndex": 0,
-          "transactionHash": "0x22",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a24",
-          "zhixuId": "corpus-replay-poke-clock",
-          "orderId": "order-1",
-          "registeredAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "SignalSubmitted",
-          "blockNumber": 3,
-          "logIndex": 0,
-          "transactionHash": "0x23",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a24",
-          "zhixuId": "corpus-replay-poke-clock",
-          "orderId": "order-1",
-          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d24",
-          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e24",
-          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f24",
-          "senderId": "pay-executor",
-          "submittedAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "HookStatusChanged",
-          "blockNumber": 4,
-          "logIndex": 0,
-          "transactionHash": "0x24",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a24",
-          "zhixuId": "corpus-replay-poke-clock",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b24",
-          "status": "wait",
-          "dueAt": "2026-04-27T00:00:05.000Z"
-        },
-        {
-          "eventName": "TimerPoked",
-          "blockNumber": 5,
-          "logIndex": 0,
-          "transactionHash": "0x25",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a24",
-          "zhixuId": "corpus-replay-poke-clock",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b24"
-        }
-      ],
-      "expect": {
-        "errorContains": "pokedAt"
-      }
-    },
-    {
       "name": "decaying veto passes while the negated signal is absent",
       "events": [
         {
-          "eventName": "PlanRegistered",
+          "eventName": "PlanCommitted",
           "blockNumber": 1,
           "logIndex": 0,
           "transactionHash": "0x41",
@@ -3532,30 +2999,14 @@
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f33",
           "senderId": "ship-executor",
           "submittedAt": "2026-04-27T00:00:05.000Z"
-        },
-        {
-          "eventName": "HookReady",
-          "blockNumber": 4,
-          "logIndex": 0,
-          "transactionHash": "0x44",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a32",
-          "zhixuId": "corpus-replay-decay-absent",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b32",
-          "stageIdentifier": "main",
-          "hookName": "WINDOW"
         }
       ],
       "expect": {
+        "mismatchCount": 0,
         "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a32::order-1",
         "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f33",
         "senderId": "ship-executor",
         "eventId": "3:0:0x43",
-        "observedCount": 1,
-        "mismatchCount": 0,
-        "observedEvents": [
-          "HookReady"
-        ],
         "finalHookStatuses": {
           "0x0000000000000000000000000000000000000000000000000000000000000a32::order-1": {
             "0x0000000000000000000000000000000000000000000000000000000000000b32": "ready"
@@ -3567,7 +3018,7 @@
       "name": "decaying veto readies while the negated delay is immature",
       "events": [
         {
-          "eventName": "PlanRegistered",
+          "eventName": "PlanCommitted",
           "blockNumber": 1,
           "logIndex": 0,
           "transactionHash": "0x45",
@@ -3657,30 +3108,14 @@
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f35",
           "senderId": "ship-executor",
           "submittedAt": "2026-04-27T00:00:05.000Z"
-        },
-        {
-          "eventName": "HookReady",
-          "blockNumber": 5,
-          "logIndex": 0,
-          "transactionHash": "0x49",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a33",
-          "zhixuId": "corpus-replay-decay-ready",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b33",
-          "stageIdentifier": "main",
-          "hookName": "WINDOW"
         }
       ],
       "expect": {
+        "mismatchCount": 0,
         "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a33::order-1",
         "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f35",
         "senderId": "ship-executor",
         "eventId": "4:0:0x48",
-        "observedCount": 1,
-        "mismatchCount": 0,
-        "observedEvents": [
-          "HookReady"
-        ],
         "finalHookStatuses": {
           "0x0000000000000000000000000000000000000000000000000000000000000a33::order-1": {
             "0x0000000000000000000000000000000000000000000000000000000000000b33": "ready"
@@ -3692,7 +3127,7 @@
       "name": "decaying veto cancels exactly at the negated delay maturity",
       "events": [
         {
-          "eventName": "PlanRegistered",
+          "eventName": "PlanCommitted",
           "blockNumber": 1,
           "logIndex": 0,
           "transactionHash": "0x4a",
@@ -3782,29 +3217,14 @@
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f37",
           "senderId": "ship-executor",
           "submittedAt": "2026-05-11T00:00:00.000Z"
-        },
-        {
-          "eventName": "HookStatusChanged",
-          "blockNumber": 5,
-          "logIndex": 0,
-          "transactionHash": "0x4e",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a34",
-          "zhixuId": "corpus-replay-decay-cancel",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b34",
-          "status": "cxl"
         }
       ],
       "expect": {
+        "mismatchCount": 0,
         "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a34::order-1",
         "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f37",
         "senderId": "ship-executor",
         "eventId": "4:0:0x4d",
-        "observedCount": 1,
-        "mismatchCount": 0,
-        "observedEvents": [
-          "HookStatusChanged"
-        ],
         "finalHookStatuses": {
           "0x0000000000000000000000000000000000000000000000000000000000000a34::order-1": {
             "0x0000000000000000000000000000000000000000000000000000000000000b34": "cxl"
@@ -3814,9 +3234,12 @@
     },
     {
       "name": "and with a live veto still waits only on its positive branch",
+      "options": {
+        "now": "2026-04-27T00:00:06.000Z"
+      },
       "events": [
         {
-          "eventName": "PlanRegistered",
+          "eventName": "PlanCommitted",
           "blockNumber": 1,
           "logIndex": 0,
           "transactionHash": "0x4f",
@@ -3898,18 +3321,6 @@
           "submittedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "eventName": "HookStatusChanged",
-          "blockNumber": 4,
-          "logIndex": 0,
-          "transactionHash": "0x52",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a35",
-          "zhixuId": "corpus-replay-decay-wait",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b35",
-          "status": "wait",
-          "dueAt": "2026-04-27T00:00:05.000Z"
-        },
-        {
           "eventName": "SignalSubmitted",
           "blockNumber": 5,
           "logIndex": 0,
@@ -3922,43 +3333,14 @@
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f3a",
           "senderId": "cancel-sender",
           "submittedAt": "2026-04-27T00:00:01.000Z"
-        },
-        {
-          "eventName": "TimerPoked",
-          "blockNumber": 6,
-          "logIndex": 0,
-          "transactionHash": "0x54",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a35",
-          "zhixuId": "corpus-replay-decay-wait",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b35",
-          "pokedAt": "2026-04-27T00:00:06.000Z"
-        },
-        {
-          "eventName": "HookReady",
-          "blockNumber": 7,
-          "logIndex": 0,
-          "transactionHash": "0x55",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a35",
-          "zhixuId": "corpus-replay-decay-wait",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b35",
-          "stageIdentifier": "main",
-          "hookName": "WINDOW"
         }
       ],
       "expect": {
+        "mismatchCount": 0,
         "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a35::order-1",
         "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f3a",
         "senderId": "cancel-sender",
         "eventId": "5:0:0x53",
-        "observedCount": 2,
-        "mismatchCount": 0,
-        "observedEvents": [
-          "HookStatusChanged",
-          "HookReady"
-        ],
-        "waitDueAt": "2026-04-27T00:00:05.000Z",
         "finalHookStatuses": {
           "0x0000000000000000000000000000000000000000000000000000000000000a35::order-1": {
             "0x0000000000000000000000000000000000000000000000000000000000000b35": "ready"
@@ -3970,7 +3352,7 @@
       "name": "admission-declared plan registers and replays without replay-side filtering",
       "events": [
         {
-          "eventName": "PlanRegistered",
+          "eventName": "PlanCommitted",
           "blockNumber": 1,
           "logIndex": 0,
           "transactionHash": "0x01",
@@ -4048,34 +3430,24 @@
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f06",
           "senderId": "executor",
           "submittedAt": "2026-04-27T00:00:01.000Z"
-        },
-        {
-          "eventName": "HookReady",
-          "blockNumber": 4,
-          "logIndex": 0,
-          "transactionHash": "0x04",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a06",
-          "zhixuId": "corpus-replay-admission",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b06",
-          "stageIdentifier": "execute",
-          "hookName": "OBSERVE"
         }
       ],
       "expect": {
+        "mismatchCount": 0,
         "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a06::order-1",
         "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f06",
         "senderId": "executor",
-        "eventId": "3:0:0x03",
-        "observedCount": 1,
-        "mismatchCount": 0
+        "eventId": "3:0:0x03"
       }
     },
     {
       "name": "or arms maturing at the same moment surface one dueAt",
+      "options": {
+        "now": "2026-04-27T00:00:04.000Z"
+      },
       "events": [
         {
-          "eventName": "PlanRegistered",
+          "eventName": "PlanCommitted",
           "blockNumber": 1,
           "logIndex": 0,
           "transactionHash": "0x01",
@@ -4154,18 +3526,6 @@
           "submittedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "eventName": "HookStatusChanged",
-          "blockNumber": 4,
-          "logIndex": 0,
-          "transactionHash": "0x04",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a40",
-          "zhixuId": "corpus-replay-or-tie",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b40",
-          "status": "wait",
-          "dueAt": "2026-04-27T00:00:05.000Z"
-        },
-        {
           "eventName": "SignalSubmitted",
           "blockNumber": 5,
           "logIndex": 0,
@@ -4178,29 +3538,6 @@
           "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f41",
           "senderId": "second-arm-executor",
           "submittedAt": "2026-04-27T00:00:00.000Z"
-        },
-        {
-          "eventName": "TimerPoked",
-          "blockNumber": 6,
-          "logIndex": 0,
-          "transactionHash": "0x06",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a40",
-          "zhixuId": "corpus-replay-or-tie",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b40",
-          "pokedAt": "2026-04-27T00:00:06.000Z"
-        },
-        {
-          "eventName": "HookReady",
-          "blockNumber": 7,
-          "logIndex": 0,
-          "transactionHash": "0x07",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a40",
-          "zhixuId": "corpus-replay-or-tie",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b40",
-          "stageIdentifier": "main",
-          "hookName": "OR_TIE"
         }
       ],
       "expect": {
@@ -4208,16 +3545,15 @@
         "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f40",
         "senderId": "first-arm-executor",
         "eventId": "3:0:0x03",
-        "observedCount": 2,
         "mismatchCount": 0,
-        "observedEvents": [
-          "HookStatusChanged",
-          "HookReady"
-        ],
-        "waitDueAt": "2026-04-27T00:00:05.000Z",
         "finalHookStatuses": {
           "0x0000000000000000000000000000000000000000000000000000000000000a40::order-1": {
-            "0x0000000000000000000000000000000000000000000000000000000000000b40": "ready"
+            "0x0000000000000000000000000000000000000000000000000000000000000b40": "wait"
+          }
+        },
+        "finalHookDueAts": {
+          "0x0000000000000000000000000000000000000000000000000000000000000a40::order-1": {
+            "0x0000000000000000000000000000000000000000000000000000000000000b40": "2026-04-27T00:00:05.000Z"
           }
         }
       }
@@ -4226,7 +3562,7 @@
       "name": "terminal ready latch absorbs a late negative fact",
       "events": [
         {
-          "eventName": "PlanRegistered",
+          "eventName": "PlanCommitted",
           "blockNumber": 1,
           "logIndex": 0,
           "transactionHash": "0x01",
@@ -4300,18 +3636,6 @@
           "submittedAt": "2026-04-27T00:00:00.000Z"
         },
         {
-          "eventName": "HookReady",
-          "blockNumber": 4,
-          "logIndex": 0,
-          "transactionHash": "0x04",
-          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a41",
-          "zhixuId": "corpus-replay-latch",
-          "orderId": "order-1",
-          "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b41",
-          "stageIdentifier": "main",
-          "hookName": "LATCH"
-        },
-        {
           "eventName": "SignalSubmitted",
           "blockNumber": 5,
           "logIndex": 0,
@@ -4327,20 +3651,390 @@
         }
       ],
       "expect": {
+        "mismatchCount": 0,
         "orderKey": "0x0000000000000000000000000000000000000000000000000000000000000a41::order-1",
         "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f42",
         "senderId": "positive-executor",
         "eventId": "3:0:0x03",
-        "observedCount": 1,
-        "mismatchCount": 0,
-        "observedEvents": [
-          "HookReady"
-        ],
         "finalHookStatuses": {
           "0x0000000000000000000000000000000000000000000000000000000000000a41::order-1": {
             "0x0000000000000000000000000000000000000000000000000000000000000b41": "ready"
           }
         }
+      }
+    },
+    {
+      "name": "same-second signalSeq readies when positive seq precedes negative seq",
+      "events": [
+        {
+          "eventName": "PlanCommitted",
+          "blockNumber": 1,
+          "logIndex": 0,
+          "transactionHash": "0x01",
+          "plan": {
+            "planId": "0x0000000000000000000000000000000000000000000000000000000000000a50",
+            "zhixuId": "seq-demo",
+            "compiledHooks": [
+              {
+                "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b50",
+                "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c50",
+                "stageIdentifier": "guard",
+                "hookName": "GUARD",
+                "orderTriggerKind": "none",
+                "emitReady": true,
+                "instructions": [
+                  {
+                    "op": "SIGNAL",
+                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d50",
+                    "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e50",
+                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f50"
+                  },
+                  {
+                    "op": "SIGNAL",
+                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d50",
+                    "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e51",
+                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f51"
+                  },
+                  {
+                    "op": "NOT"
+                  },
+                  {
+                    "op": "AND",
+                    "arity": 2
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "eventName": "OrderRegistered",
+          "blockNumber": 2,
+          "logIndex": 0,
+          "transactionHash": "0x02",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a50",
+          "zhixuId": "seq-demo",
+          "orderId": "order-1",
+          "registeredAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "eventName": "SignalSubmitted",
+          "blockNumber": 2,
+          "logIndex": 1,
+          "transactionHash": "0x02",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a50",
+          "zhixuId": "seq-demo",
+          "orderId": "order-1",
+          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d50",
+          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e50",
+          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f50",
+          "senderId": "pos-sender",
+          "submittedAt": "2026-04-27T00:00:00.000Z",
+          "signalSeq": 1
+        },
+        {
+          "eventName": "SignalSubmitted",
+          "blockNumber": 2,
+          "logIndex": 2,
+          "transactionHash": "0x02",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a50",
+          "zhixuId": "seq-demo",
+          "orderId": "order-1",
+          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d50",
+          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e51",
+          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f51",
+          "senderId": "neg-sender",
+          "submittedAt": "2026-04-27T00:00:00.000Z",
+          "signalSeq": 2
+        }
+      ],
+      "expect": {
+        "mismatchCount": 0,
+        "finalHookStatuses": {
+          "0x0000000000000000000000000000000000000000000000000000000000000a50::order-1": {
+            "0x0000000000000000000000000000000000000000000000000000000000000b50": "ready"
+          }
+        }
+      }
+    },
+    {
+      "name": "same-second signalSeq cancels when negative seq precedes positive seq",
+      "events": [
+        {
+          "eventName": "PlanCommitted",
+          "blockNumber": 1,
+          "logIndex": 0,
+          "transactionHash": "0x01",
+          "plan": {
+            "planId": "0x0000000000000000000000000000000000000000000000000000000000000a51",
+            "zhixuId": "seq-demo",
+            "compiledHooks": [
+              {
+                "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b50",
+                "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c50",
+                "stageIdentifier": "guard",
+                "hookName": "GUARD",
+                "orderTriggerKind": "none",
+                "emitReady": true,
+                "instructions": [
+                  {
+                    "op": "SIGNAL",
+                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d50",
+                    "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e50",
+                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f50"
+                  },
+                  {
+                    "op": "SIGNAL",
+                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d50",
+                    "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e51",
+                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f51"
+                  },
+                  {
+                    "op": "NOT"
+                  },
+                  {
+                    "op": "AND",
+                    "arity": 2
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "eventName": "OrderRegistered",
+          "blockNumber": 2,
+          "logIndex": 0,
+          "transactionHash": "0x02",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a51",
+          "zhixuId": "seq-demo",
+          "orderId": "order-1",
+          "registeredAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "eventName": "SignalSubmitted",
+          "blockNumber": 2,
+          "logIndex": 1,
+          "transactionHash": "0x02",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a51",
+          "zhixuId": "seq-demo",
+          "orderId": "order-1",
+          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d50",
+          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e50",
+          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f50",
+          "senderId": "pos-sender",
+          "submittedAt": "2026-04-27T00:00:00.000Z",
+          "signalSeq": 2
+        },
+        {
+          "eventName": "SignalSubmitted",
+          "blockNumber": 2,
+          "logIndex": 2,
+          "transactionHash": "0x02",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a51",
+          "zhixuId": "seq-demo",
+          "orderId": "order-1",
+          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d50",
+          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e51",
+          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f51",
+          "senderId": "neg-sender",
+          "submittedAt": "2026-04-27T00:00:00.000Z",
+          "signalSeq": 1
+        }
+      ],
+      "expect": {
+        "mismatchCount": 0,
+        "finalHookStatuses": {
+          "0x0000000000000000000000000000000000000000000000000000000000000a51::order-1": {
+            "0x0000000000000000000000000000000000000000000000000000000000000b50": "cxl"
+          }
+        }
+      }
+    },
+    {
+      "name": "signal failing admission records admission-rejected mismatch",
+      "events": [
+        {
+          "eventName": "PlanCommitted",
+          "blockNumber": 1,
+          "logIndex": 0,
+          "transactionHash": "0x01",
+          "plan": {
+            "planId": "0x0000000000000000000000000000000000000000000000000000000000000a52",
+            "zhixuId": "adm-demo",
+            "compiledHooks": [
+              {
+                "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b52",
+                "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c52",
+                "stageIdentifier": "entry",
+                "hookName": "ENTRY",
+                "orderTriggerKind": "none",
+                "emitReady": true,
+                "instructions": [
+                  {
+                    "op": "SIGNAL",
+                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d52",
+                    "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e53",
+                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f53"
+                  }
+                ]
+              }
+            ],
+            "admissions": [
+              {
+                "admissionId": "adm-b",
+                "stageIdentifier": "entry",
+                "signalName": "B",
+                "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d52",
+                "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e53",
+                "instructions": [
+                  {
+                    "op": "SIGNAL",
+                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d52",
+                    "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e52",
+                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f52"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "eventName": "OrderRegistered",
+          "blockNumber": 2,
+          "logIndex": 0,
+          "transactionHash": "0x02",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a52",
+          "zhixuId": "adm-demo",
+          "orderId": "order-1",
+          "registeredAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "eventName": "SignalSubmitted",
+          "blockNumber": 3,
+          "logIndex": 0,
+          "transactionHash": "0x03",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a52",
+          "zhixuId": "adm-demo",
+          "orderId": "order-1",
+          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d52",
+          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e53",
+          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f53",
+          "senderId": "executor",
+          "submittedAt": "2026-04-27T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "mismatchCount": 1,
+        "mismatchDetails": [
+          {
+            "reason": "admission-rejected",
+            "hook": "0x0000000000000000000000000000000000000000000000000000000000000a52::order-1::adm-b",
+            "occurrence": 0
+          }
+        ],
+        "finalHookStatuses": {
+          "0x0000000000000000000000000000000000000000000000000000000000000a52::order-1": {
+            "0x0000000000000000000000000000000000000000000000000000000000000b52": "init"
+          }
+        }
+      }
+    },
+    {
+      "name": "order trigger disagreeing with birth signal records order-trigger-mismatch",
+      "events": [
+        {
+          "eventName": "PlanCommitted",
+          "blockNumber": 1,
+          "logIndex": 0,
+          "transactionHash": "0x01",
+          "plan": {
+            "planId": "0x0000000000000000000000000000000000000000000000000000000000000a53",
+            "zhixuId": "trg-demo",
+            "compiledHooks": [
+              {
+                "hookId": "0x0000000000000000000000000000000000000000000000000000000000000b53",
+                "stageId": "0x0000000000000000000000000000000000000000000000000000000000000c53",
+                "stageIdentifier": "entry",
+                "hookName": "BIRTH",
+                "orderTriggerKind": "trigger",
+                "emitReady": true,
+                "instructions": [
+                  {
+                    "op": "SIGNAL",
+                    "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d53",
+                    "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e54",
+                    "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f54"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "eventName": "OrderRegistered",
+          "blockNumber": 2,
+          "logIndex": 0,
+          "transactionHash": "0x02",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a53",
+          "zhixuId": "trg-demo",
+          "orderId": "order-1",
+          "registeredAt": "2026-04-27T00:00:00.000Z"
+        },
+        {
+          "eventName": "OrderTriggered",
+          "blockNumber": 2,
+          "logIndex": 1,
+          "transactionHash": "0x02",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a53",
+          "orderId": "order-1",
+          "triggerHookId": "entry#WRONG",
+          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d53",
+          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e54"
+        },
+        {
+          "eventName": "SignalSubmitted",
+          "blockNumber": 2,
+          "logIndex": 2,
+          "transactionHash": "0x02",
+          "planId": "0x0000000000000000000000000000000000000000000000000000000000000a53",
+          "zhixuId": "trg-demo",
+          "orderId": "order-1",
+          "sourceId": "0x0000000000000000000000000000000000000000000000000000000000000d53",
+          "signalId": "0x0000000000000000000000000000000000000000000000000000000000000e54",
+          "signalKey": "0x0000000000000000000000000000000000000000000000000000000000000f54",
+          "senderId": "birth-submitter",
+          "submittedAt": "2026-04-27T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "mismatchCount": 1,
+        "mismatchDetails": [
+          {
+            "reason": "order-trigger-mismatch",
+            "hook": "0x0000000000000000000000000000000000000000000000000000000000000a53::order-1::entry#WRONG",
+            "occurrence": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "deprecated push event fails loudly",
+      "events": [
+        {
+          "eventName": "PlanRegistered",
+          "blockNumber": 1,
+          "logIndex": 0,
+          "transactionHash": "0x01",
+          "plan": {
+            "planId": "0x0000000000000000000000000000000000000000000000000000000000000a54",
+            "zhixuId": "push-legacy",
+            "compiledHooks": []
+          }
+        }
+      ],
+      "expect": {
+        "errorContains": "unsupported chain-mode value PlanRegistered"
       }
     }
   ]

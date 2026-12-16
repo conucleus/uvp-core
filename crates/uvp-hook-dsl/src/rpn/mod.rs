@@ -101,6 +101,8 @@ pub enum RpnError {
     InvalidArity { op: &'static str, arity: u16 },
     #[error("NOT operand must be a bare SIGNAL or a DELAY expression")]
     InvalidNotOperand,
+    #[error("decaying veto ~(expr+duration) operand must not contain negation (~)")]
+    NegationInsideVetoDelay,
     #[error("DELAY delaySeconds must be greater than zero")]
     DelayZero,
     #[error("DELAY delaySeconds {delay_seconds} exceeds maximum {max_delay_seconds}s (1825d)")]
@@ -108,12 +110,24 @@ pub enum RpnError {
         delay_seconds: u64,
         max_delay_seconds: u64,
     },
+    #[error("order-trigger hook must not contain DELAY")]
+    DelayForbidden,
     #[error("DELAY operand must contain a positive signal anchor")]
     DelayUnanchored,
     #[error("each OR branch inside a DELAY operand must contain a positive signal anchor")]
     DelayUnanchoredOrBranch,
+    #[error("DELAY operand must not contain a decaying veto")]
+    DelayOverVeto,
     #[error("nested DELAY inside another DELAY operand is forbidden")]
     NestedDelay,
+    #[error("decaying veto is forbidden under OR (must be a direct AND operand)")]
+    VetoUnderOr,
+    #[error("each OR branch must contain a positive signal anchor")]
+    UnanchoredOrBranch,
+    #[error("decaying veto is forbidden at the root (must be a direct AND operand)")]
+    VetoAtRoot,
+    #[error("hook condition must contain a positive signal anchor at the root")]
+    RootUnanchored,
     #[error("RPN instruction tree depth {depth} exceeds maximum {max_depth}")]
     MaxDepthExceeded { depth: usize, max_depth: usize },
     #[error("DELAY timestamp overflow: anchor {anchor_at} + {delay_seconds}s exceeds u64::MAX")]
@@ -133,11 +147,18 @@ impl RpnError {
             Self::InvalidFinalStackDepth { .. } => "INVALID_FINAL_STACK_DEPTH",
             Self::InvalidArity { .. } => "INVALID_ARITY",
             Self::InvalidNotOperand => "INVALID_NOT_OPERAND",
+            Self::NegationInsideVetoDelay => "NEGATION_INSIDE_VETO_DELAY",
             Self::DelayZero => "DELAY_ZERO",
             Self::DelayTooLong { .. } => "DELAY_TOO_LONG",
+            Self::DelayForbidden => "DELAY_FORBIDDEN",
             Self::DelayUnanchored => "DELAY_UNANCHORED",
             Self::DelayUnanchoredOrBranch => "DELAY_UNANCHORED_OR_BRANCH",
+            Self::DelayOverVeto => "DELAY_OVER_VETO",
             Self::NestedDelay => "NESTED_DELAY",
+            Self::VetoUnderOr => "VETO_UNDER_OR",
+            Self::UnanchoredOrBranch => "UNANCHORED_OR_BRANCH",
+            Self::VetoAtRoot => "VETO_AT_ROOT",
+            Self::RootUnanchored => "ROOT_UNANCHORED",
             Self::MaxDepthExceeded { .. } => "MAX_DEPTH_EXCEEDED",
             Self::DelayOverflow { .. } => "DELAY_OVERFLOW",
         }
@@ -802,14 +823,212 @@ enum RpnAstNode {
     },
 }
 
-struct StackFrame {
-    node: RpnAstNode,
-    is_bare_signal: bool,
-    is_delay_result: bool,
-    has_delay_inside: bool,
-    has_pos_anchor: bool,
-    has_unanchored_or_inside: bool,
-    depth: usize,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RpnShapeOp {
+    Signal,
+    Not,
+    Delay { delay_seconds: i64 },
+    And { arity: usize },
+    Or { arity: usize },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RpnValidationMode {
+    Hook { allow_delay: bool },
+    Filter,
+}
+
+pub fn validate_rpn_shape(
+    ops: &[RpnShapeOp],
+    mode: RpnValidationMode,
+) -> std::result::Result<(), RpnError> {
+    if ops.is_empty() {
+        return Err(RpnError::EmptyInstructions);
+    }
+    struct ShapeSlot {
+        bare_signal: bool,
+        delay_result: bool,
+        delay_inside: bool,
+        not_inside: bool,
+        veto_term: bool,
+        veto_inside: bool,
+        has_pos_anchor: bool,
+        unanchored_or_inside: bool,
+        depth: usize,
+    }
+    let is_hook = matches!(mode, RpnValidationMode::Hook { .. });
+    let mut stack: Vec<ShapeSlot> = Vec::with_capacity(ops.len());
+    for op in ops {
+        match *op {
+            RpnShapeOp::Signal => stack.push(ShapeSlot {
+                bare_signal: true,
+                delay_result: false,
+                delay_inside: false,
+                not_inside: false,
+                veto_term: false,
+                veto_inside: false,
+                has_pos_anchor: true,
+                unanchored_or_inside: false,
+                depth: 0,
+            }),
+            RpnShapeOp::Not => {
+                let Some(slot) = stack.pop() else {
+                    return Err(RpnError::StackUnderflow {
+                        op: "NOT",
+                        required: 1,
+                        available: 0,
+                    });
+                };
+                if !slot.bare_signal && !slot.delay_result {
+                    return Err(RpnError::InvalidNotOperand);
+                }
+                if slot.delay_result && slot.not_inside {
+                    return Err(RpnError::NegationInsideVetoDelay);
+                }
+                let depth = slot.depth + 1;
+                if depth > MAX_INSTRUCTION_DEPTH {
+                    return Err(RpnError::MaxDepthExceeded {
+                        depth,
+                        max_depth: MAX_INSTRUCTION_DEPTH,
+                    });
+                }
+                stack.push(ShapeSlot {
+                    bare_signal: false,
+                    delay_result: false,
+                    delay_inside: slot.delay_inside,
+                    not_inside: true,
+                    veto_term: slot.delay_result,
+                    veto_inside: slot.veto_inside || slot.delay_result,
+                    has_pos_anchor: false,
+                    unanchored_or_inside: slot.unanchored_or_inside,
+                    depth,
+                });
+            }
+            RpnShapeOp::Delay { delay_seconds } => {
+                let Some(slot) = stack.pop() else {
+                    return Err(RpnError::StackUnderflow {
+                        op: "DELAY",
+                        required: 1,
+                        available: 0,
+                    });
+                };
+                if delay_seconds <= 0 {
+                    return Err(RpnError::DelayZero);
+                }
+                let delay_u64 = delay_seconds as u64;
+                if delay_u64 > MAX_HOOK_DELAY_SECONDS {
+                    return Err(RpnError::DelayTooLong {
+                        delay_seconds: delay_u64,
+                        max_delay_seconds: MAX_HOOK_DELAY_SECONDS,
+                    });
+                }
+                if matches!(mode, RpnValidationMode::Hook { allow_delay: false }) {
+                    return Err(RpnError::DelayForbidden);
+                }
+                if slot.unanchored_or_inside {
+                    return Err(RpnError::DelayUnanchoredOrBranch);
+                }
+                if !slot.has_pos_anchor {
+                    return Err(RpnError::DelayUnanchored);
+                }
+                if is_hook && (slot.veto_term || slot.veto_inside) {
+                    return Err(RpnError::DelayOverVeto);
+                }
+                if slot.delay_inside {
+                    return Err(RpnError::NestedDelay);
+                }
+                let depth = slot.depth + 1;
+                if depth > MAX_INSTRUCTION_DEPTH {
+                    return Err(RpnError::MaxDepthExceeded {
+                        depth,
+                        max_depth: MAX_INSTRUCTION_DEPTH,
+                    });
+                }
+                stack.push(ShapeSlot {
+                    bare_signal: false,
+                    delay_result: true,
+                    delay_inside: true,
+                    not_inside: slot.not_inside,
+                    veto_term: false,
+                    veto_inside: false,
+                    has_pos_anchor: slot.has_pos_anchor,
+                    unanchored_or_inside: false,
+                    depth,
+                });
+            }
+            RpnShapeOp::And { arity } | RpnShapeOp::Or { arity } => {
+                let is_and = matches!(op, RpnShapeOp::And { .. });
+                let op_name = if is_and { "AND" } else { "OR" };
+                if arity < 2 {
+                    return Err(RpnError::InvalidArity {
+                        op: op_name,
+                        arity: arity as u16,
+                    });
+                }
+                if stack.len() < arity {
+                    return Err(RpnError::StackUnderflow {
+                        op: op_name,
+                        required: arity,
+                        available: stack.len(),
+                    });
+                }
+                let terms = stack.split_off(stack.len() - arity);
+                if is_hook && !is_and {
+                    if terms.iter().any(|term| term.veto_term) {
+                        return Err(RpnError::VetoUnderOr);
+                    }
+                    if terms.iter().any(|term| !term.has_pos_anchor) {
+                        return Err(RpnError::UnanchoredOrBranch);
+                    }
+                }
+                let delay_inside = terms.iter().any(|term| term.delay_inside);
+                let not_inside = terms.iter().any(|term| term.not_inside);
+                let veto_inside = terms.iter().any(|term| term.veto_inside);
+                let has_pos_anchor = if is_and {
+                    terms.iter().any(|term| term.has_pos_anchor)
+                } else {
+                    terms.iter().all(|term| term.has_pos_anchor)
+                };
+                let unanchored_or_inside = if is_and {
+                    terms.iter().any(|term| term.unanchored_or_inside)
+                } else {
+                    terms
+                        .iter()
+                        .any(|term| !term.has_pos_anchor || term.unanchored_or_inside)
+                };
+                let depth = terms.iter().map(|term| term.depth).max().unwrap_or(0) + 1;
+                if depth > MAX_INSTRUCTION_DEPTH {
+                    return Err(RpnError::MaxDepthExceeded {
+                        depth,
+                        max_depth: MAX_INSTRUCTION_DEPTH,
+                    });
+                }
+                stack.push(ShapeSlot {
+                    bare_signal: false,
+                    delay_result: false,
+                    delay_inside,
+                    not_inside,
+                    veto_term: false,
+                    veto_inside,
+                    has_pos_anchor,
+                    unanchored_or_inside,
+                    depth,
+                });
+            }
+        }
+    }
+    if stack.len() != 1 {
+        return Err(RpnError::InvalidFinalStackDepth { depth: stack.len() });
+    }
+    if is_hook {
+        if stack[0].veto_term {
+            return Err(RpnError::VetoAtRoot);
+        }
+        if !stack[0].has_pos_anchor {
+            return Err(RpnError::RootUnanchored);
+        }
+    }
+    Ok(())
 }
 
 fn clear_root_expires(ast: &mut EvaluatedAstNode) {
@@ -872,9 +1091,9 @@ pub fn evaluate_rpn_rule(
     signals: &[RpnSignalFact],
     now: u64,
 ) -> std::result::Result<RpnEvalResult, RpnError> {
-    let root = decode_rpn_to_ast(instructions)?;
+    let root = decode_rpn_to_ast(instructions, RpnValidationMode::Filter)?;
     let fact_map = build_fact_map(signals, now)?;
-    let ast = eval_node(&root, &fact_map, now, false)?;
+    let ast = eval_node(&root, &fact_map, now)?;
     Ok(build_eval_result(ast))
 }
 
@@ -918,12 +1137,22 @@ fn collect_referenced_event_keys(
     }
 }
 
-pub fn evaluate_hook(
+fn is_latched_terminal(node: &EvaluatedAstNode) -> bool {
+    match node.state() {
+        EvalState::Impossible => true,
+        EvalState::Ready => node.anchor_at().is_some(),
+        EvalState::Wait | EvalState::NeedsMore => false,
+    }
+}
+
+fn evaluate_stepped(
     instructions: &[RpnInstruction],
     signals: &[RpnSignalFact],
     now: u64,
+    mode: RpnValidationMode,
+    clear_latched_expires: bool,
 ) -> std::result::Result<RpnEvalResult, RpnError> {
-    let root = decode_rpn_to_ast(instructions)?;
+    let root = decode_rpn_to_ast(instructions, mode)?;
     let fact_map = build_fact_map_with_seq(signals, now)?;
 
     let mut event_key_set = BTreeSet::new();
@@ -963,7 +1192,7 @@ pub fn evaluate_hook(
         has_evaluated = true;
         let evaluated = eval_node_at_key(&root, &fact_map, current_key)?;
         next_delay_due = min_active_delay_due(&evaluated);
-        let terminal = matches!(evaluated.state(), EvalState::Impossible | EvalState::Ready);
+        let terminal = is_latched_terminal(&evaluated);
         ast = Some(evaluated);
         if terminal {
             break;
@@ -971,17 +1200,33 @@ pub fn evaluate_hook(
     }
 
     let now_key = (now, u32::MAX);
-    let final_ast = match ast {
-        Some(evaluated)
-            if matches!(evaluated.state(), EvalState::Impossible | EvalState::Ready)
-                || current_key >= now_key =>
-        {
-            evaluated
-        }
+    let mut final_ast = match ast {
+        Some(evaluated) if is_latched_terminal(&evaluated) || current_key >= now_key => evaluated,
         _ => eval_node_at_key(&root, &fact_map, now_key)?,
     };
 
+    if clear_latched_expires
+        && final_ast.state() == EvalState::Ready
+        && is_latched_terminal(&final_ast)
+    {
+        clear_root_expires(&mut final_ast);
+    }
+
     Ok(build_eval_result(final_ast))
+}
+
+pub fn evaluate_hook(
+    instructions: &[RpnInstruction],
+    signals: &[RpnSignalFact],
+    now: u64,
+) -> std::result::Result<RpnEvalResult, RpnError> {
+    evaluate_stepped(
+        instructions,
+        signals,
+        now,
+        RpnValidationMode::Hook { allow_delay: true },
+        false,
+    )
 }
 
 pub fn evaluate_hook_request(
@@ -995,33 +1240,6 @@ pub fn evaluate_hook_wire_json(input_json: &str) -> std::result::Result<String, 
         .map_err(|err| RpnError::InvalidRequestJson(err.to_string()))
         .and_then(|req| evaluate_hook_request(&req));
     encode_rpn_eval_wire_json(result)
-}
-
-fn collect_referenced_timestamps(
-    node: &RpnAstNode,
-    facts: &BTreeMap<(String, String), u64>,
-    timestamps: &mut BTreeSet<u64>,
-) {
-    match node {
-        RpnAstNode::Signal {
-            source_id,
-            signal_id,
-            ..
-        } => {
-            let key = normalized_key(source_id, signal_id);
-            if let Some(&ts) = facts.get(&key) {
-                timestamps.insert(ts);
-            }
-        }
-        RpnAstNode::Not(inner) | RpnAstNode::Delay { expr: inner, .. } => {
-            collect_referenced_timestamps(inner, facts, timestamps);
-        }
-        RpnAstNode::And(terms) | RpnAstNode::Or(terms) => {
-            for term in terms {
-                collect_referenced_timestamps(term, facts, timestamps);
-            }
-        }
-    }
 }
 
 fn min_active_delay_due(node: &EvaluatedAstNode) -> Option<u64> {
@@ -1043,77 +1261,12 @@ fn min_active_delay_due(node: &EvaluatedAstNode) -> Option<u64> {
     }
 }
 
-fn is_dock_window_terminal(node: &EvaluatedAstNode) -> bool {
-    match node.state() {
-        EvalState::Impossible => true,
-        EvalState::Ready => node.anchor_at().is_some_and(|anchor| anchor > 0),
-        EvalState::Wait | EvalState::NeedsMore => false,
-    }
-}
-
 pub fn evaluate_dock_window(
     instructions: &[RpnInstruction],
     signals: &[RpnSignalFact],
     now: u64,
 ) -> std::result::Result<RpnEvalResult, RpnError> {
-    let root = decode_rpn_to_ast(instructions)?;
-    let fact_map = build_fact_map(signals, now)?;
-
-    let mut timestamp_set = BTreeSet::new();
-    collect_referenced_timestamps(&root, &fact_map, &mut timestamp_set);
-    let timestamps: Vec<u64> = timestamp_set.into_iter().collect();
-
-    let mut ast: Option<EvaluatedAstNode> = None;
-    let mut next_delay_due: Option<u64> = None;
-    let mut current_time: u64 = 0;
-    let mut ts_idx: usize = 0;
-    let mut last_was_delay = false;
-    let max_steps = instructions.len() + 1;
-
-    for _ in 0..max_steps {
-        let mut next_time: Option<u64> = timestamps.get(ts_idx).copied();
-        let mut is_delay_step = false;
-
-        if let Some(due) = next_delay_due {
-            if due > current_time && due <= now && next_time.is_none_or(|t| due <= t) {
-                next_time = Some(due);
-                is_delay_step = true;
-            }
-        }
-
-        let Some(eval_time) = next_time else {
-            break;
-        };
-
-        if !is_delay_step && timestamps.get(ts_idx).copied() == Some(eval_time) {
-            ts_idx += 1;
-        }
-
-        current_time = eval_time;
-        last_was_delay = is_delay_step;
-        let evaluated = eval_node(&root, &fact_map, current_time, is_delay_step)?;
-        next_delay_due = min_active_delay_due(&evaluated);
-        let terminal = is_dock_window_terminal(&evaluated);
-        ast = Some(evaluated);
-        if terminal {
-            break;
-        }
-    }
-
-    let mut final_ast = match ast {
-        Some(evaluated)
-            if is_dock_window_terminal(&evaluated) || (current_time >= now && !last_was_delay) =>
-        {
-            evaluated
-        }
-        _ => eval_node(&root, &fact_map, now, false)?,
-    };
-
-    if final_ast.state() == EvalState::Ready && is_dock_window_terminal(&final_ast) {
-        clear_root_expires(&mut final_ast);
-    }
-
-    Ok(build_eval_result(final_ast))
+    evaluate_stepped(instructions, signals, now, RpnValidationMode::Filter, true)
 }
 
 pub fn evaluate_dock_window_request(
@@ -1225,11 +1378,48 @@ fn build_fact_map(
         .collect())
 }
 
-fn decode_rpn_to_ast(instructions: &[RpnInstruction]) -> std::result::Result<RpnAstNode, RpnError> {
+fn decode_rpn_to_ast(
+    instructions: &[RpnInstruction],
+    mode: RpnValidationMode,
+) -> std::result::Result<RpnAstNode, RpnError> {
     if instructions.is_empty() {
         return Err(RpnError::EmptyInstructions);
     }
-    let mut stack: Vec<StackFrame> = Vec::with_capacity(instructions.len());
+    let mut shape_ops = Vec::with_capacity(instructions.len());
+    for instruction in instructions {
+        let op = match instruction {
+            RpnInstruction::Signal {
+                source_id,
+                signal_id,
+                ..
+            } => {
+                validate_signal_identity(source_id, signal_id)?;
+                RpnShapeOp::Signal
+            }
+            RpnInstruction::Not => RpnShapeOp::Not,
+            RpnInstruction::Delay { delay_seconds } => {
+                if *delay_seconds > MAX_HOOK_DELAY_SECONDS {
+                    return Err(RpnError::DelayTooLong {
+                        delay_seconds: *delay_seconds,
+                        max_delay_seconds: MAX_HOOK_DELAY_SECONDS,
+                    });
+                }
+                RpnShapeOp::Delay {
+                    delay_seconds: *delay_seconds as i64,
+                }
+            }
+            RpnInstruction::And { arity } => RpnShapeOp::And {
+                arity: usize::from(*arity),
+            },
+            RpnInstruction::Or { arity } => RpnShapeOp::Or {
+                arity: usize::from(*arity),
+            },
+        };
+        shape_ops.push(op);
+    }
+    validate_rpn_shape(&shape_ops, mode)?;
+
+    let mut stack: Vec<RpnAstNode> = Vec::with_capacity(instructions.len());
     for instruction in instructions {
         match instruction {
             RpnInstruction::Signal {
@@ -1237,186 +1427,56 @@ fn decode_rpn_to_ast(instructions: &[RpnInstruction]) -> std::result::Result<Rpn
                 signal_id,
                 source,
                 signal_name,
-            } => {
-                validate_signal_identity(source_id, signal_id)?;
-                stack.push(StackFrame {
-                    node: RpnAstNode::Signal {
-                        source_id: source_id.clone(),
-                        signal_id: signal_id.clone(),
-                        source: source.clone(),
-                        signal_name: signal_name.clone(),
-                    },
-                    is_bare_signal: true,
-                    is_delay_result: false,
-                    has_delay_inside: false,
-                    has_pos_anchor: true,
-                    has_unanchored_or_inside: false,
-                    depth: 0,
-                });
-            }
+            } => stack.push(RpnAstNode::Signal {
+                source_id: source_id.clone(),
+                signal_id: signal_id.clone(),
+                source: source.clone(),
+                signal_name: signal_name.clone(),
+            }),
             RpnInstruction::Not => {
-                let Some(operand) = stack.pop() else {
-                    return Err(RpnError::StackUnderflow {
-                        op: "NOT",
-                        required: 1,
-                        available: 0,
-                    });
-                };
-                if !operand.is_bare_signal && !operand.is_delay_result {
-                    return Err(RpnError::InvalidNotOperand);
-                }
-                let depth = operand.depth + 1;
-                if depth > MAX_INSTRUCTION_DEPTH {
-                    return Err(RpnError::MaxDepthExceeded {
-                        depth,
-                        max_depth: MAX_INSTRUCTION_DEPTH,
-                    });
-                }
-                stack.push(StackFrame {
-                    node: RpnAstNode::Not(Box::new(operand.node)),
-                    is_bare_signal: false,
-                    is_delay_result: false,
-                    has_delay_inside: operand.has_delay_inside,
-                    has_pos_anchor: false,
-                    has_unanchored_or_inside: operand.has_unanchored_or_inside,
-                    depth,
-                });
+                let operand = stack.pop().ok_or(RpnError::StackUnderflow {
+                    op: "NOT",
+                    required: 1,
+                    available: 0,
+                })?;
+                stack.push(RpnAstNode::Not(Box::new(operand)));
             }
             RpnInstruction::Delay { delay_seconds } => {
-                let Some(operand) = stack.pop() else {
-                    return Err(RpnError::StackUnderflow {
-                        op: "DELAY",
-                        required: 1,
-                        available: 0,
-                    });
-                };
-                if *delay_seconds == 0 {
-                    return Err(RpnError::DelayZero);
-                }
-                if *delay_seconds > MAX_HOOK_DELAY_SECONDS {
-                    return Err(RpnError::DelayTooLong {
-                        delay_seconds: *delay_seconds,
-                        max_delay_seconds: MAX_HOOK_DELAY_SECONDS,
-                    });
-                }
-                if operand.has_unanchored_or_inside {
-                    return Err(RpnError::DelayUnanchoredOrBranch);
-                }
-                if !operand.has_pos_anchor {
-                    return Err(RpnError::DelayUnanchored);
-                }
-                if operand.has_delay_inside {
-                    return Err(RpnError::NestedDelay);
-                }
-                let depth = operand.depth + 1;
-                if depth > MAX_INSTRUCTION_DEPTH {
-                    return Err(RpnError::MaxDepthExceeded {
-                        depth,
-                        max_depth: MAX_INSTRUCTION_DEPTH,
-                    });
-                }
-                stack.push(StackFrame {
-                    node: RpnAstNode::Delay {
-                        delay_seconds: *delay_seconds,
-                        expr: Box::new(operand.node),
-                    },
-                    is_bare_signal: false,
-                    is_delay_result: true,
-                    has_delay_inside: true,
-                    has_pos_anchor: true,
-                    has_unanchored_or_inside: false,
-                    depth,
+                let operand = stack.pop().ok_or(RpnError::StackUnderflow {
+                    op: "DELAY",
+                    required: 1,
+                    available: 0,
+                })?;
+                stack.push(RpnAstNode::Delay {
+                    delay_seconds: *delay_seconds,
+                    expr: Box::new(operand),
                 });
             }
-            RpnInstruction::And { arity } | RpnInstruction::Or { arity } => {
-                let is_or = matches!(instruction, RpnInstruction::Or { .. });
-                let op_name = if is_or { "OR" } else { "AND" };
-                if *arity < 2 {
-                    return Err(RpnError::InvalidArity {
-                        op: op_name,
-                        arity: *arity,
-                    });
-                }
+            RpnInstruction::And { arity } => {
                 let count = usize::from(*arity);
-                if stack.len() < count {
-                    return Err(RpnError::StackUnderflow {
-                        op: op_name,
-                        required: count,
-                        available: stack.len(),
-                    });
-                }
-                let frames = stack.split_off(stack.len() - count);
-                let mut has_delay_inside = false;
-                let mut any_pos_anchor = false;
-                let mut all_pos_anchor = true;
-                let mut any_unanchored_or_inside = false;
-                let mut max_child_depth = 0usize;
-                let mut nodes = Vec::with_capacity(frames.len());
-                for frame in frames {
-                    has_delay_inside |= frame.has_delay_inside;
-                    any_pos_anchor |= frame.has_pos_anchor;
-                    all_pos_anchor &= frame.has_pos_anchor;
-                    any_unanchored_or_inside |= frame.has_unanchored_or_inside;
-                    if frame.depth > max_child_depth {
-                        max_child_depth = frame.depth;
-                    }
-                    nodes.push(frame.node);
-                }
-                let depth = max_child_depth + 1;
-                if depth > MAX_INSTRUCTION_DEPTH {
-                    return Err(RpnError::MaxDepthExceeded {
-                        depth,
-                        max_depth: MAX_INSTRUCTION_DEPTH,
-                    });
-                }
-                let (node, has_pos_anchor, has_unanchored_or_inside) = if is_or {
-                    (
-                        RpnAstNode::Or(nodes),
-                        all_pos_anchor,
-                        any_unanchored_or_inside || !all_pos_anchor,
-                    )
-                } else {
-                    (
-                        RpnAstNode::And(nodes),
-                        any_pos_anchor,
-                        any_unanchored_or_inside,
-                    )
-                };
-                stack.push(StackFrame {
-                    node,
-                    is_bare_signal: false,
-                    is_delay_result: false,
-                    has_delay_inside,
-                    has_pos_anchor,
-                    has_unanchored_or_inside,
-                    depth,
-                });
+                let nodes = stack.split_off(stack.len() - count);
+                stack.push(RpnAstNode::And(nodes));
+            }
+            RpnInstruction::Or { arity } => {
+                let count = usize::from(*arity);
+                let nodes = stack.split_off(stack.len() - count);
+                stack.push(RpnAstNode::Or(nodes));
             }
         }
     }
-    if stack.len() != 1 {
-        return Err(RpnError::InvalidFinalStackDepth { depth: stack.len() });
-    }
-    Ok(stack.remove(0).node)
+    Ok(stack.remove(0))
 }
 
 fn eval_node(
     node: &RpnAstNode,
     facts: &BTreeMap<(String, String), u64>,
     now: u64,
-    signal_exclusive: bool,
 ) -> std::result::Result<EvaluatedAstNode, RpnError> {
     eval_node_with_lookup(
         node,
         &|source_id, signal_id| {
             let key = normalized_key(source_id, signal_id);
-            facts.get(&key).copied().filter(|&ts| {
-                if signal_exclusive {
-                    ts < now
-                } else {
-                    ts <= now
-                }
-            })
+            facts.get(&key).copied().filter(|&ts| ts <= now)
         },
         now,
     )

@@ -17,6 +17,8 @@ struct Corpus {
 #[serde(rename_all = "camelCase")]
 struct ReplayCase {
     name: String,
+    #[serde(default)]
+    options: ReplayOptions,
     events: Vec<Value>,
     expect: ReplayExpect,
 }
@@ -24,8 +26,6 @@ struct ReplayCase {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ReplayExpect {
-    #[serde(default)]
-    observed_count: usize,
     #[serde(default)]
     mismatch_count: usize,
     #[serde(default)]
@@ -37,11 +37,10 @@ struct ReplayExpect {
     #[serde(default)]
     event_id: Option<String>,
     #[serde(default)]
-    observed_events: Option<Vec<String>>,
-    #[serde(default)]
-    wait_due_at: Option<String>,
-    #[serde(default)]
     final_hook_statuses:
+        Option<std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>>,
+    #[serde(default)]
+    final_hook_due_ats:
         Option<std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>>,
     #[serde(default)]
     state_order_keys: Option<Vec<String>>,
@@ -89,7 +88,7 @@ fn replays_semantic_corpus() {
     );
     for case in corpus.replay_cases {
         if let Some(expected) = &case.expect.error_contains {
-            let err = replay_chain_events(case.events, &ReplayOptions::default())
+            let err = replay_chain_events(case.events, &case.options)
                 .expect_err(format!("{} must fail loudly", case.name).as_str());
             assert!(
                 err.to_string().contains(expected),
@@ -98,20 +97,16 @@ fn replays_semantic_corpus() {
             );
             continue;
         }
-        let result = replay_chain_events(case.events, &ReplayOptions::default())
+        let result = replay_chain_events(case.events, &case.options)
             .unwrap_or_else(|err| panic!("{} failed to replay: {err}", case.name));
-        let observed = result["observed"]
-            .as_array()
-            .expect("observed should be an array");
         let mismatches = result["mismatches"]
             .as_array()
             .expect("mismatches should be an array");
 
-        assert_eq!(observed.len(), case.expect.observed_count, "{}", case.name);
         assert_eq!(
             mismatches.len(),
             case.expect.mismatch_count,
-            "{}",
+            "{}: mismatches={mismatches:?}",
             case.name
         );
 
@@ -128,31 +123,6 @@ fn replays_semantic_corpus() {
             assert_eq!(signal["eventId"], event_id, "{}", case.name);
         }
 
-        if let Some(expected_events) = &case.expect.observed_events {
-            let names: Vec<&str> = observed
-                .iter()
-                .map(|item| item["eventName"].as_str().unwrap_or_default())
-                .collect();
-            assert_eq!(&names, expected_events, "{}", case.name);
-        }
-        if let Some(due_at) = &case.expect.wait_due_at {
-            let waits: Vec<&Value> = observed
-                .iter()
-                .filter(|item| item["eventName"] == "HookStatusChanged" && item["status"] == "wait")
-                .collect();
-            assert_eq!(
-                waits.len(),
-                1,
-                "{} expected exactly one wait observation",
-                case.name
-            );
-            assert_eq!(
-                waits[0]["dueAt"].as_str().unwrap_or_default(),
-                due_at,
-                "{}",
-                case.name
-            );
-        }
         if let Some(details) = &case.expect.mismatch_details {
             assert_eq!(
                 mismatches.len(),
@@ -184,6 +154,15 @@ fn replays_semantic_corpus() {
                     let actual =
                         &result["state"]["orders"][order_key]["hookStatuses"][hook_id]["status"];
                     assert_eq!(actual.as_str().unwrap_or_default(), status, "{}", case.name);
+                }
+            }
+        }
+        if let Some(due_ats) = &case.expect.final_hook_due_ats {
+            for (order_key, hooks) in due_ats {
+                for (hook_id, due_at) in hooks {
+                    let actual =
+                        &result["state"]["orders"][order_key]["hookStatuses"][hook_id]["dueAt"];
+                    assert_eq!(actual.as_str().unwrap_or_default(), due_at, "{}", case.name);
                 }
             }
         }

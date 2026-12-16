@@ -540,13 +540,15 @@
         "params": {
           "nonEmpty": true,
           "noSurroundingWhitespace": true,
-          "note": "fileResources 的条目值统一为不透明非空合法 JSON，不要求对象形态或 fileType 字段；键名必须非空且无首尾空白；非空 fileResources 纳入定义逻辑指纹（遵循无浮点 Canonical JSON 规则）"
+          "maxBytes": 128,
+          "unit": "utf8_bytes",
+          "note": "fileResources 的条目值统一为不透明非空合法 JSON，不要求对象形态或 fileType 字段；键名必须非空、无首尾空白且 ≤128 UTF-8 字节（MAX_STAGE_FILE_KEY_BYTES / MaxFileKeyBytes / stageFileKeyIssue）；非空 fileResources 纳入定义逻辑指纹（遵循无浮点 Canonical JSON 规则）"
         }
       },
       "error": {
-        "rust": "key must not be empty；首尾空白文案 key has surrounding whitespace",
-        "go": "key must not be empty；首尾空白文案 key has surrounding whitespace",
-        "ts": "key must not be empty；首尾空白文案 key has surrounding whitespace"
+        "rust": "key must not be empty；首尾空白文案 key has surrounding whitespace；超长文案 key exceeds 128 bytes",
+        "go": "key must not be empty；首尾空白文案 key has surrounding whitespace；超长文案 key exceeds 128 bytes",
+        "ts": "key must be a non-empty string without leading/trailing whitespace and at most 128 UTF-8 bytes"
       },
       "applies": [
         "rust",
@@ -554,11 +556,11 @@
         "ts"
       ],
       "sources": {
-        "rust": "crates/uvp-compiler/src/validate/mod.rs file_resource_key_issue",
-        "go": "uvp api/core/v0/file_resources.go ValidateFilePayloads（经 uvp pkg/compiler/input/enums.go 与 patch.go 调用）",
-        "ts": "packages/compiler/src/onchain/instructions/hooks.ts assertFileResources（on-chain 编译入口）"
+        "rust": "crates/uvp-compiler/src/validate/mod.rs file_resource_key_issue（MAX_STAGE_FILE_KEY_BYTES = 128）",
+        "go": "uvp api/core/v0/file_resources.go ValidateFilePayloads（MaxFileKeyBytes = 128；经 uvp pkg/compiler/input/enums.go 与 patch.go 调用）",
+        "ts": "packages/compiler/src/onchain/instructions/hooks.ts assertFileResources（复用 @uvp-eth/protocol-bindings stageFileKeyIssue，≤128 UTF-8 字节）"
       },
-      "ruling": "fileResources 统一为不透明非空合法 JSON 映射，不要求对象形态或 fileType；键名必须非空且无首尾空白；非空 fileResources 纳入定义逻辑指纹（遵循无浮点 Canonical JSON 规则）。cloud 与 chain target 同口径。"
+      "ruling": "fileResources 统一为不透明非空合法 JSON 映射，不要求对象形态或 fileType；键名必须非空、无首尾空白且 ≤128 UTF-8 字节；非空 fileResources 纳入定义逻辑指纹（遵循无浮点 Canonical JSON 规则）。cloud 与 chain target 同口径。"
     },
     {
       "id": "stage-entries-max-count",

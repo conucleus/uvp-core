@@ -32,9 +32,9 @@ pub use parser::{parse_hook, parse_hook_expr_with_spans, ParseHookOutput, ParseH
 pub use rpn::{
     evaluate_dock_window, evaluate_dock_window_request, evaluate_dock_window_wire_json,
     evaluate_hook, evaluate_hook_request, evaluate_hook_wire_json, evaluate_rpn_rule,
-    evaluate_rpn_rule_request, evaluate_rpn_rule_wire_json, EvaluatedAstNode, RpnError,
-    RpnErrorPayload, RpnEvalRequest, RpnEvalResult, RpnInstruction, RpnSignalFact,
-    MAX_HOOK_DELAY_SECONDS, MAX_INSTRUCTION_DEPTH,
+    evaluate_rpn_rule_request, evaluate_rpn_rule_wire_json, validate_rpn_shape, EvaluatedAstNode,
+    RpnError, RpnErrorPayload, RpnEvalRequest, RpnEvalResult, RpnInstruction, RpnShapeOp,
+    RpnSignalFact, RpnValidationMode, MAX_HOOK_DELAY_SECONDS, MAX_INSTRUCTION_DEPTH,
 };
 
 #[cfg(test)]

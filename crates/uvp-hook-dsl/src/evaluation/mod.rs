@@ -494,10 +494,15 @@ fn eval_expr(
             let mut waits = Vec::new();
             let mut needs_more = false;
             let mut min_expires: Option<DateTime<Utc>> = None;
+            let mut first_impossible: Option<InternalEval> = None;
             for term in terms {
                 let evaluated = eval_expr(term, source, signals, now)?;
                 match evaluated.state {
-                    EvalState::Impossible => return Ok(evaluated),
+                    EvalState::Impossible => {
+                        if first_impossible.is_none() {
+                            first_impossible = Some(evaluated);
+                        }
+                    }
                     EvalState::NeedsMore => needs_more = true,
                     EvalState::Wait => {
                         if let Some(ready_at) = evaluated.ready_at {
@@ -513,16 +518,19 @@ fn eval_expr(
                             .expires_at
                             .is_some_and(|expires_at| expires_at <= now)
                         {
-                            return Ok(InternalEval {
-                                state: EvalState::Impossible,
-                                anchors: Vec::new(),
-                                ready_at: None,
-                                expires_at: None,
-                                reason: Some(format!(
-                                    "decaying veto expired: {}",
-                                    normalize_tight(term)
-                                )),
-                            });
+                            if first_impossible.is_none() {
+                                first_impossible = Some(InternalEval {
+                                    state: EvalState::Impossible,
+                                    anchors: Vec::new(),
+                                    ready_at: None,
+                                    expires_at: None,
+                                    reason: Some(format!(
+                                        "decaying veto expired: {}",
+                                        normalize_tight(term)
+                                    )),
+                                });
+                            }
+                            continue;
                         }
                         anchors.extend(evaluated.anchors);
                         min_expires = [min_expires, evaluated.expires_at]
@@ -531,6 +539,9 @@ fn eval_expr(
                             .min();
                     }
                 }
+            }
+            if let Some(impossible) = first_impossible {
+                return Ok(impossible);
             }
             if needs_more {
                 return Ok(InternalEval {

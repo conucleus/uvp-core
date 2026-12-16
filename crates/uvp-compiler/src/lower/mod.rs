@@ -61,10 +61,15 @@ pub(crate) fn normalize_platform_value(platform: &uvp_model::ZhixuPlatform) -> R
 pub(crate) fn build_selected_stage_bindings(
     entries: &[StageEntry],
     stage_ids: &BTreeSet<String>,
-) -> Result<Vec<Value>> {
+) -> (Vec<Value>, Vec<String>) {
     let mut bindings = Vec::new();
     let mut issues = Vec::new();
     let mut seen = BTreeSet::new();
+    let birth_stage_ids: BTreeSet<&str> = entries
+        .iter()
+        .filter(|entry| entry.stage.has_trigger())
+        .map(|entry| entry.stage_identifier.as_str())
+        .collect();
     for entry in entries {
         for target in &entry.stage.selected_stages {
             if target == &entry.stage_identifier {
@@ -77,6 +82,13 @@ pub(crate) fn build_selected_stage_bindings(
             if !stage_ids.contains(target) {
                 issues.push(format!(
                     "{}.selectedStages references unknown stage {}",
+                    entry.stage_identifier, target
+                ));
+                continue;
+            }
+            if birth_stage_ids.contains(target.as_str()) {
+                issues.push(format!(
+                    "{}.selectedStages must not reference birth stage {} (trigger stages require a static executor and cannot be dynamically assigned or patched)",
                     entry.stage_identifier, target
                 ));
                 continue;
@@ -95,9 +107,6 @@ pub(crate) fn build_selected_stage_bindings(
             }));
         }
     }
-    if !issues.is_empty() {
-        return Err(CompilerError::Issues(issues.join("; ")));
-    }
     bindings.sort_by(|left, right| {
         value_str(left, "selectorStageIdentifier")
             .cmp(value_str(right, "selectorStageIdentifier"))
@@ -106,7 +115,7 @@ pub(crate) fn build_selected_stage_bindings(
                     .cmp(value_str(right, "targetStageIdentifier")),
             )
     });
-    Ok(bindings)
+    (bindings, issues)
 }
 
 pub(crate) fn parse_hook_for_profile(

@@ -38,14 +38,19 @@ ABS_OUT=$(CDPATH= cd -- "$OUT_DIR" && pwd)
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/uvp-core-pkg.XXXXXX")
 trap 'rm -rf "$WORK_DIR"' EXIT
 
+reject_degraded_fingerprint() {
+	artifact="$1"
+	if [ -f "$artifact" ] && grep -aq "no-git-" "$artifact"; then
+		echo "package-release: refusing to package $artifact with degraded no-git-* fingerprint (set UVP_FFI_GIT_REV)" >&2
+		exit 1
+	fi
+}
+
 # 1. Build & package FFI (libuvp_ffi + uvp_core.h + uvp-mc)
 FFI_STAGE="$WORK_DIR/ffi"
 "$SCRIPT_DIR/stage-ffi.sh" "$FFI_STAGE"
 for dylib in "$FFI_STAGE/lib"/libuvp_ffi.so "$FFI_STAGE/lib"/libuvp_ffi.dylib; do
-	if [ -f "$dylib" ] && grep -aq "no-git-" "$dylib"; then
-		echo "package-release: refusing to package $dylib with degraded no-git-* fingerprint (set UVP_FFI_GIT_REV)" >&2
-		exit 1
-	fi
+	reject_degraded_fingerprint "$dylib"
 done
 cargo build --release --manifest-path "$UVP_CORE_DIR/Cargo.toml" -p uvp-mc
 mkdir -p "$FFI_STAGE/bin"
@@ -73,6 +78,7 @@ if [ "$WITH_NODE" -eq 1 ]; then
 		"$UVP_CORE_DIR/crates/uvp-node/index.d.ts" \
 		"$UVP_CORE_DIR/crates/uvp-node/uvp_node.node" \
 		"$NODE_STAGE/"
+	reject_degraded_fingerprint "$NODE_STAGE/uvp_node.node"
 	tar -C "$NODE_STAGE" -czf "$ABS_OUT/uvp-node-$TARGET.tar.gz" .
 	echo "packaged $ABS_OUT/uvp-node-$TARGET.tar.gz"
 fi
@@ -82,6 +88,7 @@ if [ "$WITH_WASM" -eq 1 ]; then
 	WASM_STAGE="$WORK_DIR/wasm"
 	mkdir -p "$WASM_STAGE"
 	wasm-pack build "$UVP_CORE_DIR/crates/uvp-wasm" --target web --out-dir "$WASM_STAGE"
+	reject_degraded_fingerprint "$WASM_STAGE/uvp_wasm_bg.wasm"
 	rm -f "$WASM_STAGE/.gitignore" "$WASM_STAGE/package.json" "$WASM_STAGE/README.md"
 	tar -C "$WASM_STAGE" -czf "$ABS_OUT/uvp-wasm.tar.gz" .
 	echo "packaged $ABS_OUT/uvp-wasm.tar.gz"

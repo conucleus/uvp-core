@@ -108,15 +108,15 @@ pub(crate) fn validate_shared_definition(
         .iter()
         .map(|entry| entry.stage_identifier.clone())
         .collect::<BTreeSet<_>>();
-    let selected_stage_bindings = build_selected_stage_bindings(&stage_entries, &stage_ids)?;
+    let (selected_stage_bindings, mut validation_issues) =
+        build_selected_stage_bindings(&stage_entries, &stage_ids);
 
-    let mut validation_issues = Vec::new();
     validation_issues.extend(validate_stage_executors(
         &stage_entries,
         &selected_stage_bindings,
     ));
     validation_issues.extend(validate_stage_triggers(&stage_entries));
-    validation_issues.extend(validate_receive_signal_keys(&stage_entries));
+    validation_issues.extend(validate_receive_signal_keys(&stage_entries, profile));
     validation_issues.extend(validate_receive_signal_references(&stage_entries, profile));
     if !validation_issues.is_empty() {
         return Err(CompilerError::Issues(join_issues_bounded(
@@ -502,7 +502,10 @@ pub(crate) fn validate_signal_references(
     validate_hook_dependency_references(hook, path, &catalog)
 }
 
-pub(crate) fn validate_receive_signal_keys(entries: &[StageEntry]) -> Vec<String> {
+pub(crate) fn validate_receive_signal_keys(
+    entries: &[StageEntry],
+    profile: Profile,
+) -> Vec<String> {
     let mut issues = Vec::new();
     for entry in entries {
         for hook_name in entry.stage.receive_signals.keys() {
@@ -522,6 +525,23 @@ pub(crate) fn validate_receive_signal_keys(entries: &[StageEntry]) -> Vec<String
                     "{}.receiveSignals.{hook_name} is invalid: key must be 1-36 bytes and must not contain '.', '#' or whitespace",
                     entry.stage_identifier
                 ));
+            }
+        }
+        if profile == Profile::EvmStrict {
+            for signal in &entry.stage.send_signals {
+                if !signal.trigger {
+                    continue;
+                }
+                let bare_name = match signal.name.split_once('.') {
+                    Some((prefix, bare)) if prefix == entry.stage_identifier => bare,
+                    _ => signal.name.as_str(),
+                };
+                if entry.stage.receive_signals.contains_key(bare_name) {
+                    issues.push(format!(
+                        "{}.receiveSignals.{bare_name} collides with trigger signal {:?} in the same stage (EvmStrict lowers both into the same <stage>#<signal> hook namespace)",
+                        entry.stage_identifier, signal.name
+                    ));
+                }
             }
         }
     }
