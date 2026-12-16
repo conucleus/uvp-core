@@ -23,7 +23,7 @@
 - 覆盖对象：`kind: Zhixu`（核心秩序定义），以及作为双轨共享外围控制器规格的 `kind: Dock`（由 `uvp-core analyzeDock` 解析为 `uvp.dock.v1`，协议内核无 `supplierType: dock` / 内核态 `dock_link`，见 §7）。云轨另有运行时注册对象 `kind: Supplier`（形态与机制见 `uvp-cloud.md`）；链上轨道没有 `Supplier` 顶层对象——供应商档案、KYC/KYB、handler、能力标签与审核材料都是联邦 Store 链下数据（法务/合规背书与吊销分别由链下独立联邦 Store/CA 层与链上 `UVPComplianceAnchor` 承载），链上只有无许可、无 owner、无状态机的 2 态 `UVPIdentityRegistry` 记录的永久 1:1 `SID ↔ account` 绑定（SID 为 UUID 编码的 `bytes32`，自注册或经 EIP-712/EIP-1271 代付自注册后即刻永久生效，无 `pending/suspended/revoked` 状态机，见 `uvp-chain.md` 与 `docs/engineering/supplier-identity-model.md`）。
 - 编译器注册类型为：`apiVersion: uvp/v0` + `kind: Zhixu`（大小写敏感）。
 - 产物版本：本册对应同一语义批的中性分析与产物面为 `uvp.zhixuAnalysis.v1`（定义级分析）、`uvp.cloudAst.v1`（云侧 hook AST）、`uvp.cloudArtifact.v1`（云侧编译产物）、`uvp.hookPlan.v1`（链侧 hook plan）与 `uvp.onchainHookPlan.v1`（链上注册产物）；同一语义只存在当前版本。
-- 编译器请求面：默认 target 为 `analyze`（共享校验 + 完整 hook IR：stages/hooks 的 `rawExpression`、`normalizedExpression`、AST 与 `dependencies`，出生信号集，EvmStrict `signalCapabilities` 与 admissions 表达式/AST）；另有 `cloud`/`cloud_db`（云轨产物）。链侧 `hook_plan` lowering 归链轨 TS 编译器，本仓不再产出 legacy 产物。
+- 编译器请求面：通过 `profile` 参数选择编译校验档（默认链轨严格档，兼容云轨兼容档），输出共享校验与完整 hook IR（stages/hooks 的 `rawExpression`、`normalizedExpression`、AST 与 `dependencies`，出生信号集，`signalCapabilities` 与 admissions 表达式/AST）；链侧 `hook_plan` lowering 归链轨 TS 编译器，云侧产物装配归云轨引擎，本仓不再保留已移除的 `target: analyze/cloud/cloud_db` 旧接口。
 - 证据正文不进语言层裁决；各轨存储边界（链上只应保存状态、哈希、metadata URI、签名、权限和事件）见实现层文档。
 - 示例来源是冻结的中性示例域（白皮书四原型 + 水果加工演示域）；产品层词表不进入本册。
 
@@ -292,7 +292,7 @@ buyer::b.cmp & ~((a.cmp +5s) +10s)      # 否决位操作数内禁止嵌套延�
 
 ### 5.5 否定位延时负门 `B & ~(A+duration)`
 
-在 hook 位置（`receiveSignals`）下，`~` 的操作数为延时表达式（衰减否决位）当且仅当该 `~(…)` 是 `&` 的直接子项时合法；根位、`|` 分支位、`~` 操作数（双重否定）、延时操作数内一律编译期拒绝，报错写明位置要求。禁用不是词表洁癖：否决位的就绪会衰减（内层成熟即翻假），而延时的成熟是永久的——外层延时若锚在已过期的否决上，到期重评会把早已翻假的否决当真放行。
+在 hook 位置（`receiveSignals`）下，`~` 的操作数为延时表达式（衰减否决位）当且仅当该 `~(…)` 是 `&` 的直接子项时合法；根位、`|` 分支位、`~` 操作数（双重否定）、延时操作数内一律编译期拒绝，报错写明位置要求。此外，衰减否决位内部延时操作数中亦禁止包含任何否定 `~`（例如 `~((A & ~B) + 5s)` 触发 `NegationInsideVetoDelay` 拒绝，钩子位与适格位同闸）。禁用不是词表洁癖：否决位的就绪会衰减（内层成熟即翻假），而延时的成熟是永久的——外层延时若锚在已过期的否决上，到期重评会把早已翻假的否决当真放行。
 
 链上单合约 Pull 模型在编译器侧按 `hooksRoot` 承诺合法指令计划；运行期核心 `UVPHookEvaluator` 仅校验指令栈形、规模界限（指令数 ≤ 96、唯一信号 ≤ 64、Delay 节点 ≤ 8）与单段延时上限（非法指令计划一律 revert `InvalidInstruction`，见 `uvp-chain.md`），不重复运行 `UVPInstructionValidator`（嵌套延时、无锚延时与 `~` 位置约束由双轨编译器静态把关；`UVPInstructionValidator` 仅用于外围 `UVPDockSupplier`，绕过编译器的手工 plan 属 `cross-track-matrix.md` §2「手工 plan 作者自负」）。
 
@@ -302,7 +302,7 @@ buyer::b.cmp & ~((a.cmp +5s) +10s)      # 否决位操作数内禁止嵌套延�
 - A 在案未熟：`~(A+duration)` 此刻成立，放行，有效期至 `A+duration`——此后内层翻就绪、否决位翻 cxl；
 - A 已熟（成熟边界含端点）：否决成立，所在 `&` 判 cxl。
 
-求值输出的 `expiresAt`/链上求值格的 `dueAt` 承载上述有效期（仅就绪态携带，0=无期限）。它只是元数据，不进调度：`&` 组合对就绪成员取最紧有效期；`|` 存在多个就绪分支时，锚点仍按「有锚胜无锚、双有锚取早、平局取左」选择，而 `expiresAt` 按析取语义独立合并——任一就绪分支无期限（`None`/0）则整体无期限，否则取全部就绪分支有效期的最大值（可交换且不过早截断）。调度只为"变真"设闹钟、衰减永不为"变假"唤醒；回放 oracle 与云轨求值器同形。
+求值输出的 `expiresAt`/链上求值格的 `dueAt` 承载上述有效期（仅未锁存的就绪态携带，0=无期限；一旦钩子或 Dock 窗口已作为终态永久锁存为 `Ready`，衰减窗口已永久关闭，输出 `expiresAt`/`dueAt` 统一清零为 `None`/0）。它只是元数据，不进调度：`&` 组合对就绪成员取最紧有效期；`|` 存在多个就绪分支时，锚点仍按「有锚胜无锚、双有锚取早、平局取左」选择，而 `expiresAt` 按析取语义独立合并——任一就绪分支无期限（`None`/0）则整体无期限，否则取全部就绪分支有效期的最大值（可交换且不过早截断）。调度只为"变真"设闹钟、衰减永不为"变假"唤醒；回放 oracle 与云轨求值器同形。
 
 ### 5.6 两个消费位：钩子位与适格位
 

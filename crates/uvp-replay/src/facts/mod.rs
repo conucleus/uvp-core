@@ -36,6 +36,8 @@ pub(crate) struct OracleOrderState {
     pub(crate) zhixu_id: String,
     pub(crate) order_id: String,
     pub(crate) signals: BTreeMap<String, Value>,
+    pub(crate) signal_arrival_seq: BTreeMap<String, u32>,
+    pub(crate) next_signal_seq: u32,
     pub(crate) hook_statuses: BTreeMap<String, HookRuntime>,
     pub(crate) birth_signal: Option<BirthSignalRecord>,
 }

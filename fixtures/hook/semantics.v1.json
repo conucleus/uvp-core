@@ -1,7 +1,7 @@
 {
   "schemaVersion": "uvp.hookSemanticsCorpus.v1",
   "semanticVersion": "uvp.semantic.v1",
-  "specRef": "docs/specs/subscription-mint-spec.md",
+  "specRef": "docs/zhixu-dsl-grammar.md",
   "wikiRefs": [
     "uvp-wiki/wiki/concepts/core/hook.md",
     "uvp-wiki/wiki/concepts/core/signal.md",

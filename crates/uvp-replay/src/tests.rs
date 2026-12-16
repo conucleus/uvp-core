@@ -21,7 +21,7 @@ fn or_combination_keeps_earliest_anchor() {
 #[test]
 fn or_ready_winner_keeps_own_anchor_without_waiting_branch() {
     let order = order_with_signals(&[
-        ("0x50", "1970-01-01T00:16:40.000Z"),
+        ("0x50", "1970-01-01T00:00:40.000Z"),
         ("0x51", "1970-01-01T00:00:10.000Z"),
     ]);
     let ready_then_wait = vec![
@@ -33,7 +33,7 @@ fn or_ready_winner_keeps_own_anchor_without_waiting_branch() {
     let combined =
         evaluate_instructions(&order, &ready_then_wait, "1970-01-01T00:00:50.000Z").unwrap();
     assert_eq!(combined.state, EvalState::Ready);
-    assert_eq!(combined.anchor_at, Some(1000));
+    assert_eq!(combined.anchor_at, Some(40));
 
     let wait_then_ready = vec![
         json!({"op": "SIGNAL", "signalKey": "0x51"}),
@@ -44,7 +44,7 @@ fn or_ready_winner_keeps_own_anchor_without_waiting_branch() {
     let combined =
         evaluate_instructions(&order, &wait_then_ready, "1970-01-01T00:00:50.000Z").unwrap();
     assert_eq!(combined.state, EvalState::Ready);
-    assert_eq!(combined.anchor_at, Some(1000));
+    assert_eq!(combined.anchor_at, Some(40));
 }
 
 #[test]

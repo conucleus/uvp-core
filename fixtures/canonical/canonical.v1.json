@@ -3,12 +3,12 @@
   "authority": "uvp-core uvp-ir::canonical_stringify (serde_json integer number identity; float-form literals rejected at the authority)",
   "consumers": [
     "uvp-core uvp-ir::canonical_stringify is authoritative for every expectCanonical case: Rust accepts integer literals within the IEEE-754 safe-integer range (-(2^53-1)..=(2^53-1)) and emits them bare, and rejects unsafe integers and floats loudly.",
-    "uvp-protocol packages/compiler canonical.ts must reproduce every expectCanonical case byte-for-byte and reject every expectReject case with an equivalent single rejection face (both float-form literals and integers outside ±(2^53-1))."
+    "uvp-eth/uvp-protocol/packages/protocol-bindings/src/canonical-json.ts must reproduce every expectCanonical case byte-for-byte and reject non-integral floats and integers outside ±(2^53-1) (note: JS JSON.parse collapses integral float spellings such as 100.0/1e2 to integer Number before canonicalization; see uvp-eth/docs/engineering/known-issues.md 10.80)."
   ],
   "rules": [
     "The canonical hash-preimage vocabulary is closed over IEEE-754 safe integers (-(2^53-1)..=(2^53-1)): number literals without '.' or 'e' within safe range canonicalize bare, without a decimal point.",
     "Integers outside ±(2^53-1) (e.g. 9007199254740993) are rejected outright by both Rust and TS to prevent cross-language fingerprint drift.",
-    "Float-form number literals are rejected outright by both tracks: any f64 payload — integral floats (100.0), fractions (1.5), exponent spellings (1e2, 2.5e-8, 1e300), and negative zero (-0.0) — fails loudly at the authoritative canonicalizer, listing the offending token. Cross-language float formatting (ryu vs JS Number->String) carries no byte-for-byte alignment obligation; the single rejection face lives in the Rust authority.",
+    "Float-form number literals are rejected outright at the Rust authority (uvp-ir::canonical_stringify): any f64 payload — integral floats (100.0), fractions (1.5), exponent spellings (1e2, 2.5e-8, 1e300), and negative zero (-0.0) — fails loudly at the authoritative canonicalizer, listing the offending token. In TypeScript (protocol-bindings/src/canonical-json.ts), non-integral floats and unsafe integers are rejected identically, while JS JSON.parse collapses integral float spellings (100.0, 1e2) to integer Number prior to canonicalization (documented engineering boundary in known-issues.md 10.80). Cross-language float formatting (ryu vs JS Number->String) carries no byte-for-byte alignment obligation.",
     "Object keys sort by code point; arrays keep order."
   ],
   "cases": [

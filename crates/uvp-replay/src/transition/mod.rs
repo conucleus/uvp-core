@@ -126,9 +126,23 @@ pub(crate) fn record_signal_submitted(
         "senderId": value_str(event, "senderId")?,
         "submittedAt": submitted_at,
     });
-    if let Some(seq) = signal_seq {
-        signal_record["signalSeq"] = json!(seq);
-    }
+    let effective_seq = match signal_seq {
+        Some(seq) => {
+            signal_record["signalSeq"] = json!(seq);
+            order.next_signal_seq = order.next_signal_seq.max(seq);
+            seq
+        }
+        None => {
+            let next = order.next_signal_seq.checked_add(1).ok_or_else(|| {
+                ReplayError::Message("replay fallback signalSeq overflowed u32".to_string())
+            })?;
+            order.next_signal_seq = next;
+            next
+        }
+    };
+    order
+        .signal_arrival_seq
+        .insert(signal_key.clone(), effective_seq);
     order.signals.insert(signal_key.clone(), signal_record);
 
     if birth_channel {
@@ -184,7 +198,10 @@ pub(crate) fn evaluate_instructions(
             ChainInstruction::Signal(raw) => {
                 let signal_key = value_str(raw, "signalKey")?;
                 let submitted_at = match order.signals.get(signal_key) {
-                    Some(signal) => Some(seconds_from_iso(value_str(signal, "submittedAt")?)?),
+                    Some(signal) => {
+                        let ts = seconds_from_iso(value_str(signal, "submittedAt")?)?;
+                        (ts <= eval_at_secs).then_some(ts)
+                    }
                     None => None,
                 };
                 RpnStackOp::Signal { submitted_at }
@@ -249,8 +266,13 @@ fn parse_optional_signal_seq(event: &Value) -> Result<Option<u32>> {
         None | Some(Value::Null) => Ok(None),
         Some(value) => {
             let raw = value.as_u64().ok_or_else(|| {
-                ReplayError::Message("signalSeq must be a non-negative integer".to_string())
+                ReplayError::Message("signalSeq must be a positive integer (>= 1)".to_string())
             })?;
+            if raw == 0 {
+                return Err(ReplayError::Message(
+                    "signalSeq must be greater than zero".to_string(),
+                ));
+            }
             u32::try_from(raw)
                 .map(Some)
                 .map_err(|_| ReplayError::Message(format!("signalSeq {raw} out of u32 range")))
@@ -382,7 +404,7 @@ pub(crate) fn evaluate_orders(
 
         let mut signal_facts = Vec::with_capacity(order.signals.len());
         let mut max_submitted_at: u64 = 0;
-        for signal in order.signals.values() {
+        for (signal_key, signal) in &order.signals {
             let submitted_at_i64 = seconds_from_iso(value_str(signal, "submittedAt")?)?;
             let submitted_at = u64::try_from(submitted_at_i64).map_err(|_| {
                 ReplayError::Message(format!(
@@ -390,11 +412,13 @@ pub(crate) fn evaluate_orders(
                 ))
             })?;
             max_submitted_at = max_submitted_at.max(submitted_at);
+            let signal_seq = parse_optional_signal_seq(signal)?
+                .or_else(|| order.signal_arrival_seq.get(signal_key).copied());
             signal_facts.push(RpnSignalFact {
                 source_id: value_str(signal, "sourceId")?.to_string(),
                 signal_id: value_str(signal, "signalId")?.to_string(),
                 submitted_at,
-                signal_seq: parse_optional_signal_seq(signal)?,
+                signal_seq,
             });
         }
         let eval_now = option_now.unwrap_or(max_submitted_at);

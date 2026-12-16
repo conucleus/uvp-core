@@ -89,6 +89,11 @@ pub enum RpnError {
         source_id: String,
         signal_id: String,
     },
+    #[error("signal fact ({source_id}, {signal_id}) signalSeq must be greater than zero")]
+    ZeroSignalSeq {
+        source_id: String,
+        signal_id: String,
+    },
     #[error("{op} requires {required} stack operand(s), found {available}")]
     StackUnderflow {
         op: &'static str,
@@ -143,6 +148,7 @@ impl RpnError {
             Self::ZeroSourceId => "ZERO_SOURCE_ID",
             Self::ZeroSignalId => "ZERO_SIGNAL_ID",
             Self::ZeroSignalTimestamp { .. } => "ZERO_SIGNAL_TIMESTAMP",
+            Self::ZeroSignalSeq { .. } => "ZERO_SIGNAL_SEQ",
             Self::StackUnderflow { .. } => "STACK_UNDERFLOW",
             Self::InvalidFinalStackDepth { .. } => "INVALID_FINAL_STACK_DEPTH",
             Self::InvalidArity { .. } => "INVALID_ARITY",
@@ -1225,7 +1231,7 @@ pub fn evaluate_hook(
         signals,
         now,
         RpnValidationMode::Hook { allow_delay: true },
-        false,
+        true,
     )
 }
 
@@ -1355,7 +1361,17 @@ fn build_fact_map_with_seq(
         if fact.submitted_at > now {
             continue;
         }
-        let event_key = (fact.submitted_at, fact.signal_seq.unwrap_or(1));
+        let signal_seq = match fact.signal_seq {
+            Some(0) => {
+                return Err(RpnError::ZeroSignalSeq {
+                    source_id: fact.source_id.clone(),
+                    signal_id: fact.signal_id.clone(),
+                });
+            }
+            Some(seq) => seq,
+            None => 1,
+        };
+        let event_key = (fact.submitted_at, signal_seq);
         let key = normalized_key(&fact.source_id, &fact.signal_id);
         map.entry(key)
             .and_modify(|existing: &mut (u64, u32)| {
