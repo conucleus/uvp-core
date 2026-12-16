@@ -66,6 +66,13 @@ pub fn lint_zhixu_json(request_json: String) -> Result<String> {
 }
 
 #[napi]
+pub fn derive_definition_fingerprint_json(zhixu_json: String) -> Result<String> {
+    run_json("deriveDefinitionFingerprintJson", || {
+        uvp_ir::derive_definition_fingerprint_json(&zhixu_json)
+    })
+}
+
+#[napi]
 pub fn version() -> String {
     uvp_hook_dsl::CORE_VERSION.to_string()
 }

@@ -424,16 +424,6 @@ impl RpnTimestamp for u64 {
     }
 }
 
-impl RpnTimestamp for i64 {
-    fn is_positive_delay(self) -> bool {
-        self > 0
-    }
-
-    fn checked_add_delay(self, delay: Self) -> Option<Self> {
-        self.checked_add(delay)
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RpnEvalValue<T> {
     pub state: EvalState,
@@ -468,32 +458,6 @@ pub enum RpnDelayEvalError<T> {
     NestedDelay,
     Unanchored,
     Overflow { anchor_at: T, delay_seconds: T },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RpnStackOp<T> {
-    Signal { submitted_at: Option<T> },
-    Not,
-    And { arity: usize },
-    Or { arity: usize },
-    Delay { delay_seconds: T },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RpnStackError<T> {
-    StackUnderflow {
-        op: &'static str,
-        required: usize,
-        available: usize,
-    },
-    InvalidArity {
-        op: &'static str,
-        arity: usize,
-    },
-    InvalidFinalStackDepth {
-        depth: usize,
-    },
-    Delay(RpnDelayEvalError<T>),
 }
 
 pub fn eval_signal_value<T: Copy>(submitted_at: Option<T>) -> RpnEvalValue<T> {
@@ -700,78 +664,6 @@ pub fn eval_or_values<T: Copy + Ord>(terms: &[RpnEvalValue<T>]) -> RpnEvalValue<
     } else {
         RpnEvalValue::needs_more()
     }
-}
-
-pub fn evaluate_rpn_ops<T: RpnTimestamp>(
-    ops: &[RpnStackOp<T>],
-    now: T,
-) -> std::result::Result<RpnEvalValue<T>, RpnStackError<T>> {
-    let mut stack: Vec<RpnEvalValue<T>> = Vec::with_capacity(ops.len());
-    for op in ops {
-        match *op {
-            RpnStackOp::Signal { submitted_at } => {
-                stack.push(eval_signal_value(submitted_at));
-            }
-            RpnStackOp::Not => {
-                let Some(operand) = stack.pop() else {
-                    return Err(RpnStackError::StackUnderflow {
-                        op: "NOT",
-                        required: 1,
-                        available: 0,
-                    });
-                };
-                stack.push(eval_not_value(operand));
-            }
-            RpnStackOp::Delay { delay_seconds } => {
-                let Some(operand) = stack.pop() else {
-                    return Err(RpnStackError::StackUnderflow {
-                        op: "DELAY",
-                        required: 1,
-                        available: 0,
-                    });
-                };
-                let delayed =
-                    eval_delay_value(operand, delay_seconds, now).map_err(RpnStackError::Delay)?;
-                stack.push(delayed);
-            }
-            RpnStackOp::And { arity } => {
-                if arity < 2 {
-                    return Err(RpnStackError::InvalidArity { op: "AND", arity });
-                }
-                if stack.len() < arity {
-                    return Err(RpnStackError::StackUnderflow {
-                        op: "AND",
-                        required: arity,
-                        available: stack.len(),
-                    });
-                }
-                let terms = stack.split_off(stack.len() - arity);
-                stack.push(eval_and_values(&terms, now));
-            }
-            RpnStackOp::Or { arity } => {
-                if arity < 2 {
-                    return Err(RpnStackError::InvalidArity { op: "OR", arity });
-                }
-                if stack.len() < arity {
-                    return Err(RpnStackError::StackUnderflow {
-                        op: "OR",
-                        required: arity,
-                        available: stack.len(),
-                    });
-                }
-                let terms = stack.split_off(stack.len() - arity);
-                stack.push(eval_or_values(&terms));
-            }
-        }
-    }
-    if stack.len() != 1 {
-        return Err(RpnStackError::InvalidFinalStackDepth { depth: stack.len() });
-    }
-    let mut top = stack[0];
-    if top.state == EvalState::Wait {
-        top.expires_at = None;
-    }
-    Ok(top)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

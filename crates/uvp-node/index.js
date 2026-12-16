@@ -10,5 +10,7 @@ export const replay = core.replay;
 export const replayCompiledHook = core.replayCompiledHook;
 export const lintHook = core.lintHook;
 export const lintZhixu = core.lintZhixu;
+export const deriveDefinitionFingerprint = core.deriveDefinitionFingerprint;
+export const deriveDefinitionFingerprintJson = core.deriveDefinitionFingerprintJson;
 export const version = core.version;
 export const buildFingerprint = core.buildFingerprint;

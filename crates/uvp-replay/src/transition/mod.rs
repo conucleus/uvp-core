@@ -1,10 +1,9 @@
 //! 状态迁移：原生 Pull 模型的信号事实落账、准入/出生一致性校验与
-//! 委托给 `uvp-hook-dsl::rpn::evaluate_hook` 单一源的全量无状态求值。
+//! 委托给 `uvp-hook-dsl::rpn` 单一源的全量无状态求值。
 
 use serde_json::{json, Value};
 use uvp_hook_dsl::rpn::{
-    evaluate_hook as evaluate_rpn_hook, evaluate_rpn_ops, RpnDelayEvalError, RpnEvalValue,
-    RpnInstruction, RpnSignalFact, RpnStackError, RpnStackOp,
+    evaluate_hook as evaluate_rpn_hook, evaluate_rpn_rule, RpnInstruction, RpnSignalFact,
 };
 use uvp_hook_dsl::EvalState;
 
@@ -89,12 +88,25 @@ pub(crate) fn record_signal_submitted(
                         "chain oracle admission for {signal_id} missing instructions"
                     ))
                 })?;
-            let evaluated = evaluate_instructions(order, instructions, submitted_at)?;
+            let admission_label = admission
+                .get("admissionId")
+                .and_then(Value::as_str)
+                .unwrap_or(&signal_key);
+            let eval_at_secs_i64 = seconds_from_iso(submitted_at)?;
+            let eval_at_secs = u64::try_from(eval_at_secs_i64).map_err(|_| {
+                ReplayError::Message(format!(
+                    "replay signal submittedAt {eval_at_secs_i64} must be non-negative"
+                ))
+            })?;
+            let (signal_facts, _) = collect_signal_facts(order)?;
+            let rpn_instructions = build_rpn_instructions(admission_label, instructions, true)?;
+            let evaluated = evaluate_rpn_rule(&rpn_instructions, &signal_facts, eval_at_secs)
+                .map_err(|err| {
+                    ReplayError::Message(format!(
+                        "admission {admission_label} evaluation failed: {err}"
+                    ))
+                })?;
             if evaluated.state != EvalState::Ready {
-                let admission_label = admission
-                    .get("admissionId")
-                    .and_then(Value::as_str)
-                    .unwrap_or(&signal_key);
                 mismatches.push(json!({
                     "hook": format!("{plan_id}::{order_id}::{admission_label}"),
                     "occurrence": 0,
@@ -175,82 +187,6 @@ fn order_trigger_kind(hook: &Value) -> Result<&str> {
     }
 }
 
-pub(crate) fn evaluate_instructions(
-    order: &OracleOrderState,
-    instructions: &[Value],
-    now: &str,
-) -> Result<RpnEvalValue<i64>> {
-    let eval_at_secs = seconds_from_iso(now)?;
-    let parsed = parse_chain_instructions(instructions)?;
-    let mut ops = Vec::with_capacity(parsed.len());
-    for instruction in parsed {
-        let op = match instruction {
-            ChainInstruction::Signal(raw) => {
-                let signal_key = value_str(raw, "signalKey")?;
-                let submitted_at = match order.signals.get(signal_key) {
-                    Some(signal) => {
-                        let ts = seconds_from_iso(value_str(signal, "submittedAt")?)?;
-                        (ts <= eval_at_secs).then_some(ts)
-                    }
-                    None => None,
-                };
-                RpnStackOp::Signal { submitted_at }
-            }
-            ChainInstruction::Not => RpnStackOp::Not,
-            ChainInstruction::Delay { delay_seconds } => RpnStackOp::Delay { delay_seconds },
-            ChainInstruction::And { arity } => RpnStackOp::And { arity },
-            ChainInstruction::Or { arity } => RpnStackOp::Or { arity },
-        };
-        ops.push(op);
-    }
-    evaluate_rpn_ops_for_replay(&ops, eval_at_secs)
-}
-
-pub(crate) fn evaluate_rpn_ops_for_replay(
-    ops: &[RpnStackOp<i64>],
-    now_secs: i64,
-) -> Result<RpnEvalValue<i64>> {
-    evaluate_rpn_ops(ops, now_secs).map_err(map_rpn_stack_error)
-}
-
-fn map_rpn_stack_error(err: RpnStackError<i64>) -> ReplayError {
-    match err {
-        RpnStackError::StackUnderflow {
-            op,
-            required: 1,
-            available: 0,
-        } => ReplayError::Message(format!(
-            "malformed instruction plan: {op} requires one operand on the stack"
-        )),
-        RpnStackError::StackUnderflow {
-            op,
-            required,
-            available,
-        } => ReplayError::Message(format!(
-            "malformed instruction plan: {op} requires {required} operands but {available} remain"
-        )),
-        RpnStackError::InvalidArity { op, .. } => ReplayError::Message(format!(
-            "malformed instruction plan: {op} arity must be at least 2"
-        )),
-        RpnStackError::InvalidFinalStackDepth { depth } => ReplayError::Message(format!(
-            "malformed instruction plan: expected exactly one result value, found {depth}"
-        )),
-        RpnStackError::Delay(RpnDelayEvalError::NonPositiveDelay) => ReplayError::Message(
-            "malformed instruction plan: DELAY delaySeconds must be positive".to_string(),
-        ),
-        RpnStackError::Delay(RpnDelayEvalError::Unanchored) => ReplayError::Message(
-            "malformed instruction plan: DELAY requires a positively anchored operand (no positive anchor)".to_string(),
-        ),
-        RpnStackError::Delay(RpnDelayEvalError::Overflow { .. }) => ReplayError::Message(
-            "delay computation overflows the replay timestamp range".to_string(),
-        ),
-        RpnStackError::Delay(RpnDelayEvalError::NestedDelay) => ReplayError::Message(
-            "malformed instruction plan: DELAY requires a non-waiting operand (nested delay)"
-                .to_string(),
-        ),
-    }
-}
-
 fn parse_optional_signal_seq(event: &Value) -> Result<Option<u32>> {
     match event.get("signalSeq") {
         None | Some(Value::Null) => Ok(None),
@@ -310,24 +246,68 @@ fn collect_trigger_hook_ids(plan: &Value, signal_key: &str, signal_id: &str) -> 
     Ok(trigger_hook_ids)
 }
 
-fn build_rpn_instructions(hook_id: &str, instructions: &[Value]) -> Result<Vec<RpnInstruction>> {
+fn collect_signal_facts(order: &OracleOrderState) -> Result<(Vec<RpnSignalFact>, u64)> {
+    let mut signal_facts = Vec::with_capacity(order.signals.len());
+    let mut max_submitted_at: u64 = 0;
+    for (signal_key, signal) in &order.signals {
+        let submitted_at_i64 = seconds_from_iso(value_str(signal, "submittedAt")?)?;
+        let submitted_at = u64::try_from(submitted_at_i64).map_err(|_| {
+            ReplayError::Message(format!(
+                "replay signal submittedAt {submitted_at_i64} must be non-negative"
+            ))
+        })?;
+        max_submitted_at = max_submitted_at.max(submitted_at);
+        let signal_seq = parse_optional_signal_seq(signal)?
+            .or_else(|| order.signal_arrival_seq.get(signal_key).copied());
+        let signal_id = value_str(signal, "signalId")?;
+        signal_facts.push(RpnSignalFact {
+            signal_id: signal_id.to_string(),
+            submitted_at,
+            signal_seq,
+        });
+        if signal_key != signal_id {
+            signal_facts.push(RpnSignalFact {
+                signal_id: signal_key.clone(),
+                submitted_at,
+                signal_seq,
+            });
+        }
+    }
+    Ok((signal_facts, max_submitted_at))
+}
+
+fn build_rpn_instructions(
+    label: &str,
+    instructions: &[Value],
+    allow_signal_key_fallback: bool,
+) -> Result<Vec<RpnInstruction>> {
     let parsed = parse_chain_instructions(instructions)?;
     let mut rpn = Vec::with_capacity(parsed.len());
     for instruction in parsed {
         let item = match instruction {
-            ChainInstruction::Signal(raw) => RpnInstruction::Signal {
-                signal_id: value_str(raw, "signalId")
-                    .map_err(|_| {
-                        ReplayError::Message(format!(
-                            "hook {hook_id} SIGNAL instruction missing signalId"
-                        ))
-                    })?
-                    .to_string(),
-                signal_name: raw
-                    .get("signalName")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
-            },
+            ChainInstruction::Signal(raw) => {
+                let signal_id = match value_str(raw, "signalId") {
+                    Ok(id) => id,
+                    Err(_) if allow_signal_key_fallback => value_str(raw, "signalKey")
+                        .map_err(|_| {
+                            ReplayError::Message(format!(
+                                "admission {label} SIGNAL instruction missing signalId/signalKey"
+                            ))
+                        })?,
+                    Err(_) => {
+                        return Err(ReplayError::Message(format!(
+                            "hook {label} SIGNAL instruction missing signalId"
+                        )));
+                    }
+                };
+                RpnInstruction::Signal {
+                    signal_id: signal_id.to_string(),
+                    signal_name: raw
+                        .get("signalName")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                }
+            }
             ChainInstruction::Not => RpnInstruction::Not,
             ChainInstruction::Delay { delay_seconds } => RpnInstruction::Delay {
                 delay_seconds: u64::try_from(delay_seconds).map_err(|_| {
@@ -372,24 +352,7 @@ pub(crate) fn evaluate_orders(
                 ReplayError::Message("chain oracle plan missing compiledHooks".to_string())
             })?;
 
-        let mut signal_facts = Vec::with_capacity(order.signals.len());
-        let mut max_submitted_at: u64 = 0;
-        for (signal_key, signal) in &order.signals {
-            let submitted_at_i64 = seconds_from_iso(value_str(signal, "submittedAt")?)?;
-            let submitted_at = u64::try_from(submitted_at_i64).map_err(|_| {
-                ReplayError::Message(format!(
-                    "replay signal submittedAt {submitted_at_i64} must be non-negative"
-                ))
-            })?;
-            max_submitted_at = max_submitted_at.max(submitted_at);
-            let signal_seq = parse_optional_signal_seq(signal)?
-                .or_else(|| order.signal_arrival_seq.get(signal_key).copied());
-            signal_facts.push(RpnSignalFact {
-                signal_id: value_str(signal, "signalId")?.to_string(),
-                submitted_at,
-                signal_seq,
-            });
-        }
+        let (signal_facts, max_submitted_at) = collect_signal_facts(order)?;
         let eval_now = option_now.unwrap_or(max_submitted_at);
 
         for hook in hooks {
@@ -400,7 +363,7 @@ pub(crate) fn evaluate_orders(
                 .ok_or_else(|| {
                     ReplayError::Message(format!("chain oracle hook {hook_id} missing instructions"))
                 })?;
-            let rpn_instructions = build_rpn_instructions(hook_id, instructions)?;
+            let rpn_instructions = build_rpn_instructions(hook_id, instructions, false)?;
             let evaluated = evaluate_rpn_hook(&rpn_instructions, &signal_facts, eval_now)
                 .map_err(|err| {
                     ReplayError::Message(format!("hook {hook_id} evaluation failed: {err}"))

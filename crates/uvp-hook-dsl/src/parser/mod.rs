@@ -72,6 +72,14 @@ pub fn parse_hook(req: ParseHookRequest) -> Result<ParseHookOutput> {
 pub(crate) const MAX_PARSE_DEPTH: usize = 120;
 const MAX_EXPRESSION_NESTING: usize = 58;
 
+fn expr_depth(expr: &Expr) -> usize {
+    match expr {
+        Expr::Signal(_) => 0,
+        Expr::Not(inner) | Expr::Delay { expr: inner, .. } => 1 + expr_depth(inner),
+        Expr::And(terms) | Expr::Or(terms) => 1 + terms.iter().map(expr_depth).max().unwrap_or(0),
+    }
+}
+
 pub(crate) fn validate_hook_name(hook_name: &str) -> Result<()> {
     if hook_name.trim().is_empty() || hook_name.len() > 36 {
         return Err(HookError::Message(
@@ -179,6 +187,11 @@ impl<'a> Parser<'a> {
                 "unexpected token at {}: {}",
                 self.index,
                 &self.input[self.index..]
+            )));
+        }
+        if expr_depth(&expr) > MAX_EXPRESSION_NESTING {
+            return Err(HookError::Message(format!(
+                "hook expression nesting exceeds the maximum depth of {MAX_EXPRESSION_NESTING}"
             )));
         }
         Ok(expr)

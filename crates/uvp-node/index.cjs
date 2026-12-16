@@ -1,5 +1,5 @@
 const { existsSync } = require("node:fs");
-const { dirname, join } = require("node:path");
+const { join } = require("node:path");
 
 const here = __dirname;
 const candidates = [
@@ -117,6 +117,25 @@ exports.lintHook = function lintHook(request) {
 
 exports.lintZhixu = function lintZhixu(request) {
   return invokeNative(native.lintZhixuJson, request);
+};
+
+exports.deriveDefinitionFingerprint = function deriveDefinitionFingerprint(definition) {
+  return invokeNative(native.deriveDefinitionFingerprintJson, definition);
+};
+
+exports.deriveDefinitionFingerprintJson = function deriveDefinitionFingerprintJson(zhixuJson) {
+  if (typeof zhixuJson !== "string") {
+    throw new UvpCoreValidationError("definition JSON must be a string", [
+      { message: "definition JSON must be a string" }
+    ]);
+  }
+  try {
+    return native.deriveDefinitionFingerprintJson(zhixuJson);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const code = /panicked:/i.test(message) ? "UVP_CORE_PANIC" : "UVP_CORE_ENGINE_ERROR";
+    throw new UvpCoreEngineError(message, { code, cause: err });
+  }
 };
 
 exports.version = function version() {

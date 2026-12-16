@@ -13,6 +13,7 @@ napi.workspace = true
 napi-derive.workspace = true
 uvp-compiler.workspace = true
 uvp-hook-dsl.workspace = true
+uvp-ir.workspace = true
 uvp-replay.workspace = true
 
 [build-dependencies]

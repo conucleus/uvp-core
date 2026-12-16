@@ -929,7 +929,11 @@ fn scan_multiline_flow_line(
         return;
     }
     let items = split_flow_items(current);
-    if current == trimmed && items.len() == 1 && items[0] == current {
+    if current == trimmed
+        && current.starts_with(['[', '{'])
+        && items.len() == 1
+        && items[0] == current
+    {
         return;
     }
     for item in items {
@@ -1124,13 +1128,40 @@ fn scan_yaml_value(
 }
 
 fn strip_flow_delimiters(fragment: &str) -> Option<&str> {
-    let wrapped = (fragment.starts_with('{') && fragment.ends_with('}'))
-        || (fragment.starts_with('[') && fragment.ends_with(']'));
-    if wrapped {
-        Some(&fragment[1..fragment.len() - 1])
-    } else {
-        None
+    let bytes = fragment.as_bytes();
+    if bytes.len() < 2 {
+        return None;
     }
+    let closing = match bytes[0] {
+        b'{' => b'}',
+        b'[' => b']',
+        _ => return None,
+    };
+    if bytes[bytes.len() - 1] != closing {
+        return None;
+    }
+    let mut quotes = QuoteState::default();
+    let mut depth = 0usize;
+    for (index, &byte) in bytes.iter().enumerate() {
+        if quotes.step(byte) {
+            continue;
+        }
+        match byte {
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return if index == bytes.len() - 1 && byte == closing {
+                        Some(&fragment[1..fragment.len() - 1])
+                    } else {
+                        None
+                    };
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn split_flow_items(inner: &str) -> Vec<&str> {

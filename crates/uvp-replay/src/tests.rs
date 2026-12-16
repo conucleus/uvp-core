@@ -2,52 +2,6 @@ use super::*;
 use serde_json::json;
 
 #[test]
-fn or_combination_keeps_earliest_anchor() {
-    let order = order_with_signals(&[
-        ("0x50", "1970-01-01T00:01:40.000Z"),
-        ("0x51", "1970-01-01T00:00:05.000Z"),
-    ]);
-    let instructions = vec![
-        json!({"op": "SIGNAL", "signalKey": "0x50"}),
-        json!({"op": "SIGNAL", "signalKey": "0x51"}),
-        json!({"op": "OR", "arity": 2}),
-    ];
-    let combined =
-        evaluate_instructions(&order, &instructions, "1970-01-01T00:02:00.000Z").unwrap();
-    assert_eq!(combined.state, EvalState::Ready);
-    assert_eq!(combined.anchor_at, Some(5));
-}
-
-#[test]
-fn or_ready_winner_keeps_own_anchor_without_waiting_branch() {
-    let order = order_with_signals(&[
-        ("0x50", "1970-01-01T00:00:40.000Z"),
-        ("0x51", "1970-01-01T00:00:10.000Z"),
-    ]);
-    let ready_then_wait = vec![
-        json!({"op": "SIGNAL", "signalKey": "0x50"}),
-        json!({"op": "SIGNAL", "signalKey": "0x51"}),
-        json!({"op": "DELAY", "delaySeconds": 100}),
-        json!({"op": "OR", "arity": 2}),
-    ];
-    let combined =
-        evaluate_instructions(&order, &ready_then_wait, "1970-01-01T00:00:50.000Z").unwrap();
-    assert_eq!(combined.state, EvalState::Ready);
-    assert_eq!(combined.anchor_at, Some(40));
-
-    let wait_then_ready = vec![
-        json!({"op": "SIGNAL", "signalKey": "0x51"}),
-        json!({"op": "DELAY", "delaySeconds": 100}),
-        json!({"op": "SIGNAL", "signalKey": "0x50"}),
-        json!({"op": "OR", "arity": 2}),
-    ];
-    let combined =
-        evaluate_instructions(&order, &wait_then_ready, "1970-01-01T00:00:50.000Z").unwrap();
-    assert_eq!(combined.state, EvalState::Ready);
-    assert_eq!(combined.anchor_at, Some(40));
-}
-
-#[test]
 fn retired_fan_in_hook_plan_fails_loudly_in_replay() {
     let retired_op = concat!("MER", "GE");
     let events = vec![
@@ -115,67 +69,6 @@ fn retired_fan_in_hook_plan_fails_loudly_in_replay() {
             .contains("unsupported chain-mode instruction"),
         "unexpected error: {error}"
     );
-}
-
-#[test]
-fn rejects_arity_exceeding_stack() {
-    let instructions = vec![
-        json!({"op": "SIGNAL", "signalKey": "0x50"}),
-        json!({"op": "AND", "arity": 2}),
-    ];
-    let error = evaluate_instructions(
-        &OracleOrderState::default(),
-        &instructions,
-        "2026-04-27T00:00:00Z",
-    )
-    .unwrap_err();
-    assert!(error.to_string().contains("requires 2 operands"));
-}
-
-#[test]
-fn rejects_leftover_stack_values() {
-    let instructions = vec![
-        json!({"op": "SIGNAL", "signalKey": "0x50"}),
-        json!({"op": "SIGNAL", "signalKey": "0x51"}),
-    ];
-    let error = evaluate_instructions(
-        &OracleOrderState::default(),
-        &instructions,
-        "2026-04-27T00:00:00Z",
-    )
-    .unwrap_err();
-    assert!(error.to_string().contains("exactly one result value"));
-}
-
-#[test]
-fn rejects_overflowing_delay_computation() {
-    let error = evaluate_rpn_ops_for_replay(
-        &[
-            RpnStackOp::Signal {
-                submitted_at: Some(i64::MAX),
-            },
-            RpnStackOp::Delay {
-                delay_seconds: 30 * 24 * 60 * 60,
-            },
-        ],
-        seconds_from_iso("2026-04-27T00:00:00Z").unwrap(),
-    )
-    .unwrap_err();
-    assert!(error
-        .to_string()
-        .contains("overflows the replay timestamp range"));
-}
-
-#[test]
-fn rejects_invalid_submitted_at() {
-    let mut order = OracleOrderState::default();
-    order.signals.insert(
-        "0x50".to_string(),
-        json!({"submittedAt": "not-a-timestamp"}),
-    );
-    let instructions = vec![json!({"op": "SIGNAL", "signalKey": "0x50"})];
-    let error = evaluate_instructions(&order, &instructions, "2026-04-27T00:00:00Z").unwrap_err();
-    assert!(error.to_string().contains("invalid chain oracle timestamp"));
 }
 
 #[test]
@@ -283,61 +176,6 @@ fn order_trigger_hook_with_delay_is_a_structural_error() {
         },
     )
     .expect("watcher hooks may carry DELAY");
-}
-
-#[test]
-fn epoch_zero_submission_is_a_real_anchor_for_delay() {
-    let mut order = OracleOrderState::default();
-    order.signals.insert(
-        "0x50".to_string(),
-        json!({"submittedAt": "1970-01-01T00:00:00.000Z"}),
-    );
-    let anchored = evaluate_instructions(
-        &order,
-        &[json!({"op": "SIGNAL", "signalKey": "0x50"})],
-        "1970-01-01T00:00:05.000Z",
-    )
-    .expect("signal value");
-    assert_eq!(anchored.anchor_at, Some(0));
-
-    let delayed = evaluate_instructions(
-        &order,
-        &[
-            json!({"op": "SIGNAL", "signalKey": "0x50"}),
-            json!({"op": "DELAY", "delaySeconds": 10}),
-        ],
-        "1970-01-01T00:00:05.000Z",
-    )
-    .expect("epoch-0 anchor must be usable by DELAY");
-    assert_eq!(delayed.state, EvalState::Wait);
-    assert_eq!(delayed.ready_at, Some(10));
-
-    let error = evaluate_instructions(
-        &OracleOrderState::default(),
-        &[
-            json!({"op": "SIGNAL", "signalKey": "0x50"}),
-            json!({"op": "NOT"}),
-            json!({"op": "DELAY", "delaySeconds": 10}),
-        ],
-        "2026-04-27T00:00:00Z",
-    )
-    .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("DELAY requires a positively anchored operand"),
-        "{error}"
-    );
-}
-
-fn order_with_signals(signals: &[(&str, &str)]) -> OracleOrderState {
-    let mut order = OracleOrderState::default();
-    for (key, submitted_at) in signals {
-        order
-            .signals
-            .insert(key.to_string(), json!({"submittedAt": submitted_at}));
-    }
-    order
 }
 
 #[test]
@@ -469,41 +307,6 @@ fn decaying_veto_positions_are_rejected_at_registration() {
         },
     )
     .expect("a veto as a direct conjunction operand registers");
-}
-
-#[test]
-fn non_positive_delay_seconds_is_rejected_at_replay_decode() {
-    let order = order_with_signals(&[("0x50", "1970-01-01T00:16:40.000Z")]);
-    for delay_seconds in [0i64, -3] {
-        let instructions = vec![
-            json!({"op": "SIGNAL", "signalKey": "0x50"}),
-            json!({"op": "DELAY", "delaySeconds": delay_seconds}),
-        ];
-        let error =
-            evaluate_instructions(&order, &instructions, "2026-04-27T00:00:00Z").unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("DELAY delaySeconds must be positive"),
-            "delaySeconds={delay_seconds}: {error}"
-        );
-    }
-    let instructions = vec![
-        json!({"op": "SIGNAL", "signalKey": "0x50"}),
-        json!({"op": "DELAY", "delaySeconds": 0}),
-    ];
-    let error = evaluate_instructions(
-        &OracleOrderState::default(),
-        &instructions,
-        "2026-04-27T00:00:00Z",
-    )
-    .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("DELAY delaySeconds must be positive"),
-        "{error}"
-    );
 }
 
 fn watcher_plan(hook_id: &str, instructions: Value) -> Value {
@@ -1174,73 +977,94 @@ fn admission_delay_anchor_and_nested_delay_gates_are_enforced_at_registration() 
 }
 
 #[test]
-fn or_value_merges_ready_due_at_commutatively() {
-    let order = order_with_signals(&[
-        ("0x50", "1970-01-01T00:01:40.000Z"),
-        ("0x51", "1970-01-01T00:01:40.000Z"),
-        ("0x52", "1970-01-01T00:01:41.000Z"),
-        ("0x53", "1970-01-01T00:01:40.000Z"),
-        ("0x54", "1970-01-01T00:01:42.000Z"),
-    ]);
-    let now = "1970-01-01T00:01:42.000Z";
-    let short_then_long = vec![
-        json!({"op": "SIGNAL", "signalKey": "0x50"}),
-        json!({"op": "SIGNAL", "signalKey": "0x51"}),
-        json!({"op": "DELAY", "delaySeconds": 5}),
-        json!({"op": "NOT"}),
-        json!({"op": "AND", "arity": 2}),
-        json!({"op": "SIGNAL", "signalKey": "0x52"}),
-        json!({"op": "SIGNAL", "signalKey": "0x53"}),
-        json!({"op": "DELAY", "delaySeconds": 10}),
-        json!({"op": "NOT"}),
-        json!({"op": "AND", "arity": 2}),
-        json!({"op": "OR", "arity": 2}),
-    ];
-    let long_then_short = vec![
-        json!({"op": "SIGNAL", "signalKey": "0x52"}),
-        json!({"op": "SIGNAL", "signalKey": "0x53"}),
-        json!({"op": "DELAY", "delaySeconds": 10}),
-        json!({"op": "NOT"}),
-        json!({"op": "AND", "arity": 2}),
-        json!({"op": "SIGNAL", "signalKey": "0x50"}),
-        json!({"op": "SIGNAL", "signalKey": "0x51"}),
-        json!({"op": "DELAY", "delaySeconds": 5}),
-        json!({"op": "NOT"}),
-        json!({"op": "AND", "arity": 2}),
-        json!({"op": "OR", "arity": 2}),
+fn admission_matches_mixed_case_bytes32_signal_ids_via_rpn_rule() {
+    let signal_a_upper = format!("0x{}", "AB".repeat(32));
+    let signal_a_lower = format!("0x{}", "ab".repeat(32));
+    let signal_b = format!("0x{}", "cd".repeat(32));
+    let events = vec![
+        json!({
+            "eventName": "PlanCommitted",
+            "blockNumber": 1,
+            "logIndex": 0,
+            "transactionHash": "0x01",
+            "plan": {
+                "planId": "0x01",
+                "zhixuId": "adm-case",
+                "compiledHooks": [
+                    {
+                        "hookId": "entry#BIRTH",
+                        "stageId": "entry",
+                        "stageIdentifier": "entry",
+                        "hookName": "BIRTH",
+                        "orderTriggerKind": "trigger",
+                        "instructions": [
+                            { "op": "SIGNAL", "signalId": signal_a_lower, "signalKey": signal_a_lower }
+                        ]
+                    }
+                ],
+                "admissions": [
+                    {
+                        "admissionId": "adm-b",
+                        "stageIdentifier": "entry",
+                        "signalName": "B",
+                        "signalId": signal_b,
+                        "instructions": [
+                            { "op": "SIGNAL", "signalId": signal_a_lower, "signalKey": signal_a_lower }
+                        ]
+                    }
+                ]
+            }
+        }),
+        json!({
+            "eventName": "OrderRegistered",
+            "blockNumber": 2,
+            "logIndex": 0,
+            "transactionHash": "0x02",
+            "planId": "0x01",
+            "zhixuId": "adm-case",
+            "orderId": "order-1",
+            "registeredAt": "1970-01-01T00:01:40.000Z"
+        }),
+        json!({
+            "eventName": "SignalSubmitted",
+            "blockNumber": 2,
+            "logIndex": 1,
+            "transactionHash": "0x02",
+            "planId": "0x01",
+            "zhixuId": "adm-case",
+            "orderId": "order-1",
+            "signalId": signal_a_upper,
+            "signalKey": signal_a_upper,
+            "senderId": "supplier-a",
+            "submittedAt": "1970-01-01T00:01:40.000Z",
+            "signalSeq": 1
+        }),
+        json!({
+            "eventName": "SignalSubmitted",
+            "blockNumber": 2,
+            "logIndex": 2,
+            "transactionHash": "0x02",
+            "planId": "0x01",
+            "zhixuId": "adm-case",
+            "orderId": "order-1",
+            "signalId": signal_b,
+            "signalKey": signal_b,
+            "senderId": "supplier-a",
+            "submittedAt": "1970-01-01T00:01:41.000Z",
+            "signalSeq": 2
+        }),
     ];
 
-    let lr = evaluate_instructions(&order, &short_then_long, now).unwrap();
-    let rl = evaluate_instructions(&order, &long_then_short, now).unwrap();
-    assert_eq!(lr.anchor_at, Some(100));
-    assert_eq!(lr.expires_at, Some(110));
-    assert_eq!(lr.anchor_at, rl.anchor_at);
-    assert_eq!(lr.expires_at, rl.expires_at);
-
-    let short_then_unbounded = vec![
-        json!({"op": "SIGNAL", "signalKey": "0x50"}),
-        json!({"op": "SIGNAL", "signalKey": "0x51"}),
-        json!({"op": "DELAY", "delaySeconds": 5}),
-        json!({"op": "NOT"}),
-        json!({"op": "AND", "arity": 2}),
-        json!({"op": "SIGNAL", "signalKey": "0x54"}),
-        json!({"op": "OR", "arity": 2}),
-    ];
-    let unbounded_then_short = vec![
-        json!({"op": "SIGNAL", "signalKey": "0x54"}),
-        json!({"op": "SIGNAL", "signalKey": "0x50"}),
-        json!({"op": "SIGNAL", "signalKey": "0x51"}),
-        json!({"op": "DELAY", "delaySeconds": 5}),
-        json!({"op": "NOT"}),
-        json!({"op": "AND", "arity": 2}),
-        json!({"op": "OR", "arity": 2}),
-    ];
-    let ulr = evaluate_instructions(&order, &short_then_unbounded, now).unwrap();
-    let url = evaluate_instructions(&order, &unbounded_then_short, now).unwrap();
-    assert_eq!(ulr.anchor_at, Some(100));
-    assert_eq!(ulr.expires_at, None);
-    assert_eq!(ulr.anchor_at, url.anchor_at);
-    assert_eq!(ulr.expires_at, url.expires_at);
+    let result = replay_chain_events(
+        events,
+        &ReplayOptions {
+            sort: Some(true),
+            strict: Some(true),
+            now: None,
+        },
+    )
+    .expect("mixed-case bytes32 admission must pass");
+    assert_eq!(result["mismatches"].as_array().unwrap().len(), 0);
 }
 
 #[test]
@@ -1870,4 +1694,104 @@ fn duplicate_order_triggered_with_conflicting_tx_is_loud() {
         error.to_string().contains("duplicate OrderTriggered"),
         "{error}"
     );
+}
+
+#[test]
+fn admission_signal_key_fallback_matches_when_signal_key_differs_from_signal_id() {
+    let signal_a = "0x0000000000000000000000000000000000000000000000000000000000000002";
+    let signal_b = "0x0000000000000000000000000000000000000000000000000000000000000003";
+    let key_a = "0x00000000000000000000000000000000000000000000000000000000000000a1";
+    let key_b = "0x00000000000000000000000000000000000000000000000000000000000000a2";
+
+    let events = vec![
+        json!({
+            "eventName": "PlanCommitted",
+            "blockNumber": 1,
+            "logIndex": 0,
+            "transactionHash": "0x01",
+            "plan": {
+                "planId": "0x01",
+                "zhixuId": "admission-key-fallback",
+                "compiledHooks": [
+                    {
+                        "hookId": "entry#BIRTH",
+                        "stageId": "entry",
+                        "stageIdentifier": "entry",
+                        "hookName": "BIRTH",
+                        "orderTriggerKind": "trigger",
+                        "instructions": [
+                            {
+                                "op": "SIGNAL",
+                                "signalId": signal_a,
+                                "signalKey": key_a
+                            }
+                        ]
+                    }
+                ],
+                "admissions": [
+                    {
+                        "admissionId": "adm-b",
+                        "stageIdentifier": "entry",
+                        "signalName": "B",
+                        "signalId": signal_b,
+                        "instructions": [
+                            { "op": "SIGNAL", "signalKey": key_a }
+                        ]
+                    }
+                ]
+            }
+        }),
+        json!({
+            "eventName": "OrderRegistered",
+            "blockNumber": 2,
+            "logIndex": 0,
+            "transactionHash": "0x02",
+            "planId": "0x01",
+            "zhixuId": "admission-key-fallback",
+            "orderId": "order-1",
+            "registeredAt": "1970-01-01T00:01:40.000Z"
+        }),
+        json!({
+            "eventName": "SignalSubmitted",
+            "blockNumber": 2,
+            "logIndex": 1,
+            "transactionHash": "0x02",
+            "planId": "0x01",
+            "zhixuId": "admission-key-fallback",
+            "orderId": "order-1",
+            "signalId": signal_a,
+            "signalKey": key_a,
+            "senderId": "supplier-a",
+            "submittedAt": "1970-01-01T00:01:40.000Z",
+            "signalSeq": 1
+        }),
+        json!({
+            "eventName": "SignalSubmitted",
+            "blockNumber": 2,
+            "logIndex": 2,
+            "transactionHash": "0x02",
+            "planId": "0x01",
+            "zhixuId": "admission-key-fallback",
+            "orderId": "order-1",
+            "signalId": signal_b,
+            "signalKey": key_b,
+            "senderId": "supplier-a",
+            "submittedAt": "1970-01-01T00:01:41.000Z",
+            "signalSeq": 2
+        }),
+    ];
+
+    let result = replay_chain_events(
+        events,
+        &ReplayOptions {
+            sort: Some(true),
+            strict: Some(true),
+            now: None,
+        },
+    )
+    .expect("admission using signalKey fallback should match submitted signal");
+    assert_eq!(result["mismatches"], json!([]));
+    assert!(result["state"]["orders"]["0x01::order-1"]["signals"]
+        .get(key_b)
+        .is_some());
 }

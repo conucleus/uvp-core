@@ -3,7 +3,7 @@
 > **三层文档契约**：
 > - **白皮书**（本仓 `docs/whitepaper.md`，概念层单一正本）= 愿景与用法——为什么这样设计、四类跨行业形态（分馏/撮合/委托/收购）应该怎么用。
 > - **本册（语言层正本）** = `uvp-core` 的镜像——DSL 的语法、语义与编译裁决，全部对应 uvp-core（Rust）的解析器/求值器/linker；本册只写 uvp-core 裁决的东西（onchain 产物面的附加校验若由 core validate 执行，留在本册并标注 profile 条件）。本册是**单一正本**：云轨（`uvp` 仓）与链轨（`uvp-eth` 仓）共享，两轨根下同名 `zhixu-dsl-grammar.md` 只是薄扉页。
-> - **实现层** = 各轨代码文档——云侧组件/表/API/运行期机制见 `uvp` 仓 `uvp-cloud.md`；链侧工程边界与链上编译/注册/运行期闸见 `uvp-eth` 根 `uvp-chain.md`（含附录 B 两轨接受对照矩阵）。
+> - **实现层** = 各轨代码文档——云侧组件/表/API/运行期机制见 `uvp` 仓 `uvp-cloud.md`；链侧工程边界与链上编译/注册/运行期闸见 `uvp-eth` 根 `uvp-chain.md`（两轨接受对照矩阵单源归本仓 `docs/cross-track-matrix.md`）。
 >
 > 判据：一句话问"这是 uvp-core 的裁决，还是某轨运行时的动作？"——前者在本册，后者在实现层；"应该怎么用"的论述在白皮书。
 
@@ -14,7 +14,7 @@
 - `uvp-core/crates/uvp-hook-dsl`（§5 表达式语法/语义/求值的唯一解析器与求值器）
 - `uvp-core/crates/uvp-ir`（§2.1 电路图逻辑指纹派生单源）
 
-出生与跨秩序协作的语言层权威结论直接以本册 §6（出生信号与提交管线）与 §7（外围 Dock 协作）为准，两轨逐语法点接受对照见 `docs/cross-track-matrix.md`（及链轨 `uvp-chain.md` 附录 B），两轨运行期结论分别见 `uvp-cloud.md`（云轨）与 `uvp-chain.md`（链轨）；历史规格 `docs/specs/subscription-mint-spec.md` 已归档留存，不再作为现行权威出处。
+出生与跨秩序协作的语言层权威结论直接以本册 §6（出生信号与提交管线）与 §7（外围 Dock 协作）为准，两轨逐语法点接受对照见 `docs/cross-track-matrix.md`，两轨运行期结论分别见 `uvp-cloud.md`（云轨）与 `uvp-chain.md`（链轨）；历史规格 `docs/specs/subscription-mint-spec.md` 已归档留存，不再作为现行权威出处。
 
 ---
 
@@ -373,7 +373,7 @@ sendSignals:
 信号名 `str` / `cmp` / `err` / `cxl` 是**调用方约定**，引擎对它们没有内建语义；`str` 不是特殊出生信号，建单判定只认出生信号标记与订单号形态：
 
 - 语言层承诺的订单创建声明通道只有一条：出生信号（`sendSignals[].trigger: true`）以空订单号提交（§6.1 第 5 步）；dock 不创建订单（§7）。订单号由运行期生成、调用方不可自报，并由必填的显式幂等键去重（§6.4）。
-- 各轨建单判定的接受口径与出生提交通道是实现层语义：云轨引擎只认空 `orderId` + 出生信号（非出生信号的空订单号确定性拒绝）；链轨合约同样只认 `submitSignal(orderId=0)` + 出生信号这一条入口（非出生信号的空订单号确定性拒绝，见 `uvp-chain.md`），dock 不建单。两轨口径对照见 `uvp-chain.md` 附录 B。
+- 各轨建单判定的接受口径与出生提交通道是实现层语义：云轨引擎只认空 `orderId` + 出生信号（非出生信号的空订单号确定性拒绝）；链轨合约同样只认 `submitSignal(orderId=0)` + 出生信号这一条入口（非出生信号的空订单号确定性拒绝，见 `uvp-chain.md`），dock 不建单。两轨口径对照见 `docs/cross-track-matrix.md`。
 - 约定俗成的生命周期词汇：`str` 是执行器生命周期中的第一条有效 signal（"我接了这个阶段实例"）；不要把订单创建语义放在普通业务 signal 上；`cmp`/`err`/`cxl` 都应建立在已存在的订单上；当前协议不要求单独的 `ack` 创建语义。同名异物提示一处：本节的 `cxl` 是调用方约定的信号名；§5.4 求值输出词表中没有 `cxl`——「裁决不可能成立」对应的求值状态是 `impossible`，与这里的信号名仅字面相近、无语义关联。
 
 ### 6.4 出生事实与幂等键
@@ -382,7 +382,7 @@ sendSignals:
 
 幂等键是**调用方可控的事实身份**（两轨在出生时均要求显式填写：`fact_key` / `idempotencyKey`）：同一业务事实被报以两个不同幂等键会生成两张不同订单，事实身份纪律归调用方——引擎不解析事实正文，无从代为判重。
 
-各轨订单号生成与去重键作用域属实现层语义，两轨对照见 `cross-track-matrix.md`：云轨由 `gen_random_uuid()` 生成 `order_id`，按 `(zhixu_id, sender_id, fact_key)` 去重归并；链轨由合约 `_newOrderId`（`keccak256(abi.encode(block.prevrandao, address(this), orderNonce))`，nonce 递增）生成 `orderId`，按 `(planId, submitter, idempotencyKey)` 去重（外部签名入口重复 revert `DuplicateTriggerKey` 并带回既有 `existingOrderId`，详见 `uvp-chain.md`）。
+各轨订单号生成与去重键作用域属实现层语义，两轨对照见 `cross-track-matrix.md`：云轨由 `gen_random_uuid()` 生成 `order_id`，按 `(zhixu_id, sender_id, fact_key)` 去重归并；链轨由合约 `_newOrderId`（`keccak256(abi.encode(block.prevrandao, address(this), orderNonce))`，nonce 递增）生成 `orderId`，按 `(planId, submitter, signalId, idempotencyKey)` 四维去重（外部签名入口重复 revert `DuplicateTriggerKey` 并带回既有 `existingOrderId`，详见 `uvp-chain.md`）。
 
 ### 6.5 保证清单
 

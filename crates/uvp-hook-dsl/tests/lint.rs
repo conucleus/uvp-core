@@ -520,3 +520,36 @@ notes:
         .iter()
         .any(|m| m.contains("`012`") && m.contains("line 6")));
 }
+
+#[test]
+fn yaml_ambiguous_scalars_handles_adjacent_flow_mappings_on_one_line() {
+    let yaml = "items: [\n  {a: yes}, {b: no}\n]\n";
+    let diagnostics = lint_yaml_ambiguous_scalars(yaml);
+    let messages: Vec<&str> = diagnostics.iter().map(|d| d.message.as_str()).collect();
+    assert_eq!(
+        diagnostics.len(),
+        2,
+        "expected both `yes` and `no` from adjacent flow mappings, got: {messages:?}"
+    );
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("`yes`") && m.contains("line 2")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("`no`") && m.contains("line 2")));
+}
+
+#[test]
+fn yaml_ambiguous_scalars_checks_single_item_line_inside_multiline_flow_collection() {
+    let yaml = "config: {\n  flag: yes\n}\n";
+    let diagnostics = lint_yaml_ambiguous_scalars(yaml);
+    let messages: Vec<&str> = diagnostics.iter().map(|d| d.message.as_str()).collect();
+    assert_eq!(
+        diagnostics.len(),
+        1,
+        "expected `yes` on single-item multiline flow line, got: {messages:?}"
+    );
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("`yes`") && m.contains("line 2")));
+}

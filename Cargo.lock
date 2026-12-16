@@ -776,7 +776,6 @@ dependencies = [
  "uvp-compiler",
  "uvp-hook-dsl",
  "uvp-ir",
- "uvp-model",
  "uvp-replay",
 ]
 
@@ -800,6 +799,7 @@ dependencies = [
  "serde_json",
  "sha3",
  "thiserror",
+ "uvp-model",
 ]
 
 [[package]]
@@ -833,6 +833,7 @@ dependencies = [
  "sha2",
  "uvp-compiler",
  "uvp-hook-dsl",
+ "uvp-ir",
  "uvp-replay",
 ]
 

@@ -29,13 +29,6 @@ use transition::{
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
-use transition::{evaluate_instructions, evaluate_rpn_ops_for_replay};
-#[cfg(test)]
-use uvp_hook_dsl::rpn::RpnStackOp;
-#[cfg(test)]
-use uvp_hook_dsl::EvalState;
-
 #[derive(Debug, Error)]
 pub enum ReplayError {
     #[error("{0}")]

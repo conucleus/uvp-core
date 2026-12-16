@@ -102,19 +102,7 @@ pub extern "C" fn uvp_derive_definition_fingerprint_json(
 ) -> *mut c_char {
     into_c_string(guard_ffi_panic(
         "uvp_derive_definition_fingerprint_json",
-        || {
-            let result = serde_json::from_str::<serde_json::Value>(&to_rust_string(
-                definition_json,
-            ))
-            .map_err(|err| format!("definition is not valid JSON: {err}"))
-            .and_then(|definition| {
-                if !definition.is_object() {
-                    return Err("definition must be a JSON object".to_string());
-                }
-                uvp_ir::derive_definition_fingerprint(&definition).map_err(|err| err.to_string())
-            });
-            uvp_model::envelope_json(result)
-        },
+        || uvp_ir::derive_definition_fingerprint_json(&to_rust_string(definition_json)),
     ))
 }
 

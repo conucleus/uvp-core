@@ -354,7 +354,7 @@
       "sources": {
         "rust": "crates/uvp-hook-dsl/src/parser/mod.rs MAX_DELAY_SECONDS = 1825*24*60*60",
         "go": "pkg/contractapi/delay.go MaxDelaySeconds = 1825*24*60*60（判定在 uvp-core FFI）",
-        "ts": "packages/compiler/src/onchain/validate/limits.ts MAX_ONCHAIN_HOOK_DELAY_SECONDS = 157_680_000（镜像 UVPStateMachine.MAX_HOOK_DELAY_SECONDS，reverts InvalidInstruction）"
+        "ts": "packages/protocol-bindings/src/rpn-validate.ts MAX_ONCHAIN_HOOK_DELAY_SECONDS = 157_680_000 / validateRpnInstructions（镜像 UVPStateMachine.MAX_HOOK_DELAY_SECONDS 与 UVPInstructionValidator.sol，reverts InvalidInstruction）"
       },
       "ruling": "延时为正整数、上限 1825 天=157680000 秒；三线同值，链上以 InvalidInstruction 回滚为准。"
     },
@@ -383,7 +383,7 @@
         "ts"
       ],
       "sources": {
-        "ts": "packages/compiler/src/onchain/validate/hooks.ts validateOnchainCompiledHooks（对齐 UVPStateMachine._validateHook 的合法 op 集）"
+        "ts": "packages/protocol-bindings/src/rpn-validate.ts validateRpnInstructions（对齐 UVPInstructionValidator.sol 与 UVPHookEvaluator.sol 的合法 op 集）"
       },
       "ruling": "单线登记：op 闭集当前只有 TS artifact 边界与 Solidity 契约（uint8 op + UVPHookEvaluator）持有；rust/go 不校验该层。"
     },
@@ -520,7 +520,7 @@
       "mirrors": {
         "rust": "mirrored（uvp-hook-dsl validate_anchors 编译期 + uvp-replay delay_value 求值期复验）",
         "go": "inherit-ffi（pkg/hookdsl 经 uvp-core FFI 继承）",
-        "ts": "mirrored（onchain-hook-plan validateInstructions 栈机镜像：order-trigger×DELAY、DELAY 缺正锚）"
+        "ts": "mirrored（packages/protocol-bindings/src/rpn-validate.ts validateRpnInstructions 栈机镜像：order-trigger×DELAY、DELAY 缺正锚）"
       }
     },
     {
@@ -529,7 +529,7 @@
       "mirrors": {
         "rust": "mirrored:rule executor-supplier-type-closed-enum",
         "go": "mirrored（pkg/compiler/input/enums.go 严格枚举闭集校验，不 trim）",
-        "ts": "mirrored（onchain-hook-plan compileSupplierRoute 编译入口与 validateOnchainExecutorRoutes 制品边界双面精确匹配（不 trim））"
+        "ts": "mirrored（packages/compiler/src/onchain/instructions/hooks.ts compileSupplierRoute 编译入口与 packages/protocol-bindings/src/plan-commitment.ts 制品边界双面精确匹配（不 trim））"
       },
       "note": "合约侧守卫待补；rust/go/ts 三线已实现严格闭集镜像。supplierType 闭集成员由 uvp-core/fixtures/closed-sets/closed-sets.v1.json 的 supplierTypes 语料钉死（rust uvp-model 与 TS compiler 两侧测试逐元素相等比对，改语料必须同改两侧实现）。"
     }

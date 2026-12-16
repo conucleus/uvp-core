@@ -35,5 +35,7 @@ export function replay(request: unknown): unknown;
 export function replayCompiledHook(request: unknown): unknown;
 export function lintHook(request: unknown): unknown;
 export function lintZhixu(request: unknown): unknown;
+export function deriveDefinitionFingerprint(definition: unknown): string;
+export function deriveDefinitionFingerprintJson(zhixuJson: string): string;
 export function version(): string;
 export function buildFingerprint(): string;

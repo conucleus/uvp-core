@@ -184,6 +184,18 @@ pub fn derive_definition_fingerprint(definition: &Value) -> Result<String> {
     )
 }
 
+pub fn derive_definition_fingerprint_json(input_json: &str) -> String {
+    let result = serde_json::from_str::<Value>(input_json)
+        .map_err(|err| format!("definition is not valid JSON: {err}"))
+        .and_then(|definition| {
+            if !definition.is_object() {
+                return Err("definition must be a JSON object".to_string());
+            }
+            derive_definition_fingerprint(&definition).map_err(|err| err.to_string())
+        });
+    uvp_model::envelope_json(result)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DockIdentity {
     pub dkid: String,

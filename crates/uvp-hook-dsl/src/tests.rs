@@ -40,7 +40,17 @@ fn rejects_deeply_nested_expressions_instead_of_overflowing() {
 
 #[test]
 fn parse_depth_cap_keeps_parseable_hooks_evaluable_through_json() {
-    let legal = format!("{}main.cmp +1s{}", "(".repeat(58), ")".repeat(58));
+    fn alternating_or_and(pairs: usize) -> String {
+        let mut expr = "main.cmp".to_string();
+        for _ in 0..pairs {
+            expr = format!("(a.s | b.s & {expr})");
+        }
+        expr
+    }
+
+    // 29 alternating `(a.s | b.s & ...)` wrappers create 58 nested Or/And AST nodes
+    // (with only 29 paren levels), keeping JSON nesting <= 58*2 + 4 = 120 < 128.
+    let legal = alternating_or_and(29);
     let parsed = parse_hook(ParseHookRequest {
         profile: Profile::EvmStrict,
         gate: Gate::Hook,
@@ -60,10 +70,11 @@ fn parse_depth_cap_keeps_parseable_hooks_evaluable_through_json() {
     let output = eval_compiled_hook_json(&request.to_string());
     assert!(
         output.contains("\"ok\":true"),
-        "deepest legal hook must stay evaluable through the JSON entry: {output}"
+        "deepest legal alternating hook must stay evaluable through the JSON entry: {output}"
     );
 
-    let illegal = format!("{}main.cmp +1s{}", "(".repeat(59), ")".repeat(59));
+    // 30 pairs produce 60 nested Or/And AST nodes (still only 30 paren levels) and must be rejected.
+    let illegal = alternating_or_and(30);
     let err = parse_hook(ParseHookRequest {
         profile: Profile::EvmStrict,
         gate: Gate::Hook,
