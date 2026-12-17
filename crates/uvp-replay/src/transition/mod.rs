@@ -228,7 +228,11 @@ fn hook_matches_signal(hook: &Value, signal_key: &str, signal_id: &str) -> bool 
     })
 }
 
-fn collect_trigger_hook_ids(plan: &Value, signal_key: &str, signal_id: &str) -> Result<Vec<String>> {
+fn collect_trigger_hook_ids(
+    plan: &Value,
+    signal_key: &str,
+    signal_id: &str,
+) -> Result<Vec<String>> {
     let hooks = plan
         .get("compiledHooks")
         .and_then(Value::as_array)
@@ -288,12 +292,13 @@ fn build_rpn_instructions(
             ChainInstruction::Signal(raw) => {
                 let signal_id = match value_str(raw, "signalId") {
                     Ok(id) => id,
-                    Err(_) if allow_signal_key_fallback => value_str(raw, "signalKey")
-                        .map_err(|_| {
+                    Err(_) if allow_signal_key_fallback => {
+                        value_str(raw, "signalKey").map_err(|_| {
                             ReplayError::Message(format!(
                                 "admission {label} SIGNAL instruction missing signalId/signalKey"
                             ))
-                        })?,
+                        })?
+                    }
                     Err(_) => {
                         return Err(ReplayError::Message(format!(
                             "hook {label} SIGNAL instruction missing signalId"
@@ -337,10 +342,7 @@ fn build_rpn_instructions(
     Ok(rpn)
 }
 
-pub(crate) fn evaluate_orders(
-    state: &mut OracleState,
-    option_now: Option<u64>,
-) -> Result<()> {
+pub(crate) fn evaluate_orders(state: &mut OracleState, option_now: Option<u64>) -> Result<()> {
     for order in state.orders.values_mut() {
         let plan = state.plans.get(&order.plan_id).ok_or_else(|| {
             ReplayError::Message(format!("chain oracle missing plan {}", order.plan_id))
@@ -361,11 +363,13 @@ pub(crate) fn evaluate_orders(
                 .get("instructions")
                 .and_then(Value::as_array)
                 .ok_or_else(|| {
-                    ReplayError::Message(format!("chain oracle hook {hook_id} missing instructions"))
+                    ReplayError::Message(format!(
+                        "chain oracle hook {hook_id} missing instructions"
+                    ))
                 })?;
             let rpn_instructions = build_rpn_instructions(hook_id, instructions, false)?;
-            let evaluated = evaluate_rpn_hook(&rpn_instructions, &signal_facts, eval_now)
-                .map_err(|err| {
+            let evaluated =
+                evaluate_rpn_hook(&rpn_instructions, &signal_facts, eval_now).map_err(|err| {
                     ReplayError::Message(format!("hook {hook_id} evaluation failed: {err}"))
                 })?;
             let (status, due_at) = match evaluated.state {

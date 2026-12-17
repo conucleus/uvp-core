@@ -405,12 +405,8 @@ fn multi_branch_or_and_duplicate_fact_reduction_follow_canonical_semantics() {
 fn u64_max_boundary_and_overflow_never_wrap_or_panic() {
     let instructions = vec![sig("pay.cmp"), RpnInstruction::Delay { delay_seconds: 5 }];
 
-    let overflow_err = evaluate_rpn_rule(
-        &instructions,
-        &[fact("pay.cmp", u64::MAX - 4)],
-        u64::MAX,
-    )
-    .expect_err("anchor + delay > u64::MAX must error");
+    let overflow_err = evaluate_rpn_rule(&instructions, &[fact("pay.cmp", u64::MAX - 4)], u64::MAX)
+        .expect_err("anchor + delay > u64::MAX must error");
     assert_eq!(overflow_err.code(), "DELAY_OVERFLOW");
     assert_eq!(
         overflow_err,
@@ -471,12 +467,8 @@ fn rejects_malformed_rpn_and_invalid_inputs_with_exact_error_codes() {
     assert_eq!(err, RpnError::InvalidFinalStackDepth { depth: 2 });
     assert_eq!(err.code(), "INVALID_FINAL_STACK_DEPTH");
 
-    let err = evaluate_rpn_rule(
-        &[sig("a.cmp"), RpnInstruction::And { arity: 1 }],
-        &[],
-        100,
-    )
-    .unwrap_err();
+    let err =
+        evaluate_rpn_rule(&[sig("a.cmp"), RpnInstruction::And { arity: 1 }], &[], 100).unwrap_err();
     assert_eq!(
         err,
         RpnError::InvalidArity {
@@ -662,12 +654,8 @@ fn evaluate_hook_latches_on_signal_delay_and_same_second_seq_order() {
         RpnInstruction::Not,
         RpnInstruction::And { arity: 2 },
     ];
-    let latched_signal = evaluate_hook(
-        &a_and_not_b,
-        &[fact("a.cmp", 10), fact("b.cmp", 20)],
-        30,
-    )
-    .expect("A@10, B@20 should latch Ready at (10, 1)");
+    let latched_signal = evaluate_hook(&a_and_not_b, &[fact("a.cmp", 10), fact("b.cmp", 20)], 30)
+        .expect("A@10, B@20 should latch Ready at (10, 1)");
     assert_eq!(latched_signal.state, EvalState::Ready);
     assert_eq!(latched_signal.ready_at, Some(10));
     assert_eq!(latched_signal.anchor_at, Some(10));
@@ -743,7 +731,10 @@ fn evaluate_dock_window_prioritizes_delay_expiry_over_same_second_veto() {
     ];
     let same_second_a_first = evaluate_dock_window(
         &a_and_not_v,
-        &[fact_with_seq("a.cmp", 100, 1), fact_with_seq("v.cmp", 100, 2)],
+        &[
+            fact_with_seq("a.cmp", 100, 1),
+            fact_with_seq("v.cmp", 100, 2),
+        ],
         100,
     )
     .expect("same-second A(seq=1) before V(seq=2) should latch Ready");
@@ -753,7 +744,10 @@ fn evaluate_dock_window_prioritizes_delay_expiry_over_same_second_veto() {
 
     let same_second_v_first = evaluate_dock_window(
         &a_and_not_v,
-        &[fact_with_seq("v.cmp", 100, 1), fact_with_seq("a.cmp", 100, 2)],
+        &[
+            fact_with_seq("v.cmp", 100, 1),
+            fact_with_seq("a.cmp", 100, 2),
+        ],
         100,
     )
     .expect("same-second V(seq=1) before A(seq=2) should latch Impossible");

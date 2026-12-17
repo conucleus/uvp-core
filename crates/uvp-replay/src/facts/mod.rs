@@ -179,7 +179,9 @@ pub(crate) enum ChainInstruction<'a> {
     Or { arity: usize },
 }
 
-pub(crate) fn parse_chain_instructions(instructions: &[Value]) -> Result<Vec<ChainInstruction<'_>>> {
+pub(crate) fn parse_chain_instructions(
+    instructions: &[Value],
+) -> Result<Vec<ChainInstruction<'_>>> {
     let mut parsed = Vec::with_capacity(instructions.len());
     for instruction in instructions {
         let item = match value_str(instruction, "op")? {

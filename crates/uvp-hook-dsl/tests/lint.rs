@@ -435,13 +435,11 @@ fn generate_random_hook(rng: &mut Lcg) -> String {
 
 #[test]
 fn lint_gate_filter_accepts_admission_forms() {
-    let filter_request =
-        r#"{"profile":"cloud_compat","gate":"filter","hookName":"ADMIT","hook":"~(cancel.cmp +14d)"}"#;
+    let filter_request = r#"{"profile":"cloud_compat","gate":"filter","hookName":"ADMIT","hook":"~(cancel.cmp +14d)"}"#;
     let envelope = lint_hook_json(filter_request);
     assert!(envelope.contains("\"ok\":true"), "{envelope}");
 
-    let hook_request =
-        r#"{"profile":"cloud_compat","gate":"hook","hookName":"ADMIT","hook":"~(cancel.cmp +14d)"}"#;
+    let hook_request = r#"{"profile":"cloud_compat","gate":"hook","hookName":"ADMIT","hook":"~(cancel.cmp +14d)"}"#;
     let envelope = lint_hook_json(hook_request);
     assert!(envelope.contains("\"ok\":false"), "{envelope}");
 }

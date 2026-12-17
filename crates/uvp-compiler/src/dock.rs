@@ -340,7 +340,10 @@ fn parse_published(value: &Value) -> DockResult<BTreeMap<String, ZhixuDefinition
                 issues.push(DockIssue::new(
                     "DK002",
                     format!("{path}.definition.spec.stages"),
-                    format!("published definition contains duplicate stage {:?}", stage.name),
+                    format!(
+                        "published definition contains duplicate stage {:?}",
+                        stage.name
+                    ),
                 ));
                 definition_invalid = true;
             }
@@ -977,9 +980,13 @@ mod tests {
         });
 
         let cloud_artifact = compile_dock_artifact_for_target(&dock, &published, DockTarget::Cloud)
-            .expect("cloud target must compile dock targeting dynamic stage without receiveSignals");
+            .expect(
+                "cloud target must compile dock targeting dynamic stage without receiveSignals",
+            );
         let chain_artifact = compile_dock_artifact_for_target(&dock, &published, DockTarget::Chain)
-            .expect("chain target must compile dock targeting dynamic stage without receiveSignals");
+            .expect(
+                "chain target must compile dock targeting dynamic stage without receiveSignals",
+            );
         assert_eq!(cloud_artifact["to"]["stage"], "work_stage");
         assert_eq!(chain_artifact["to"]["stage"], "work_stage");
         assert!(
@@ -1012,8 +1019,9 @@ mod tests {
                 }
             }
         });
-        let artifact = compile_dock_artifact(&dock, &published)
-            .expect("same DSL under two distinct UUIDv4 instances must compile without DK002/DK018");
+        let artifact = compile_dock_artifact(&dock, &published).expect(
+            "same DSL under two distinct UUIDv4 instances must compile without DK002/DK018",
+        );
         assert_eq!(artifact["from"]["zhixu"], instance_a);
         assert_eq!(artifact["to"]["zhixu"], instance_b);
 
@@ -1044,7 +1052,7 @@ mod tests {
     fn enforces_96_instruction_limit_on_chain_and_allows_97_on_cloud() {
         let (from_uid, to_uid, published) = published_pair();
         let mut terms = vec!["intake.passed", "release.cleared"];
-        terms.extend(std::iter::repeat("~intake.rejected").take(47));
+        terms.extend(std::iter::repeat_n("~intake.rejected", 47));
         let expr_97 = terms.join(" & ");
         let dock = json!({
             "apiVersion": "uvp/v0",

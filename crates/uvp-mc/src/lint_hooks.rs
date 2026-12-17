@@ -49,11 +49,7 @@ fn branches_of_expr(expr: &Expr, resolve: &BTreeMap<String, usize>) -> (Vec<Bran
     (branches, exhausted)
 }
 
-fn collect(
-    expr: &Expr,
-    resolve: &BTreeMap<String, usize>,
-    exhausted: &mut bool,
-) -> Vec<Branch> {
+fn collect(expr: &Expr, resolve: &BTreeMap<String, usize>, exhausted: &mut bool) -> Vec<Branch> {
     match expr {
         Expr::Signal(name) => match resolve.get(name) {
             Some(&fact) => vec![Branch {
@@ -402,13 +398,7 @@ pub fn lint_hooks(definition_value: &Value, profile: Profile) -> Result<LintHook
             } else {
                 Expr::And(rest)
             };
-            match conjunct_verdict(
-                &rest_expr,
-                terms[index],
-                &resolve,
-                &admissions,
-                facts.len(),
-            ) {
+            match conjunct_verdict(&rest_expr, terms[index], &resolve, &admissions, facts.len()) {
                 Verdict::Removable => findings.push(HookConjunctFinding {
                     hook: guard.key.clone(),
                     conjunct: render_expr(terms[index]),

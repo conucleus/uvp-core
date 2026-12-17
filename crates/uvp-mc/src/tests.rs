@@ -74,10 +74,7 @@ fn check_closed(id: &str, when: &str) -> Check {
         description: None,
         when: Some(when.to_string()),
         predicate: None,
-        intents: vec![
-            "escrow.release".to_string(),
-            "escrow.refund".to_string(),
-        ],
+        intents: vec!["escrow.release".to_string(), "escrow.refund".to_string()],
     }
 }
 
@@ -111,11 +108,7 @@ fn sound_demo_passes_all_check_kinds() {
 fn one_sided_negative_gate_fails_claim_mutex() {
     let mut definition = demo_definition();
     let signals = &mut definition["spec"]["stages"][0]["sendSignals"];
-    signals[1]["validWhen"] = json!([
-        "escrow.held",
-        "~escrow.released",
-        "~escrow.returned"
-    ]);
+    signals[1]["validWhen"] = json!(["escrow.held", "~escrow.released", "~escrow.returned"]);
     let report = run(definition, demo_checks());
     let outcome = report
         .checks
@@ -627,7 +620,7 @@ fn random_case(rng: &mut XorShift) -> (serde_json::Value, Vec<Check>) {
             .map(|(_, n)| n.clone())
             .collect();
         let items: Vec<String> = (0..1 + rng.below(2))
-            .map(|_| format!("{}", gen_expr(rng, &others, 2)))
+            .map(|_| gen_expr(rng, &others, 2))
             .collect();
         send_signals.push(json!({"name": name, "validWhen": items}));
         gated.push(name.clone());
@@ -650,14 +643,14 @@ fn random_case(rng: &mut XorShift) -> (serde_json::Value, Vec<Check>) {
     let mut checks = vec![check(
         "diff-bad-state",
         CheckKind::BadState,
-        &format!("{}", gen_expr(rng, &names, 2)),
+        &gen_expr(rng, &names, 2),
     )];
     if !gated.is_empty() && rng.flag() {
         checks.push(Check {
             id: "diff-admission-closed".to_string(),
             kind: CheckKind::AdmissionClosed,
             description: None,
-            when: Some(format!("{}", gen_expr(rng, &names, 2))),
+            when: Some(gen_expr(rng, &names, 2)),
             predicate: None,
             intents: vec![format!("{}", gated[rng.below(gated.len())])],
         });
@@ -962,7 +955,6 @@ fn or_arm_negation_and_same_site_polarity_match_exhaustive() {
         }
     }
 }
-
 
 #[test]
 fn deadlock_free_passes_when_every_reachable_when_state_can_reach_target() {

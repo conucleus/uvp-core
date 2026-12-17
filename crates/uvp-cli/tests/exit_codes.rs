@@ -54,12 +54,7 @@ fn input_side_errors_exit_nonzero_with_envelope() {
         "{stdout}"
     );
 
-    let output = run(&[
-        "lint-hook",
-        "--profile",
-        "x\", \"hook\": \"y",
-        "main.a",
-    ]);
+    let output = run(&["lint-hook", "--profile", "x\", \"hook\": \"y", "main.a"]);
     assert!(
         !output.status.success(),
         "injected profile must exit non-zero"

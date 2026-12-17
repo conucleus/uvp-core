@@ -107,8 +107,7 @@ fn normalize_stage_defaults(stage: &mut Map<String, Value>) {
                         .and_then(|suffix| suffix.strip_prefix('.'))
                     {
                         if !rest.is_empty() && !rest.contains('.') {
-                            signal_obj
-                                .insert("name".to_string(), Value::String(rest.to_string()));
+                            signal_obj.insert("name".to_string(), Value::String(rest.to_string()));
                         }
                     }
                 }
@@ -278,7 +277,10 @@ mod tests {
                 "stages": [{"name": "main"}]
             }
         });
-        assert_eq!(fp, derive_definition_fingerprint(&changed_metadata).unwrap());
+        assert_eq!(
+            fp,
+            derive_definition_fingerprint(&changed_metadata).unwrap()
+        );
 
         let stripped_shell = json!({
             "apiVersion": "uvp/v0", "kind": "Zhixu",
@@ -359,7 +361,10 @@ mod tests {
             }
         });
         let fp = derive_definition_fingerprint(&omitted).unwrap();
-        assert_eq!(fp, derive_definition_fingerprint(&explicit_defaults).unwrap());
+        assert_eq!(
+            fp,
+            derive_definition_fingerprint(&explicit_defaults).unwrap()
+        );
         assert_eq!(
             fp,
             derive_definition_fingerprint(&explicit_empty_file_resources_obj).unwrap()
@@ -379,7 +384,10 @@ mod tests {
                 }]
             }
         });
-        assert_ne!(fp, derive_definition_fingerprint(&with_trigger_true).unwrap());
+        assert_ne!(
+            fp,
+            derive_definition_fingerprint(&with_trigger_true).unwrap()
+        );
     }
 
     #[test]

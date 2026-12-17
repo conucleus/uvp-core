@@ -635,10 +635,7 @@ fn branch_maturity(evaluated: &InternalEval) -> Option<DateTime<Utc>> {
     evaluated.anchors.iter().copied().max()
 }
 
-fn eval_signal(
-    signal: &str,
-    signals: &BTreeMap<String, DateTime<Utc>>,
-) -> Result<InternalEval> {
+fn eval_signal(signal: &str, signals: &BTreeMap<String, DateTime<Utc>>) -> Result<InternalEval> {
     if let Some(&received_at) = signals.get(signal) {
         return Ok(InternalEval {
             state: EvalState::Ready,

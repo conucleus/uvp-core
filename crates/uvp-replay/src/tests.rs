@@ -1211,7 +1211,10 @@ fn pull_plan_committed_replays_delay_wait_and_ready_with_zero_mismatches() {
     assert_eq!(waiting["mismatches"], json!([]));
     let order_wait = &waiting["state"]["orders"]["0x01::order-1"];
     assert_eq!(order_wait["hookStatuses"]["entry#BIRTH"]["status"], "ready");
-    assert_eq!(order_wait["hookStatuses"]["settle#MATURE"]["status"], "wait");
+    assert_eq!(
+        order_wait["hookStatuses"]["settle#MATURE"]["status"],
+        "wait"
+    );
     assert_eq!(
         order_wait["hookStatuses"]["settle#MATURE"]["dueAt"],
         "1970-01-01T00:02:40.000Z"
@@ -1233,7 +1236,10 @@ fn pull_plan_committed_replays_delay_wait_and_ready_with_zero_mismatches() {
     let ready = &ready_envelope["value"];
     assert_eq!(ready["mismatches"], json!([]));
     let order_ready = &ready["state"]["orders"]["0x01::order-1"];
-    assert_eq!(order_ready["hookStatuses"]["entry#BIRTH"]["status"], "ready");
+    assert_eq!(
+        order_ready["hookStatuses"]["entry#BIRTH"]["status"],
+        "ready"
+    );
     assert_eq!(
         order_ready["hookStatuses"]["settle#MATURE"]["status"],
         "ready"
@@ -1453,7 +1459,10 @@ fn pull_plan_still_catches_order_trigger_and_admission_mismatches() {
         .iter()
         .filter_map(|item| item["reason"].as_str())
         .collect();
-    assert_eq!(reasons, vec!["order-trigger-mismatch", "admission-rejected"]);
+    assert_eq!(
+        reasons,
+        vec!["order-trigger-mismatch", "admission-rejected"]
+    );
 }
 
 #[test]
@@ -1541,8 +1550,14 @@ fn replay_scopes_same_order_id_by_plan() {
         .as_object()
         .expect("state orders should be an object");
     assert_eq!(orders.len(), 2);
-    assert_eq!(orders["plan-a::reused-order"]["hookStatuses"]["start#READY"]["status"], "ready");
-    assert_eq!(orders["plan-b::reused-order"]["hookStatuses"]["start#READY"]["status"], "ready");
+    assert_eq!(
+        orders["plan-a::reused-order"]["hookStatuses"]["start#READY"]["status"],
+        "ready"
+    );
+    assert_eq!(
+        orders["plan-b::reused-order"]["hookStatuses"]["start#READY"]["status"],
+        "ready"
+    );
     assert_eq!(result["mismatches"], json!([]));
 }
 
@@ -1592,7 +1607,10 @@ fn duplicate_order_registered_is_absorbed_without_resetting_state() {
         .expect("a re-emitted OrderRegistered must be absorbed");
     assert_eq!(result["mismatches"], json!([]));
     let order = &result["state"]["orders"]["0x01::order-1"];
-    assert_eq!(order["signals"].as_object().map(serde_json::Map::len), Some(1));
+    assert_eq!(
+        order["signals"].as_object().map(serde_json::Map::len),
+        Some(1)
+    );
     assert_eq!(order["hookStatuses"]["start#BIRTH"]["status"], "ready");
 
     let conflicting = vec![

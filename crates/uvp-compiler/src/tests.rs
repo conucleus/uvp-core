@@ -586,8 +586,7 @@ fn accepts_zero_hook_stage_on_both_chain_and_cloud() {
 
     let chain = compile_chain(&definition)
         .expect("chain target accepts zero-hook stage on parity with cloud");
-    let cloud = compile_cloud(&definition)
-        .expect("cloud target accepts zero-hook stage");
+    let cloud = compile_cloud(&definition).expect("cloud target accepts zero-hook stage");
     assert_eq!(chain["stages"][0]["hooks"], json!([]));
     assert_eq!(cloud["stages"][0]["hooks"], json!([]));
 }

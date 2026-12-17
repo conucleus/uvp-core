@@ -1104,12 +1104,7 @@ fn scan_bare_scalar(text: &str, line_number: usize, out: &mut Vec<LintDiagnostic
     }
 }
 
-fn scan_yaml_value(
-    value: &str,
-    line_number: usize,
-    out: &mut Vec<LintDiagnostic>,
-    depth: usize,
-) {
+fn scan_yaml_value(value: &str, line_number: usize, out: &mut Vec<LintDiagnostic>, depth: usize) {
     if depth >= MAX_YAML_SCAN_DEPTH {
         return;
     }

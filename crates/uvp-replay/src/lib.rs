@@ -22,9 +22,7 @@ pub use cloud::{
 use facts::{
     order_key, validate_plan_registration_gates, OracleOrderState, OracleState, OrderTriggerRecord,
 };
-use transition::{
-    evaluate_orders, record_signal_submitted, verify_order_trigger_consistency,
-};
+use transition::{evaluate_orders, record_signal_submitted, verify_order_trigger_consistency};
 
 #[cfg(test)]
 mod tests;

@@ -77,28 +77,15 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
     facts.sort_by_key(|(_, arrived_at)| *arrived_at);
 
     let mut signals: BTreeMap<String, DateTime<Utc>> = BTreeMap::new();
-    let mut status = STATUS_INIT;
-    let mut terminal = false;
-    let mut wait_due_at: Option<DateTime<Utc>> = None;
-    let mut ready_expires_at: Option<DateTime<Utc>> = None;
-    let mut steps = 0usize;
+    let mut state = CloudEvalState::default();
     let mut index = 0usize;
-    while index < facts.len() && !terminal {
+    while index < facts.len() && !state.terminal {
         let (name, arrived_at) = facts[index].clone();
         signals.entry(name).or_insert(arrived_at);
         index += 1;
         let mut current_at = arrived_at;
-        let mut step = eval_step(
-            &decoded,
-            &signals,
-            current_at,
-            &mut status,
-            &mut terminal,
-            &mut wait_due_at,
-            &mut ready_expires_at,
-            &mut steps,
-        )?;
-        while !terminal {
+        let mut step = eval_step(&decoded, &signals, current_at, &mut state)?;
+        while !state.terminal {
             let Some(mut due_at) = next_step_boundary(&decoded, &signals, current_at, &step)?
             else {
                 break;
@@ -110,21 +97,11 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
                 signals.entry(name).or_insert(arrived_at);
                 index += 1;
                 current_at = arrived_at;
-                step = eval_step(
-                    &decoded,
-                    &signals,
-                    current_at,
-                    &mut status,
-                    &mut terminal,
-                    &mut wait_due_at,
-                    &mut ready_expires_at,
-                    &mut steps,
-                )?;
-                if terminal || step.state != expected_state {
+                step = eval_step(&decoded, &signals, current_at, &mut state)?;
+                if state.terminal || step.state != expected_state {
                     break;
                 }
-                if let Some(new_due_at) =
-                    next_step_boundary(&decoded, &signals, current_at, &step)?
+                if let Some(new_due_at) = next_step_boundary(&decoded, &signals, current_at, &step)?
                 {
                     if new_due_at != due_at {
                         due_at = new_due_at;
@@ -134,49 +111,31 @@ pub fn replay_compiled_hook(request: CloudReplayRequest) -> Result<CloudReplayOu
                     break;
                 }
             }
-            if terminal || step.state != expected_state {
+            if state.terminal || step.state != expected_state {
                 continue;
             }
             if boundary_cleared || due_at > now {
                 break;
             }
             current_at = due_at;
-            step = eval_step(
-                &decoded,
-                &signals,
-                current_at,
-                &mut status,
-                &mut terminal,
-                &mut wait_due_at,
-                &mut ready_expires_at,
-                &mut steps,
-            )?;
+            step = eval_step(&decoded, &signals, current_at, &mut state)?;
         }
     }
-    if !terminal {
-        eval_step(
-            &decoded,
-            &signals,
-            now,
-            &mut status,
-            &mut terminal,
-            &mut wait_due_at,
-            &mut ready_expires_at,
-            &mut steps,
-        )?;
+    if !state.terminal {
+        eval_step(&decoded, &signals, now, &mut state)?;
     }
-    let due_at = if status == STATUS_WAIT {
-        wait_due_at.map(format_cloud_time)
+    let due_at = if state.status == STATUS_WAIT {
+        state.wait_due_at.map(format_cloud_time)
     } else {
         None
     };
-    let expires_at = if status == STATUS_READY {
-        ready_expires_at.map(format_cloud_time)
+    let expires_at = if state.status == STATUS_READY {
+        state.ready_expires_at.map(format_cloud_time)
     } else {
         None
     };
     Ok(CloudReplayOutcome {
-        status,
+        status: state.status,
         due_at,
         expires_at,
     })
@@ -226,51 +185,67 @@ fn next_ready_boundary(
         .min())
 }
 
+struct CloudEvalState {
+    status: &'static str,
+    terminal: bool,
+    wait_due_at: Option<DateTime<Utc>>,
+    ready_expires_at: Option<DateTime<Utc>>,
+    steps: usize,
+}
+
+impl Default for CloudEvalState {
+    fn default() -> Self {
+        Self {
+            status: STATUS_INIT,
+            terminal: false,
+            wait_due_at: None,
+            ready_expires_at: None,
+            steps: 0,
+        }
+    }
+}
+
 fn eval_step(
     decoded: &DecodedCompiledHook,
     signals: &BTreeMap<String, DateTime<Utc>>,
     at: DateTime<Utc>,
-    status: &mut &'static str,
-    terminal: &mut bool,
-    wait_due_at: &mut Option<DateTime<Utc>>,
-    ready_expires_at: &mut Option<DateTime<Utc>>,
-    steps: &mut usize,
+    state: &mut CloudEvalState,
 ) -> Result<uvp_hook_dsl::HookEval> {
-    if *steps >= MAX_REPLAY_STEPS {
+    if state.steps >= MAX_REPLAY_STEPS {
         return Err(ReplayError::Message(format!(
             "replay step budget exceeded ({MAX_REPLAY_STEPS})"
         )));
     }
-    *steps += 1;
+    state.steps += 1;
     let evaluated = decoded
         .eval(signals, at)
         .map_err(|err| ReplayError::Message(err.to_string()))?;
     match evaluated.state {
         EvalState::Ready => {
-            *status = STATUS_READY;
-            *terminal = evaluated.ready_at.is_some();
-            *wait_due_at = None;
-            *ready_expires_at = if *terminal {
+            state.status = STATUS_READY;
+            state.terminal = evaluated.ready_at.is_some();
+            state.wait_due_at = None;
+            state.ready_expires_at = if state.terminal {
                 None
             } else {
                 evaluated.expires_at
             };
         }
         EvalState::Impossible => {
-            *status = STATUS_CXL;
-            *terminal = true;
-            *wait_due_at = None;
-            *ready_expires_at = None;
+            state.status = STATUS_CXL;
+            state.terminal = true;
+            state.wait_due_at = None;
+            state.ready_expires_at = None;
         }
         EvalState::Wait => {
-            *status = STATUS_WAIT;
-            *wait_due_at = evaluated.ready_at;
-            *ready_expires_at = None;
+            state.status = STATUS_WAIT;
+            state.wait_due_at = evaluated.ready_at;
+            state.ready_expires_at = None;
         }
         EvalState::NeedsMore => {
-            *status = STATUS_INIT;
-            *wait_due_at = None;
-            *ready_expires_at = None;
+            state.status = STATUS_INIT;
+            state.wait_due_at = None;
+            state.ready_expires_at = None;
         }
     }
     Ok(evaluated)
@@ -405,12 +380,8 @@ mod tests {
 
     #[test]
     fn matured_wait_without_poke_closes_terminal_at_now() {
-        let outcome = walk(
-            "b.approved + 1h",
-            &[("b.approved", iso(3 * 3600))],
-            &iso(0),
-        )
-        .expect("replay must succeed");
+        let outcome = walk("b.approved + 1h", &[("b.approved", iso(3 * 3600))], &iso(0))
+            .expect("replay must succeed");
         assert_eq!(outcome.status, STATUS_READY);
         assert_eq!(outcome.due_at, None);
     }
@@ -543,7 +514,10 @@ mod tests {
         let before_due =
             walk(hook, &facts, "2026-04-27T00:00:04.9999Z").expect("replay before due_at");
         assert_eq!(before_due.status, STATUS_WAIT);
-        assert_eq!(before_due.due_at.as_deref(), Some("2026-04-27T00:00:05.000Z"));
+        assert_eq!(
+            before_due.due_at.as_deref(),
+            Some("2026-04-27T00:00:05.000Z")
+        );
         let at_due = walk(hook, &facts, "2026-04-27T00:00:05.000Z").expect("replay at due_at");
         assert_eq!(at_due.status, STATUS_READY);
         assert_eq!(at_due.due_at, None);
