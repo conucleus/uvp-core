@@ -66,9 +66,7 @@ fn is_null_or_empty_collection(value: &Value) -> bool {
 }
 
 fn normalize_stage_defaults(stage: &mut Map<String, Value>) {
-    if stage.get("executor").is_some_and(Value::is_null) {
-        stage.remove("executor");
-    } else if let Some(executor_obj) = stage.get_mut("executor").and_then(Value::as_object_mut) {
+    if let Some(executor_obj) = stage.get_mut("executor").and_then(Value::as_object_mut) {
         if executor_obj
             .get("supplierID")
             .is_some_and(|value| value.is_null() || value.as_str() == Some(""))
@@ -404,7 +402,6 @@ mod tests {
             "spec": {
                 "stages": [{
                     "name": "main",
-                    "executor": null,
                     "fileResources": null,
                     "sendSignals": [{"name": "str", "validWhen": null, "trigger": null}]
                 }]

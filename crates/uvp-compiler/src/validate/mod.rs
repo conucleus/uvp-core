@@ -153,8 +153,11 @@ pub(crate) fn validate_zhixu_shape(definition: &ZhixuDefinition) -> Vec<String> 
             definition.metadata.name
         ));
     }
-    if definition.spec.platform.platform_type.trim().is_empty() {
-        issues.push("spec.platform must be an object with a non-empty type".to_string());
+    let platform_type = definition.spec.platform.platform_type.as_str();
+    if !matches!(platform_type, "cloud" | "blockchain" | "cbdc") {
+        issues.push(format!(
+            "spec.platform.type {platform_type:?} is invalid: must be one of \"cloud\", \"blockchain\", \"cbdc\" (case-sensitive)"
+        ));
     }
     if definition.spec.stages.is_empty() {
         issues.push("spec.stages must contain at least one stage".to_string());

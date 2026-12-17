@@ -11,7 +11,7 @@
     },
     "spec": {
       "platform": {
-        "type": "evm",
+        "type": "blockchain",
         "provider": "anvil",
         "network": "local"
       },
@@ -41,7 +41,7 @@
     }
   },
   "expect": {
-    "platform": "evm",
+    "platform": "blockchain",
     "hookIds": [
       "pay#PAY"
     ],

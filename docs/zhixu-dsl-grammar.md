@@ -129,7 +129,7 @@ Dock 是独立的外围控制器规格文档，不在 `Zhixu.spec` 内：`apiVer
 
 ### 3.2 spec 基础字段
 
-**`spec.platform`**——声明该定义面向的部署轨道（`cloud` / `blockchain` / `cbdc`）：它是轨道声明，不是分层主张，也**不进入电路图逻辑指纹**（§2.1），只进入链轨 `planHash` 的产物承诺。`cbdc` 为预留枚举值：零消费、无行为，取值不参与任何裁决。校验口径双层：语义权威（Rust uvp-core）只要求非空字符串；各轨提交入口另有枚举闭集（见实现层文档）。
+**`spec.platform`**——声明该定义面向的部署轨道（`cloud` / `blockchain` / `cbdc`）：它是轨道声明，不是分层主张，也**不进入电路图逻辑指纹**（§2.1），只进入链轨 `planHash` 的产物承诺。`cbdc` 为预留枚举值：零消费、无行为，取值不参与任何裁决。语义权威（Rust uvp-core）与云轨提交入口均强制校验闭集 `cloud` | `blockchain` | `cbdc`（大小写敏感、精确匹配）。
 
 | 路径 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -159,7 +159,7 @@ Dock 是独立的外围控制器规格文档，不在 `Zhixu.spec` 内：`apiVer
 | 路径 | 类型 | 必填 | 说明/约束 |
 |---|---|---|---|
 | `name` | `string` | 是 | 秩序内不可重复。 |
-| `executor` | `object` | 否 | 执行者配置：`supplierType`/`supplierID` 见下表；省略 `executor` 块时为 dynamic 阶段，由运行期 selector 指派 supplierId。 |
+| `executor` | `object` | 否 | 执行者配置：`supplierType`/`supplierID` 见下表；省略 `executor` 块时为 dynamic 阶段，由运行期 selector 指派 supplierId（显式写 `executor: null` 编译期拒绝）。 |
 | `selectedStages` | `[]string` | 否 | 目标阶段引用列表，格式 `{stage}`，每项必须引用真实存在的阶段——当前阶段的执行者可代这些阶段做执行者选择/绑定（selector 语义）。 |
 | `sendSignals` | `[]object` | 否 | 本阶段发送信号声明，条目取 `{name, validWhen?, trigger?}` 三个键（loader 按闭集接收）。`name` 必填非空——裸局部名或 `stage.signal` 两段式自指全名，编译期归一为裸局部名，归一后不可重复。`trigger: true` 标记出生信号（§6）：出生信号的 `name` 须 ∈ 本阶段 `sendSignals`、同阶段内不重复；出生集编译期固定并进入 plan 承诺面。`validWhen` 可选：`[]string` 发射适格声明——每项是纯 `{condition}` 表达式，缺省即无条件发射（空数组/空项拒绝）；列表语义见 §5.6。信号名取裸局部名或 `{stage}.{signal}` 两段式。 |
 | `receiveSignals` | `map[string]string` | 否 | key 是通道名称（不可含 `.` 或 `#`、不含任何空白字符，长度 1-36 字节）；value 是同单 Hook DSL（§5）：只在本订单上下文求值，可引用本秩序内任意阶段已声明的信号；跨秩序事实由静态 Dock 的发射条件映射进本订单（§7）。投递的运行期语义见实现层文档（云轨 `uvp-cloud.md` §7）。 |

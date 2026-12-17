@@ -474,7 +474,7 @@ fn rejects_executor_without_supplier_id_even_when_selected_stages_anchored() {
             "kind": "Zhixu",
             "metadata": { "name": "supplier_id_required" },
             "spec": {
-                "platform": { "type": "evm" },
+                "platform": { "type": "blockchain" },
                 "nucleation": { "id": "core" },
                 "stages": [{
                             "name": "assign",
@@ -511,7 +511,7 @@ fn accepts_dynamic_stage_with_selected_stages_anchor() {
         "kind": "Zhixu",
         "metadata": { "name": "dynamic_executor_stage" },
         "spec": {
-            "platform": { "type": "evm" },
+            "platform": { "type": "blockchain" },
             "nucleation": { "id": "core" },
             "stages": [
                 {
@@ -574,7 +574,7 @@ fn accepts_zero_hook_stage_on_both_chain_and_cloud() {
         "kind": "Zhixu",
         "metadata": { "name": "zero_hook_stage" },
         "spec": {
-            "platform": { "type": "evm" },
+            "platform": { "type": "blockchain" },
             "nucleation": { "id": "core" },
             "stages": [{
                 "name": "start",
@@ -1088,7 +1088,7 @@ fn explicit_trigger_stages_analyze_without_implicit_entry() {
         "kind": "Zhixu",
         "metadata": { "name": "explicit_trigger_entry" },
         "spec": {
-            "platform": { "type": "evm" },
+            "platform": { "type": "blockchain" },
             "nucleation": { "id": "entry-core" },
             "stages": [{
                 "name": "entry",
@@ -1110,7 +1110,7 @@ fn stage_with_str_does_not_synthesize_implicit_entry_trigger_or_hook() {
         "kind": "Zhixu",
         "metadata": { "name": "no_implicit_entry" },
         "spec": {
-            "platform": { "type": "evm" },
+            "platform": { "type": "blockchain" },
             "nucleation": { "id": "entry-core" },
             "stages": [{
                 "name": "entry",

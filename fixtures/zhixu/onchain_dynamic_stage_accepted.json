@@ -11,7 +11,7 @@
     },
     "spec": {
       "platform": {
-        "type": "evm"
+        "type": "blockchain"
       },
       "nucleation": {
         "id": "core"
@@ -53,7 +53,7 @@
     }
   },
   "expect": {
-    "platform": "evm",
+    "platform": "blockchain",
     "hookIds": [
       "assign#BEGIN",
       "main#GO"

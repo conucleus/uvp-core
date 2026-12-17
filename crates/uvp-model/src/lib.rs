@@ -62,7 +62,11 @@ pub struct Nucleation {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ZhixuStage {
     pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_non_null_executor"
+    )]
     pub executor: Option<ZhixuExecutor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub selected_stages: Vec<String>,
@@ -78,6 +82,13 @@ pub struct ZhixuStage {
         deserialize_with = "deserialize_file_write_targets"
     )]
     pub file_write_targets: Vec<String>,
+}
+
+fn deserialize_non_null_executor<'de, D>(deserializer: D) -> Result<Option<ZhixuExecutor>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    ZhixuExecutor::deserialize(deserializer).map(Some)
 }
 
 fn deserialize_file_write_targets<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>

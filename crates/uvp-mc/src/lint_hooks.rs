@@ -566,7 +566,7 @@ mod tests {
             "kind": "Zhixu",
             "metadata": { "name": "delay-gate-lint" },
             "spec": {
-                "platform": { "type": "test" },
+                "platform": { "type": "cloud" },
                 "nucleation": { "id": "n" },
                 "stages": [
                     {

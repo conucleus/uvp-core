@@ -11,7 +11,7 @@
     },
     "spec": {
       "platform": {
-        "type": "evm"
+        "type": "blockchain"
       },
       "nucleation": {
         "id": "core"
